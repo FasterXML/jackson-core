@@ -290,3 +290,7 @@ Nathan (@barthollomew)
  * Contributed #1849: Non-blocking parser rejects keyword literal immediately followed
    by `[` or `{`
   (3.4.0)
+
+@wendigo
+ * Contributed #1805: Add `JsonParser.readUTF8String(OutputStream)`
+  (3.4.0)

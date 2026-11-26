@@ -516,6 +516,48 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
         assertEquals(a2q("{'a':{'b':1}}"), result);
     }
 
+    // INCLUDE_NON_NULL: name of a fully matched property must be returned
+    // along with its value, also when an earlier sibling property was excluded
+    @Test
+    void includeNonNullNameAfterExcludedProperty() throws Exception
+    {
+        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(),
+                a2q("{'a':1,'b':2}"));
+        FilteringParserDelegate p = new FilteringParserDelegate(p0,
+                new StrictNameMatchFilter("b"),
+                Inclusion.INCLUDE_NON_NULL, true);
+        assertEquals(a2q("{'b':2}"), readAndWrite(JSON_F, p));
+    }
+
+    @Test
+    void includeNonNullNameAfterExcludedPropertyTokens() throws Exception
+    {
+        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(),
+                a2q("{'a':1,'b':2}"));
+        JsonParser p = new FilteringParserDelegate(p0,
+                new StrictNameMatchFilter("b"),
+                Inclusion.INCLUDE_NON_NULL, true);
+
+        assertToken(JsonToken.START_OBJECT, p.nextToken());
+        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+        assertEquals("b", p.currentName());
+        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        assertEquals(2, p.getIntValue());
+        assertToken(JsonToken.END_OBJECT, p.nextToken());
+        assertNull(p.nextToken());
+    }
+
+    @Test
+    void includeNonNullNameAfterExcludedObjectProperty() throws Exception
+    {
+        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(),
+                a2q("{'a':{'x':1},'b':'secret','c':3}"));
+        FilteringParserDelegate p = new FilteringParserDelegate(p0,
+                new StrictNameMatchFilter("b", "c"),
+                Inclusion.INCLUDE_NON_NULL, true);
+        assertEquals(a2q("{'b':'secret','c':3}"), readAndWrite(JSON_F, p));
+    }
+
     @Test
     void noMatchFiltering1() throws Exception
     {

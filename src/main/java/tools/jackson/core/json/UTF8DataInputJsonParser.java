@@ -1395,6 +1395,7 @@ public class UTF8DataInputJsonParser
 
     // 29-Nov-2026, tatu: [core#1761] Report end-of-input within property name
     //   same as other parsers
+    // @since 3.4
     private final String _parseNameOrEOF(int i) throws IOException
     {
         try {
@@ -2098,6 +2099,7 @@ public class UTF8DataInputJsonParser
         }
     }
 
+    // @since 3.4
     private void _skipString2() throws IOException
     {
         // Need to be fully UTF-8 aware here:
@@ -2310,6 +2312,7 @@ public class UTF8DataInputJsonParser
         }
     }
 
+    // @since 3.4
     private JsonToken _handleApos2() throws IOException
     {
         int c = 0;
@@ -3050,6 +3053,7 @@ public class UTF8DataInputJsonParser
     //   already handled with more specific message. Only for failures reading input
     //   (not writing to caller-provided `Writer`/`OutputStream`). Message is generic
     //   (token being decoded, like a number, is not known here).
+    // @since 3.4
     private JacksonException _wrapReadFailure(IOException e) {
         if (e instanceof EOFException) {
             final String msg = _streamReadContext.inRoot() ? " in a value"

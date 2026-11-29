@@ -22,6 +22,8 @@ JSON library.
  (contributed by @ubeddulla)
 #1841: Improve `BinaryNameMatcher` hash mixing for long property names
  (contributed by @pjfanning, w/ Claude code)
+#1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+ (contributed by @ubeddulla)
 
 3.1.9 (24-Nov-2026)
 

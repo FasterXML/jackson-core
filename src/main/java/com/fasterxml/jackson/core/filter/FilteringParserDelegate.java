@@ -714,7 +714,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
                     _itemFilter = f;
                     if (f == TokenFilter.INCLUDE_ALL) {
                         if (_verifyAllowedMatches()) {
-                            if (_inclusion == Inclusion.INCLUDE_ALL_AND_PATH) {
+                            if (_inclusion != Inclusion.ONLY_INCLUDE_ALL) {
                                 return (_currToken = t);
                             }
                         } else {

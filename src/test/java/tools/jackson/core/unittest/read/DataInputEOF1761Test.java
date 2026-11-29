@@ -2,12 +2,16 @@ package tools.jackson.core.unittest.read;
 
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.IOException;
 import java.io.StringWriter;
+import java.io.Writer;
 
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
+import tools.jackson.core.exc.JacksonIOException;
 import tools.jackson.core.exc.UnexpectedEndOfInputException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonReadFeature;
@@ -32,6 +36,8 @@ class DataInputEOF1761Test
         _testEOF("\"abc", "in a String value", JsonToken.VALUE_STRING);
         _testEOF("[\"abc", "in a String value", JsonToken.VALUE_STRING);
         _testEOF("{\"a\":\"b", "in a String value", JsonToken.VALUE_STRING);
+        _testEOF("'abc", "in a String value", JsonToken.VALUE_STRING);
+        _testEOF("['abc", "in a String value", JsonToken.VALUE_STRING);
         _testEOF("\"é", "in a String value", JsonToken.VALUE_STRING);
     }
 
@@ -55,6 +61,41 @@ class DataInputEOF1761Test
                 assertToken(JsonToken.VALUE_STRING, p.nextToken());
                 assertThrows(UnexpectedEndOfInputException.class,
                         () -> p.readString(new StringWriter()));
+            }
+        }
+    }
+
+    // `EOFException` from caller-provided `Writer` is not end-of-input
+    @Test
+    void eofFromWriterIsIOFailure() throws Exception
+    {
+        final EOFException failure = new EOFException("test-induced write failure");
+        final Writer w = new Writer() {
+            @Override
+            public void write(char[] cbuf, int off, int len) throws IOException {
+                throw failure;
+            }
+            @Override
+            public void write(String str) throws IOException {
+                throw failure;
+            }
+            @Override
+            public void flush() { }
+            @Override
+            public void close() { }
+        };
+        for (int mode : ALL_BINARY_MODES) {
+            try (JsonParser p = createParser(JSON_F, mode, utf8Bytes("[\"abc\",\"def\"]"))) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                p.finishToken();
+                JacksonIOException e = assertThrows(JacksonIOException.class,
+                        () -> p.readString(w));
+                assertSame(failure, e.getCause());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                p.finishToken();
+                e = assertThrows(JacksonIOException.class, () -> p.getString(w));
+                assertSame(failure, e.getCause());
             }
         }
     }

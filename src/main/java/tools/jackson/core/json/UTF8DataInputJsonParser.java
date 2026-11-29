@@ -226,13 +226,15 @@ public class UTF8DataInputJsonParser
         if (_currToken == JsonToken.VALUE_STRING) {
             try {
                 if (_tokenIncomplete) {
-                    return _streamString(writer);
+                    try {
+                        return _streamString(writer);
+                    } catch (EOFException e) {
+                        return _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
+                    }
                 }
                 long len = _textBuffer.contentsToWriter(writer);
                 _textBuffer.resetWithEmpty();
                 return len;
-            } catch (EOFException e) {
-                return _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
             } catch (IOException e) {
                 throw _wrapIOFailure(e);
             }
@@ -606,7 +608,7 @@ public class UTF8DataInputJsonParser
             }
             return _nextToken();
         } catch (IOException e) {
-            throw _wrapIOFailure(e);
+            throw _wrapReadFailure(e);
         }
     }
 
@@ -812,7 +814,7 @@ public class UTF8DataInputJsonParser
         try {
             return _nextName();
         } catch (IOException e) {
-            throw _wrapIOFailure(e);
+            throw _wrapReadFailure(e);
         }
     }
 
@@ -2300,6 +2302,16 @@ public class UTF8DataInputJsonParser
 
     protected JsonToken _handleApos() throws IOException
     {
+        // 29-Nov-2026, tatu: [core#1761] Report end-of-input same as for regular Strings
+        try {
+            return _handleApos2();
+        } catch (EOFException e) {
+            return _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
+        }
+    }
+
+    private JsonToken _handleApos2() throws IOException
+    {
         int c = 0;
         // Otherwise almost verbatim copy of _finishString()
         int outPtr = 0;
@@ -3035,15 +3047,16 @@ public class UTF8DataInputJsonParser
 
     // 29-Nov-2026, tatu: [core#1761] `DataInput` signals end-of-input with `EOFException`:
     //   report as `UnexpectedEndOfInputException`, not `JacksonIOException`, unless
-    //   already handled with more specific message
-    @Override
-    protected JacksonException _wrapIOFailure(IOException e) {
+    //   already handled with more specific message. Only for failures reading input
+    //   (not writing to caller-provided `Writer`/`OutputStream`). Message is generic
+    //   (token being decoded, like a number, is not known here).
+    private JacksonException _wrapReadFailure(IOException e) {
         if (e instanceof EOFException) {
             final String msg = _streamReadContext.inRoot() ? " in a value"
                     : " within/between "+_streamReadContext.typeDesc()+" entries";
             return _reportInvalidEOF(msg, null);
         }
-        return super._wrapIOFailure(e);
+        return _wrapIOFailure(e);
     }
 
     protected void _reportInvalidToken(int ch, String matchedPart) throws JacksonException

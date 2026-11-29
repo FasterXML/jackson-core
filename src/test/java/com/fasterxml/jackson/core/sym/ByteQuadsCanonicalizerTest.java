@@ -1,8 +1,15 @@
 package com.fasterxml.jackson.core.sym;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class ByteQuadsCanonicalizerTest
@@ -34,6 +41,50 @@ class ByteQuadsCanonicalizerTest
             assertNotEquals(baseHash, canon.calcHash(rotated, qlen),
                     "Rotating trailing quads should change hash (seed=" + seed + ")");
         }
+    }
+
+    // [core#1840]: tail quads must not contribute to hash independently of seed:
+    // names found to collide with one seed should not collide with another
+    @Test
+    void longNameCollisionsAreSeedDependent()
+    {
+        final ByteQuadsCanonicalizer canonA = ByteQuadsCanonicalizer.createRoot(33333);
+        final ByteQuadsCanonicalizer canonB = ByteQuadsCanonicalizer.createRoot(987654321);
+
+        // Pair that collided for every seed when tail was combined as weighted sum
+        int[] q1 = quads("x0__________aaaaaaak");
+        int[] q2 = quads("x0__________aaabaaat");
+        assertNotEquals(canonA.calcHash(q1, q1.length), canonA.calcHash(q2, q2.length));
+        assertNotEquals(canonB.calcHash(q1, q1.length), canonB.calcHash(q2, q2.length));
+
+        // And then general case: find collisions for seed A among names that
+        // only differ by 2 tail quads, verify they do not collide for seed B
+        final Map<Integer, int[]> seen = new HashMap<>();
+        final Random rnd = new Random(7);
+        int collisions = 0;
+        for (int i = 0; i < 400_000; ++i) {
+            int[] q = quads("x0__________aaaaaaaa");
+            q[3] = rnd.nextInt();
+            q[4] = rnd.nextInt();
+            int[] old = seen.put(canonA.calcHash(q, q.length), q);
+            if (old != null && !Arrays.equals(old, q)) {
+                ++collisions;
+                assertNotEquals(canonB.calcHash(old, old.length), canonB.calcHash(q, q.length),
+                        "Collision for one seed should not be collision for another");
+            }
+        }
+        // sanity check: 400k names over 32-bit hash should give some collisions
+        assertTrue(collisions > 0);
+    }
+
+    private static int[] quads(String name)
+    {
+        byte[] b = name.getBytes(StandardCharsets.UTF_8);
+        int[] q = new int[b.length / 4];
+        for (int i = 0; i < b.length; ++i) {
+            q[i >> 2] = (q[i >> 2] << 8) | (b[i] & 0xFF);
+        }
+        return q;
     }
 
     @Test

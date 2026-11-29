@@ -20,6 +20,8 @@ JSON library.
 #1839: `FilteringGeneratorDelegate` writes Objects in Array elements
   excluded by filter
  (contributed by @ubeddulla)
+#1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+ (contributed by @ubeddulla)
 
 3.1.9 (24-Nov-2026)
 

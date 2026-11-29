@@ -19,6 +19,8 @@ a pure JSON library.
 #1828: `JsonParser.getDecimalValue()` throws raw `NumberFormatException` for
   out-of-range exponent (instead of `StreamReadException`)
  (reported by @Mengxi-Xu)
+#1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+ (contributed by @ubeddulla)
 
 2.23.1 (not yet released)
 
@@ -140,7 +142,7 @@ a pure JSON library.
 
 No changes since 2.21
 
-2.21.9 (not yet released)
+2.21.9 (24-Nov-2026)
 
 #1792: Validate final string length against `StreamReadConstraints.maxStringLength`
   before writing string values through `JsonParser.getText(Writer)`

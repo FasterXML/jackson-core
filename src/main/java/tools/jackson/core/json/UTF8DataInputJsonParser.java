@@ -231,6 +231,8 @@ public class UTF8DataInputJsonParser
                 long len = _textBuffer.contentsToWriter(writer);
                 _textBuffer.resetWithEmpty();
                 return len;
+            } catch (EOFException e) {
+                return _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
             } catch (IOException e) {
                 throw _wrapIOFailure(e);
             }
@@ -657,7 +659,7 @@ public class UTF8DataInputJsonParser
             return _nextTokenNotInObject(i);
         }
         // So first parse the property name itself:
-        String n = _parseName(i);
+        String n = _parseNameOrEOF(i);
         _streamReadContext.setCurrentName(n);
         _updateToken(JsonToken.PROPERTY_NAME);
 
@@ -864,7 +866,7 @@ public class UTF8DataInputJsonParser
             return null;
         }
 
-        final String nameStr = _parseName(i);
+        final String nameStr = _parseNameOrEOF(i);
         _streamReadContext.setCurrentName(nameStr);
         _updateToken(JsonToken.PROPERTY_NAME);
 
@@ -1388,6 +1390,17 @@ public class UTF8DataInputJsonParser
     /* Internal methods, secondary parsing
     /**********************************************************************
      */
+
+    // 29-Nov-2026, tatu: [core#1761] Report end-of-input within property name
+    //   same as other parsers
+    private final String _parseNameOrEOF(int i) throws IOException
+    {
+        try {
+            return _parseName(i);
+        } catch (EOFException e) {
+            return _reportInvalidEOF(" in property name", JsonToken.PROPERTY_NAME);
+        }
+    }
 
     protected final String _parseName(int i) throws IOException
     {
@@ -1970,6 +1983,8 @@ public class UTF8DataInputJsonParser
                 outBuf[outPtr++] = (char) c;
             } while (outPtr < outEnd);
             _finishString2(outBuf, outPtr, readUnsignedByte());
+        } catch (EOFException e) {
+            _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
         } catch (IOException e) {
             throw _wrapIOFailure(e);
         }
@@ -1995,6 +2010,8 @@ public class UTF8DataInputJsonParser
                 outBuf[outPtr++] = (char) c;
             } while (outPtr < outEnd);
             _finishString2(outBuf, outPtr, readUnsignedByte());
+        } catch (EOFException e) {
+            _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
         } catch (IOException e) {
             throw _wrapIOFailure(e);
         }
@@ -2072,7 +2089,15 @@ public class UTF8DataInputJsonParser
     protected void _skipString() throws IOException
     {
         _tokenIncomplete = false;
+        try {
+            _skipString2();
+        } catch (EOFException e) {
+            _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
+        }
+    }
 
+    private void _skipString2() throws IOException
+    {
         // Need to be fully UTF-8 aware here:
         final int[] codes = _icUTF8;
 
@@ -3007,6 +3032,19 @@ public class UTF8DataInputJsonParser
     /* Internal methods, error reporting
     /**********************************************************************
      */
+
+    // 29-Nov-2026, tatu: [core#1761] `DataInput` signals end-of-input with `EOFException`:
+    //   report as `UnexpectedEndOfInputException`, not `JacksonIOException`, unless
+    //   already handled with more specific message
+    @Override
+    protected JacksonException _wrapIOFailure(IOException e) {
+        if (e instanceof EOFException) {
+            final String msg = _streamReadContext.inRoot() ? " in a value"
+                    : " within/between "+_streamReadContext.typeDesc()+" entries";
+            return _reportInvalidEOF(msg, null);
+        }
+        return super._wrapIOFailure(e);
+    }
 
     protected void _reportInvalidToken(int ch, String matchedPart) throws JacksonException
      {

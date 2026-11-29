@@ -2,7 +2,9 @@ package tools.jackson.core.unittest.sym;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +41,41 @@ public class BinaryNameHashTest extends JacksonCoreTestBase
     @Test
     public void testSuffix5() {
         _testSpillEfficiency(generate("SlartiBartFast#", 3000), 2122, 605, 273, 0);
+    }
+
+    // [core#1841]: names differing only by order of quads 3+ must not share a hash
+    @Test
+    public void testTrailingQuadOrder() {
+        final String[] blocks = { "AAAA", "BBBB", "CCCC", "DDDD" };
+        List<String> names = new ArrayList<>();
+        _permute("abcdefghijkl", blocks, new boolean[blocks.length], names);
+        assertEquals(24, names.size());
+
+        BinaryNameMatcher matcher = _construct(names);
+        Set<Integer> hashes = new HashSet<>();
+        for (int i = 0; i < names.size(); ++i) {
+            int[] q = BinaryNameMatcher._quads(names.get(i));
+            assertEquals(7, q.length);
+            hashes.add(matcher.calcHash(q, q.length));
+            assertEquals(i, matcher.matchByQuad(q, q.length));
+        }
+        assertEquals(names.size(), hashes.size(), "Hash collisions for permuted trailing quads");
+        assertEquals(0, matcher.spilloverQuadCount());
+    }
+
+    private void _permute(String prefix, String[] blocks, boolean[] used, List<String> result) {
+        boolean any = false;
+        for (int i = 0; i < blocks.length; ++i) {
+            if (!used[i]) {
+                any = true;
+                used[i] = true;
+                _permute(prefix + blocks[i], blocks, used, result);
+                used[i] = false;
+            }
+        }
+        if (!any) {
+            result.add(prefix);
+        }
     }
 
     @Test

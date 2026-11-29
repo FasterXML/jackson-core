@@ -105,6 +105,8 @@ DongNyoung Lee (@Dongnyoung)
  * Reported, fixed #1824: Concurrent `BufferRecycler.releaseToPool()` calls can
    return the same recycler more than once
   (3.3.1)
+ * Contributed #1844: Reduce initial buffer allocation for small Base64 inputs
+  (3.4.0)
 
 seonwoojung (@seonwooj0810)
  * Contributed #707: Add `JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS`

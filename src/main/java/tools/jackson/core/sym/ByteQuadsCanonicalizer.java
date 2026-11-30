@@ -1212,6 +1212,13 @@ public class ByteQuadsCanonicalizer
      */
     public int calcHash(int[] q, int qlen)
     {
+        return _calcLongNameHash(q, qlen, _seed);
+    }
+
+    // Hash for names of 4 or more quads: shared with `BinaryNameMatcher`
+    // (which has no seed and passes 0)
+    static int _calcLongNameHash(int[] q, int qlen, int seed)
+    {
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
@@ -1220,7 +1227,7 @@ public class ByteQuadsCanonicalizer
          * add seed bit later in the game, and switch plus/xor around,
          * use different shift lengths.
          */
-        int hash = q[0] ^ _seed;
+        int hash = q[0] ^ seed;
         hash += (hash >>> 9);
         hash += q[1];
         hash += (hash >>> 15);

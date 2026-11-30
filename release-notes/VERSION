@@ -20,6 +20,9 @@ JSON library.
 #1839: `FilteringGeneratorDelegate` writes Objects in Array elements
   excluded by filter
  (contributed by @ubeddulla)
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ [GHSA-qfgh-52x5-cx93]
+ (contributed by @pjfanning)
 #1841: Improve `BinaryNameMatcher` hash mixing for long property names
  (contributed by @pjfanning, w/ Claude code)
 #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`

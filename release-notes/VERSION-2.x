@@ -14,6 +14,11 @@ a pure JSON library.
 === Releases ===
 ------------------------------------------------------------------------
 
+2.21.10 (not yet released)
+
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ (contributed by @pjfanning)
+
 2.21.9 (24-Nov-2026)
 
 #1792: Validate final string length against `StreamReadConstraints.maxStringLength`

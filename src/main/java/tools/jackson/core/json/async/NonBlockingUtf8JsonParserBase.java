@@ -1321,6 +1321,17 @@ public abstract class NonBlockingUtf8JsonParserBase
         return _finishKeywordToken("null", 1, JsonToken.VALUE_NULL);
     }
 
+    // 30-Nov-2026, akasakariko: [core#1849] As with blocking parsers, a character
+    //    that cannot be part of a keyword token (like '[' or '{') terminates it,
+    //    instead of failing the whole token as unrecognized
+    private boolean _isKeywordTerminator(int ch)
+    {
+        if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+            return true;
+        }
+        return !Character.isJavaIdentifierPart((char) ch);
+    }
+
     protected JsonToken _finishKeywordToken(String expToken, int matched,
                                             JsonToken result) throws JacksonException
     {
@@ -1333,7 +1344,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             }
             int ch = getByteFromBuffer(_inputPtr);
             if (matched == end) { // need to verify trailing separator
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(ch)) {
                     return _valueComplete(result);
                 }
                 break;
@@ -1373,7 +1384,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             }
             int ch = getByteFromBuffer(_inputPtr);
             if (matched == end) { // need to verify trailing separator
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(ch)) {
                     return _valueNonStdNumberComplete(type);
                 }
                 break;

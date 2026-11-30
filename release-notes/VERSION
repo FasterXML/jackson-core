@@ -39,6 +39,10 @@ JSON library.
  (contributed by @ubeddulla)
 #1844: Reduce initial buffer allocation for small Base64 inputs
  (contributed by DongNyoung L)
+#1849: Non-blocking parser rejects keyword literal immediately followed by
+  `[` or `{`
+ (reported by @yppp)
+ (fix by @akasakariko)
 
 3.3.1 (not yet released)
 

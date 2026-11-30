@@ -58,6 +58,30 @@ class AsyncNaNHandlingTest extends AsyncTestBase
         }
     }
 
+    // [core#1849]: as with blocking parsers, '[' terminates a non-standard token
+    @Test
+    void nonStdNumberFollowedByStructure() throws Exception
+    {
+        JsonFactory f = JsonFactory.builder()
+                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
+                .build();
+        for (boolean bb : new boolean[] { false, true }) {
+            for (int readBytes : new int[] { 99, 1 }) {
+                AsyncReaderWrapper p = createParser(f, "[NaN[1]]", readBytes, bb);
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                try {
+                    p.nextToken();
+                    fail("Expected exception");
+                } catch (StreamReadException e) {
+                    verifyException(e, "was expecting comma to separate Array entries");
+                } finally {
+                    p.close();
+                }
+            }
+        }
+    }
+
     private void _testAllowNaN(JsonFactory f, String doc, int readBytes, boolean byteBuffer) throws Exception
     {
         AsyncReaderWrapper p = createParser(f, doc, readBytes, byteBuffer);

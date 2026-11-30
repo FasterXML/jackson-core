@@ -134,6 +134,12 @@ a pure JSON library.
 
 No changes since 2.21
 
+2.21.10 (not yet released)
+
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ [GHSA-qfgh-52x5-cx93]
+ (contributed by @pjfanning)
+
 2.21.9 (24-Nov-2026)
 
 #1792: Validate final string length against `StreamReadConstraints.maxStringLength`

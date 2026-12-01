@@ -1274,8 +1274,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                     && (getByteFromBuffer(ptr++) == 'l')
                     && (getByteFromBuffer(ptr++) == 's')
                     && (getByteFromBuffer(ptr++) == 'e')) {
-                int ch = getByteFromBuffer(ptr) & 0xFF;
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(getByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_FALSE);
                 }
@@ -1292,8 +1291,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             if ((getByteFromBuffer(ptr++) == 'r')
                     && (getByteFromBuffer(ptr++) == 'u')
                     && (getByteFromBuffer(ptr++) == 'e')) {
-                int ch = getByteFromBuffer(ptr) & 0xFF;
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(getByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_TRUE);
                 }
@@ -1310,8 +1308,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             if ((getByteFromBuffer(ptr++) == 'u')
                     && (getByteFromBuffer(ptr++) == 'l')
                     && (getByteFromBuffer(ptr++) == 'l')) {
-                int ch = getByteFromBuffer(ptr) & 0xFF;
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(getByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_NULL);
                 }

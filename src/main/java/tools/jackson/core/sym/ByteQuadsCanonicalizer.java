@@ -1215,8 +1215,12 @@ public class ByteQuadsCanonicalizer
         return _calcLongNameHash(q, qlen, _seed);
     }
 
-    // Hash for names of 4 or more quads: shared with `BinaryNameMatcher`
-    // (which has no seed and passes 0)
+    /**
+     * Hash for names of 4 or more quads: shared with {@link BinaryNameMatcher}
+     * (which has no seed and passes 0).
+     *
+     * @since 3.1.10
+     */
     static int _calcLongNameHash(int[] q, int qlen, int seed)
     {
         if (qlen < 4) {

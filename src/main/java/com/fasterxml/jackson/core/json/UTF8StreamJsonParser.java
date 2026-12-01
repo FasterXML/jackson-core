@@ -244,6 +244,14 @@ public class UTF8StreamJsonParser
     @Override
     protected void _closeInput() throws IOException
     {
+        // 26-Nov-2026: [core#1046] Enforce max doc length at completion as
+        // well: a consumer that stops after the root value and closes the
+        // parser without probing end-of-input never triggers a refill, so
+        // the _loadMore() check never accounts for the final buffer.
+        // Validate the total input loaded so far (completed buffers plus
+        // the current one), the same quantity _loadMore() validates.
+        _streamReadConstraints.validateDocumentLength(_currInputProcessed + _inputEnd);
+
         // We are not to call close() on the underlying InputStream
         // unless we "own" it, or auto-closing feature is enabled.
         if (_inputStream != null) {

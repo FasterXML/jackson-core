@@ -39,6 +39,10 @@ JSON library.
  (contributed by @ubeddulla)
 #1844: Reduce initial buffer allocation for small Base64 inputs
  (contributed by DongNyoung L)
+#1857: Speed up `float`/`double` writing with `USE_FAST_DOUBLE_WRITER`: fast path
+  for short decimals, faster digit output for byte-backed generators
+ (suggested by @plokhotnyuk)
+ (contributed by @pjfanning, w/ Claude code)
 
 3.3.1 (not yet released)
 

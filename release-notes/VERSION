@@ -70,6 +70,8 @@ JSON library.
  (contributed by @ubeddulla)
 #1851: Make `BinaryNameMatcher` long-name hash consistent with `ByteQuadsCanonicalizer`
  (contributed by @pjfanning)
+#1858: Escape `String` values in place in `WriterBasedJsonGenerator` when the buffer has room
+ (contributed by @g4lb)
 
 3.3.0 (07-Nov-2026)
 

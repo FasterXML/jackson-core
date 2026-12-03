@@ -1429,13 +1429,15 @@ public abstract class NonBlockingUtf8JsonParserBase
     {
         final int maxTokenLength = _ioContext.errorReportConfiguration().getMaxErrorTokenLength();
         while (_inputPtr < _inputEnd) {
-            int i = getNextSignedByteFromBuffer();
+            int i = getNextUnsignedByteFromBuffer();
 
 // !!! TODO: Decode UTF-8 characters properly...
 //            char c = (char) _decodeCharForError(i);
 
+            // 02-Dec-2026, tatu: [core#1849] Until then, end token at first non-ASCII
+            //    byte, instead of including raw bytes as garbled chars
             char ch = (char) i;
-            if (Character.isJavaIdentifierPart(ch)) {
+            if (i < 0x80 && Character.isJavaIdentifierPart(ch)) {
                 // 11-Jan-2016, tatu: note: we will fully consume the character,
                 // included or not, so if recovery was possible, it'd be off-by-one...
                 _textBuffer.append(ch);

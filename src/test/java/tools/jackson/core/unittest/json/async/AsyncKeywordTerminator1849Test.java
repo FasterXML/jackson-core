@@ -48,22 +48,27 @@ class AsyncKeywordTerminator1849Test extends AsyncTestBase
     }
 
     // Multi-byte UTF-8 char right after keyword must not terminate it
-    // (signed byte must not pass as "< '0'"): 2-byte, 3-byte and 4-byte cases
+    // (signed byte must not pass as "< '0'"): 2-byte, 3-byte and 4-byte cases,
+    // letters and non-letters. Error token ends before the non-ASCII char
+    // (no raw bytes as garbled chars)
     @Test
     void keywordFollowedByNonAscii() throws Exception
     {
         final JsonToken[] none = new JsonToken[0];
         final JsonToken[] inArray = new JsonToken[] { JsonToken.START_ARRAY };
-        for (String suffix : new String[] { "\u00E9", "\u4E2D", "\uD83D\uDE00" }) {
+        for (String suffix : new String[] { "\u00E9", "\u00A0", "\u4E2D", "\uD83D\uDE00" }) {
             for (String kw : new String[] { "true", "false", "null" }) {
-                _verifyFails(F, kw + suffix, none, "Unrecognized token '" + kw);
-                _verifyFails(F, "[" + kw + suffix + "]", inArray, "Unrecognized token '" + kw);
-                _verifyFails(F, "[" + kw + suffix + ",1]", inArray, "Unrecognized token '" + kw);
+                final String exp = "Unrecognized token '" + kw + "':";
+                _verifyFails(F, kw + suffix, none, exp);
+                _verifyFails(F, "[" + kw + suffix + "]", inArray, exp);
+                _verifyFails(F, "[" + kw + suffix + ",1]", inArray, exp);
+                _verifyFails(F, "[" + kw + "x" + suffix + "y]", inArray,
+                        "Unrecognized token '" + kw + "x':");
             }
-            _verifyFails(F_NON_STD, "NaN" + suffix, none, "Unrecognized token 'NaN");
-            _verifyFails(F_NON_STD, "[NaN" + suffix + "]", inArray, "Unrecognized token 'NaN");
+            _verifyFails(F_NON_STD, "NaN" + suffix, none, "Unrecognized token 'NaN':");
+            _verifyFails(F_NON_STD, "[NaN" + suffix + "]", inArray, "Unrecognized token 'NaN':");
             _verifyFails(F_NON_STD, "[-Infinity" + suffix + "]", inArray,
-                    "Unrecognized token '-Infinity");
+                    "Unrecognized token '-Infinity':");
         }
     }
 

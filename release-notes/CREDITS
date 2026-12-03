@@ -256,3 +256,13 @@ Nathan (@barthollomew)
  * Contributed #1833: With `StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled (default),
    3.x error locations lose line/column for textual input
   (3.4.0)
+
+@yppp
+ * Reported #1849: Non-blocking parser rejects keyword literal immediately followed
+   by `[` or `{`
+  (3.4.0)
+
+@akasakariko
+ * Contributed #1849: Non-blocking parser rejects keyword literal immediately followed
+   by `[` or `{`
+  (3.4.0)

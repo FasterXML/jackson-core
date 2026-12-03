@@ -68,6 +68,8 @@ JSON library.
  (contributed by @pjfanning, w/ Claude code)
 #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
  (contributed by @ubeddulla)
+#1851: Make `BinaryNameMatcher` long-name hash consistent with `ByteQuadsCanonicalizer`
+ (contributed by @pjfanning)
 
 3.3.0 (07-Nov-2026)
 

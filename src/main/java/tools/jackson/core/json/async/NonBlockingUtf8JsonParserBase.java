@@ -203,6 +203,15 @@ public abstract class NonBlockingUtf8JsonParserBase
     protected abstract byte getByteFromBuffer(final int ptr);
 
     /**
+     * @param ptr pointer to byte that is required
+     * @return unsigned byte from the buffer at the given pointer
+     * @since 3.4
+     */
+    protected final int getUnsignedByteFromBuffer(final int ptr) {
+        return getByteFromBuffer(ptr) & 0xFF;
+    }
+
+    /**
      * Method called when decoding of a token has been started, but not yet completed due
      * to missing input; method is to continue decoding due to at least one more byte
      * being made available to decode.
@@ -607,7 +616,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _minorState = MINOR_PROPERTY_LEADING_WS;
             return _updateTokenToNA();
         }
-        ch = getByteFromBuffer(ptr) & 0xFF;
+        ch = getUnsignedByteFromBuffer(ptr);
         _inputPtr = ptr+1;
         if (ch <= 0x0020) {
             ch = _skipWS(ch);
@@ -753,7 +762,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _minorState = MINOR_VALUE_WS_AFTER_COMMA;
             return _updateTokenToNA();
         }
-        ch = getByteFromBuffer(ptr) & 0xFF;
+        ch = getUnsignedByteFromBuffer(ptr);
         _inputPtr = ptr+1;
         if (ch <= 0x0020) {
             ch = _skipWS(ch);
@@ -845,7 +854,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _minorState = MINOR_VALUE_LEADING_WS;
             return _updateTokenToNA();
         }
-        ch = getByteFromBuffer(ptr) & 0xFF;
+        ch = getUnsignedByteFromBuffer(ptr);
         _inputPtr = ptr+1;
         if (ch <= 0x0020) {
             ch = _skipWS(ch); // will skip through all available ws (and comments)
@@ -1274,7 +1283,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                     && (getByteFromBuffer(ptr++) == 'l')
                     && (getByteFromBuffer(ptr++) == 's')
                     && (getByteFromBuffer(ptr++) == 'e')) {
-                if (_isKeywordTerminator(getByteFromBuffer(ptr))) {
+                if (_isKeywordTerminator(getUnsignedByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_FALSE);
                 }
@@ -1291,7 +1300,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             if ((getByteFromBuffer(ptr++) == 'r')
                     && (getByteFromBuffer(ptr++) == 'u')
                     && (getByteFromBuffer(ptr++) == 'e')) {
-                if (_isKeywordTerminator(getByteFromBuffer(ptr))) {
+                if (_isKeywordTerminator(getUnsignedByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_TRUE);
                 }
@@ -1308,7 +1317,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             if ((getByteFromBuffer(ptr++) == 'u')
                     && (getByteFromBuffer(ptr++) == 'l')
                     && (getByteFromBuffer(ptr++) == 'l')) {
-                if (_isKeywordTerminator(getByteFromBuffer(ptr))) {
+                if (_isKeywordTerminator(getUnsignedByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_NULL);
                 }
@@ -1321,12 +1330,21 @@ public abstract class NonBlockingUtf8JsonParserBase
     // 30-Nov-2026, akasakariko: [core#1849] As with blocking parsers, a character
     //    that cannot be part of a keyword token (like '[' or '{') terminates it,
     //    instead of failing the whole token as unrecognized
+    // 02-Dec-2026, tatu: Called with unsigned byte; bytes 0x80+ (multi-byte UTF-8)
+    //    never terminate, so a following non-ASCII char is reported as part of token
+    /**
+     * @param ch Unsigned byte following a keyword token
+     *
+     * @return Whether {@code ch} terminates the keyword token
+     *
+     * @since 3.4
+     */
     private boolean _isKeywordTerminator(int ch)
     {
         if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
             return true;
         }
-        return !Character.isJavaIdentifierPart((char) ch);
+        return (ch < 0x80) && !Character.isJavaIdentifierPart((char) ch);
     }
 
     protected JsonToken _finishKeywordToken(String expToken, int matched,
@@ -1339,7 +1357,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _pending32 = matched;
                 return _updateTokenToNA();
             }
-            int ch = getByteFromBuffer(_inputPtr);
+            int ch = getUnsignedByteFromBuffer(_inputPtr);
             if (matched == end) { // need to verify trailing separator
                 if (_isKeywordTerminator(ch)) {
                     return _valueComplete(result);
@@ -1379,7 +1397,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _minorState = MINOR_VALUE_TOKEN_NON_STD;
                 return _updateTokenToNA();
             }
-            int ch = getByteFromBuffer(_inputPtr);
+            int ch = getUnsignedByteFromBuffer(_inputPtr);
             if (matched == end) { // need to verify trailing separator
                 if (_isKeywordTerminator(ch)) {
                     return _valueNonStdNumberComplete(type);
@@ -1452,7 +1470,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         if ((_inputPtr >= _inputEnd) || !_streamReadContext.inRoot()) {
             return;
         }
-        int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+        int ch = getUnsignedByteFromBuffer(_inputPtr);
         switch (ch) {
         case INT_SPACE:
         case INT_TAB:
@@ -1554,7 +1572,7 @@ public abstract class NonBlockingUtf8JsonParserBase
 
         int outPtr = 1;
 
-        ch = getByteFromBuffer(_inputPtr) & 0xFF;
+        ch = getUnsignedByteFromBuffer(_inputPtr);
         while (true) {
             if (ch < INT_0) {
                 if (ch == INT_PERIOD) {
@@ -1585,7 +1603,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _setIntLength(outPtr);
                 return _updateTokenToNA();
             }
-            ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            ch = getUnsignedByteFromBuffer(_inputPtr);
         }
         _setIntLength(outPtr);
         _textBuffer.setCurrentLength(outPtr);
@@ -1624,7 +1642,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _intLength = 1;
             return _updateTokenToNA();
         }
-        ch = getByteFromBuffer(_inputPtr);
+        ch = getUnsignedByteFromBuffer(_inputPtr);
         int outPtr = 2;
 
         while (true) {
@@ -1656,7 +1674,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _setIntLength(outPtr-1);
                 return _updateTokenToNA();
             }
-            ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            ch = getUnsignedByteFromBuffer(_inputPtr);
         }
         _setIntLength(outPtr-1);
         _textBuffer.setCurrentLength(outPtr);
@@ -1727,7 +1745,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         // the very first char after first zero since the most common case is that
         // there is a separator
 
-        int ch = getByteFromBuffer(ptr++) & 0xFF;
+        int ch = getUnsignedByteFromBuffer(ptr++);
         // one early check: leading zeroes may or may not be allowed
         if (ch < INT_0) {
             if (ch == INT_PERIOD) {
@@ -1969,7 +1987,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _streamReadConstraints.validateIntegerLength(outPtr - prefixLen);
                 return _updateTokenToNA();
             }
-            int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            int ch = getUnsignedByteFromBuffer(_inputPtr);
             if (CharTypes.charToHex(ch) < 0) {
                 if (requireFirst) {
                     return _reportUnexpectedNumberChar(ch,
@@ -2021,7 +2039,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _setIntLength(outPtr + negMod);
                 return _updateTokenToNA();
             }
-            ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            ch = getUnsignedByteFromBuffer(_inputPtr);
             if (ch < INT_0) {
                 if (ch == INT_PERIOD) {
                     _setIntLength(outPtr+negMod);
@@ -2260,18 +2278,18 @@ public abstract class NonBlockingUtf8JsonParserBase
         final int[] codes = _icLatin1;
         int ptr = _inputPtr;
 
-        int q0 = getByteFromBuffer(ptr++) & 0xFF;
+        int q0 = getUnsignedByteFromBuffer(ptr++);
         if (codes[q0] == 0) {
-            int i = getByteFromBuffer(ptr++) & 0xFF;
+            int i = getUnsignedByteFromBuffer(ptr++);
             if (codes[i] == 0) {
                 int q = (q0 << 8) | i;
-                i = getByteFromBuffer(ptr++) & 0xFF;
+                i = getUnsignedByteFromBuffer(ptr++);
                 if (codes[i] == 0) {
                     q = (q << 8) | i;
-                    i = getByteFromBuffer(ptr++) & 0xFF;
+                    i = getUnsignedByteFromBuffer(ptr++);
                     if (codes[i] == 0) {
                         q = (q << 8) | i;
-                        i = getByteFromBuffer(ptr++) & 0xFF;
+                        i = getUnsignedByteFromBuffer(ptr++);
                         if (codes[i] == 0) {
                             _quad1 = q;
                             return _parseMediumName(ptr, i);
@@ -2312,16 +2330,16 @@ public abstract class NonBlockingUtf8JsonParserBase
         final int[] codes = _icLatin1;
 
         // Ok, got 5 name bytes so far
-        int i = getByteFromBuffer(ptr++) & 0xFF;
+        int i = getUnsignedByteFromBuffer(ptr++);
         if (codes[i] == 0) {
             q2 = (q2 << 8) | i;
-            i = getByteFromBuffer(ptr++) & 0xFF;
+            i = getUnsignedByteFromBuffer(ptr++);
             if (codes[i] == 0) {
                 q2 = (q2 << 8) | i;
-                i = getByteFromBuffer(ptr++) & 0xFF;
+                i = getUnsignedByteFromBuffer(ptr++);
                 if (codes[i] == 0) {
                     q2 = (q2 << 8) | i;
-                    i = getByteFromBuffer(ptr++) & 0xFF;
+                    i = getUnsignedByteFromBuffer(ptr++);
                     if (codes[i] == 0) {
                         return _parseMediumName2(ptr, i, q2);
                     }
@@ -2355,7 +2373,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         final int[] codes = _icLatin1;
 
         // Got 9 name bytes so far
-        int i = getByteFromBuffer(ptr++) & 0xFF;
+        int i = getUnsignedByteFromBuffer(ptr++);
         if (codes[i] != 0) {
             if (i == INT_QUOTE) { // 9 bytes
                 _inputPtr = ptr;
@@ -2364,7 +2382,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             return null;
         }
         q3 = (q3 << 8) | i;
-        i = getByteFromBuffer(ptr++) & 0xFF;
+        i = getUnsignedByteFromBuffer(ptr++);
         if (codes[i] != 0) {
             if (i == INT_QUOTE) { // 10 bytes
                 _inputPtr = ptr;
@@ -2373,7 +2391,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             return null;
         }
         q3 = (q3 << 8) | i;
-        i = getByteFromBuffer(ptr++) & 0xFF;
+        i = getUnsignedByteFromBuffer(ptr++);
         if (codes[i] != 0) {
             if (i == INT_QUOTE) { // 11 bytes
                 _inputPtr = ptr;
@@ -2382,7 +2400,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             return null;
         }
         q3 = (q3 << 8) | i;
-        i = getByteFromBuffer(ptr++) & 0xFF;
+        i = getUnsignedByteFromBuffer(ptr++);
         if (i == INT_QUOTE) { // 12 bytes
             _inputPtr = ptr;
             return _findName(_quad1, q2, q3, 4);
@@ -2600,7 +2618,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _minorState = MINOR_PROPERTY_UNQUOTED_NAME;
                 return _updateTokenToNA();
             }
-            int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            int ch = getUnsignedByteFromBuffer(_inputPtr);
             if (codes[ch] != 0) {
                 break;
             }
@@ -2984,7 +3002,7 @@ public abstract class NonBlockingUtf8JsonParserBase
 
         final int max = Math.min(_inputEnd, (ptr + outBuf.length));
         while (ptr < max) {
-            int c = getByteFromBuffer(ptr) & 0xFF;
+            int c = getUnsignedByteFromBuffer(ptr);
             if (codes[c] != 0) {
                 if (c == INT_QUOTE) {
                     _inputPtr = ptr+1;
@@ -3032,7 +3050,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                     _inputEnd,
                     InternalJacksonUtil.addOverflowSafe(ptr, outBuf.length - outPtr));
                 while (ptr < max) {
-                    c = getByteFromBuffer(ptr++) & 0xFF;
+                    c = getUnsignedByteFromBuffer(ptr++);
                     if (codes[c] != 0) {
                         break ascii_loop;
                     }
@@ -3107,7 +3125,7 @@ public abstract class NonBlockingUtf8JsonParserBase
 
         final int max = Math.min(_inputEnd, (ptr + outBuf.length));
         while (ptr < max) {
-            int c = getByteFromBuffer(ptr) & 0xFF;
+            int c = getUnsignedByteFromBuffer(ptr);
             if (c == INT_APOS) {
                 _inputPtr = ptr+1;
                 _textBuffer.setCurrentLength(outPtr);
@@ -3153,7 +3171,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                     _inputEnd,
                     InternalJacksonUtil.addOverflowSafe(ptr, outBuf.length - outPtr));
                 while (ptr < max) {
-                    c = getByteFromBuffer(ptr++) & 0xFF;
+                    c = getUnsignedByteFromBuffer(ptr++);
                     if ((codes[c] != 0) && (c != INT_QUOTE)) {
                         break ascii_loop;
                     }

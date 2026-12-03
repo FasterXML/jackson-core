@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.unittest.async.AsyncTestBase;
 import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
 
@@ -16,6 +17,10 @@ import static org.junit.jupiter.api.Assertions.fail;
 class AsyncKeywordTerminator1849Test extends AsyncTestBase
 {
     private final JsonFactory F = newStreamFactory();
+
+    private final JsonFactory F_NON_STD = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
+            .build();
 
     @Test
     void keywordFollowedByStructureAtRoot() throws Exception
@@ -42,6 +47,26 @@ class AsyncKeywordTerminator1849Test extends AsyncTestBase
                 "was expecting comma to separate Object entries");
     }
 
+    // Multi-byte UTF-8 char right after keyword must not terminate it
+    // (signed byte must not pass as "< '0'"): 2-byte, 3-byte and 4-byte cases
+    @Test
+    void keywordFollowedByNonAscii() throws Exception
+    {
+        final JsonToken[] none = new JsonToken[0];
+        final JsonToken[] inArray = new JsonToken[] { JsonToken.START_ARRAY };
+        for (String suffix : new String[] { "\u00E9", "\u4E2D", "\uD83D\uDE00" }) {
+            for (String kw : new String[] { "true", "false", "null" }) {
+                _verifyFails(F, kw + suffix, none, "Unrecognized token '" + kw);
+                _verifyFails(F, "[" + kw + suffix + "]", inArray, "Unrecognized token '" + kw);
+                _verifyFails(F, "[" + kw + suffix + ",1]", inArray, "Unrecognized token '" + kw);
+            }
+            _verifyFails(F_NON_STD, "NaN" + suffix, none, "Unrecognized token 'NaN");
+            _verifyFails(F_NON_STD, "[NaN" + suffix + "]", inArray, "Unrecognized token 'NaN");
+            _verifyFails(F_NON_STD, "[-Infinity" + suffix + "]", inArray,
+                    "Unrecognized token '-Infinity");
+        }
+    }
+
     private void _verifyTokens(String doc, JsonToken... expected) throws Exception
     {
         final byte[] data = _jsonDoc(doc);
@@ -63,10 +88,16 @@ class AsyncKeywordTerminator1849Test extends AsyncTestBase
 
     private void _verifyFails(String doc, JsonToken[] beforeError, String expMsg) throws Exception
     {
+        _verifyFails(F, doc, beforeError, expMsg);
+    }
+
+    private void _verifyFails(JsonFactory f, String doc, JsonToken[] beforeError, String expMsg)
+        throws Exception
+    {
         final byte[] data = _jsonDoc(doc);
         for (int bytesPerRead = 1; bytesPerRead <= data.length; ++bytesPerRead) {
-            _verifyFails(asyncForBytes(F, bytesPerRead, data, 0), beforeError, expMsg);
-            _verifyFails(asyncForByteBuffer(F, bytesPerRead, data, 1), beforeError, expMsg);
+            _verifyFails(asyncForBytes(f, bytesPerRead, data, 0), beforeError, expMsg);
+            _verifyFails(asyncForByteBuffer(f, bytesPerRead, data, 1), beforeError, expMsg);
         }
     }
 

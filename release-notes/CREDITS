@@ -266,3 +266,8 @@ Nathan (@barthollomew)
  * Contributed #1849: Non-blocking parser rejects keyword literal immediately followed
    by `[` or `{`
   (3.4.0)
+
+g4lb (@g4lb)
+ * Contributed #1858: Escape `String` values in place in `WriterBasedJsonGenerator`
+   when the buffer has room
+  (3.4.0)

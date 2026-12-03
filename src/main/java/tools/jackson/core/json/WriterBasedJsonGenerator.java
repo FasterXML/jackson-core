@@ -1212,11 +1212,11 @@ public class WriterBasedJsonGenerator
         } else if (_maximumNonEscapedChar != 0) {
             _writeStringASCII(len, _maximumNonEscapedChar);
         } else {
-            _writeString2(len);
+            _writeString2(text, len);
         }
     }
 
-    private void _writeString2(final int len) throws JacksonException
+    private void _writeString2(final String text, final int len) throws JacksonException
     {
         // And then we'll need to verify need for escaping etc:
         final int end = _outputTail + len;
@@ -1245,6 +1245,12 @@ public class WriterBasedJsonGenerator
             }
             _outputTail = ptr;
 
+            // If the rest fits even if each char needs a 6-char escape, escape it in place
+            if ((end - ptr) * 6 <= (_outputEnd - ptr)) {
+                _writeString2InPlace(text, len - (end - ptr), len);
+                return;
+            }
+
             // Ok, bumped into something that needs escaping.
 
             // First things first: need to flush the buffer.
@@ -1262,6 +1268,48 @@ public class WriterBasedJsonGenerator
             char c = _outputBuffer[_outputTail++];
             _prependOrWriteCharacterEscape(c, escCodes[c]);
         }
+    }
+
+    /**
+     * Escapes chars of {@code text} from {@code i} to {@code len} directly in the output
+     * buffer, at {@code _outputTail}, without flushing. Caller must make sure that there is
+     * room for 6 chars per remaining char.
+     */
+    private void _writeString2InPlace(final String text, int i, final int len)
+    {
+        final char[] buf = _outputBuffer;
+        final int[] escCodes = _outputEscapes;
+        final boolean stdEsc = _stdOutputEscapes;
+        int ptr = _outputTail;
+        for (; i < len; ++i) {
+            final char c = text.charAt(i);
+            if (!_needsEscape(c, stdEsc, escCodes)) {
+                buf[ptr++] = c;
+                continue;
+            }
+            final int escCode = escCodes[c];
+            if (escCode >= 0) { // \\N (2 char)
+                buf[ptr++] = '\\';
+                buf[ptr++] = (char) escCode;
+            } else { // \\uXXXX
+                final char[] hex = getHexChars();
+                int ch = c;
+                buf[ptr++] = '\\';
+                buf[ptr++] = 'u';
+                if (ch > 0xFF) {
+                    int hi = (ch >> 8) & 0xFF;
+                    buf[ptr++] = hex[hi >> 4];
+                    buf[ptr++] = hex[hi & 0xF];
+                    ch &= 0xFF;
+                } else {
+                    buf[ptr++] = '0';
+                    buf[ptr++] = '0';
+                }
+                buf[ptr++] = hex[ch >> 4];
+                buf[ptr++] = hex[ch & 0xF];
+            }
+        }
+        _outputTail = ptr;
     }
 
     /**

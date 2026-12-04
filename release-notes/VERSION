@@ -39,6 +39,9 @@ JSON library.
  (contributed by @ubeddulla)
 #1844: Reduce initial buffer allocation for small Base64 inputs
  (contributed by DongNyoung L)
+#1861: Non-blocking parser returns `NOT_AVAILABLE` after `endOfInput()` for
+  content ending mid-token
+ (reported, fix by @ubeddulla)
 
 3.3.1 (not yet released)
 

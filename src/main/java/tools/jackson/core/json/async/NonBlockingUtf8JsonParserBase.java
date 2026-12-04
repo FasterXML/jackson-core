@@ -127,11 +127,12 @@ public abstract class NonBlockingUtf8JsonParserBase
     public JsonToken nextToken() throws JacksonException
     {
         JsonToken t = _nextTokenOrNA();
-        // 30-Nov-2026, ubeddulla: input can also run out *while* decoding a token,
-        //   after `endOfInput()` was already called: `NOT_AVAILABLE` then asks for
-        //   input that can never be fed (`needMoreInput()` returns `false`), and a
-        //   caller stopping there takes truncated content for a complete document.
-        //   So make the decision the next `nextToken()` call would make, right away.
+        // 30-Nov-2026, ubeddulla: [core#1861] input can also run out *while*
+        //   decoding a token, after `endOfInput()` was already called:
+        //   `NOT_AVAILABLE` then asks for input that can never be fed
+        //   (`needMoreInput()` returns `false`), and a caller stopping there takes
+        //   truncated content for a complete document. So make the decision the
+        //   next `nextToken()` call would make, right away.
         if ((t == JsonToken.NOT_AVAILABLE)
                 && _endOfInput && !_closed && (_inputPtr >= _inputEnd)) {
             return (_currToken == JsonToken.NOT_AVAILABLE)

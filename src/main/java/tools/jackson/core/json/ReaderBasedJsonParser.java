@@ -2774,7 +2774,7 @@ public class ReaderBasedJsonParser
         if (i > INT_SPACE) {
             if (i == INT_SLASH || i == INT_HASH) {
                 --_inputPtr;
-                return _skipWSOrEnd2();
+                return _skipWSOrEnd2(false);
             }
             return i;
         }
@@ -2794,7 +2794,7 @@ public class ReaderBasedJsonParser
             if (i > INT_SPACE) {
                 if (i == INT_SLASH || i == INT_HASH) {
                     --_inputPtr;
-                    return _skipWSOrEnd2();
+                    return _skipWSOrEnd2(false);
                 }
                 return i;
             }
@@ -2809,10 +2809,13 @@ public class ReaderBasedJsonParser
                 }
             }
         }
-        return _skipWSOrEnd2();
+        return _skipWSOrEnd2(true);
     }
 
-    private int _skipWSOrEnd2() throws JacksonException
+    // 03-Dec-2026, ubeddulla: `allowRS` is `true` when a white space run was merely
+    //   split by an input buffer boundary, `false` after a comment, since Record
+    //   Separator is not accepted directly after one (see [core#1795])
+    private int _skipWSOrEnd2(boolean allowRS) throws JacksonException
     {
         while (true) {
             if (_inputPtr >= _inputEnd) {
@@ -2824,10 +2827,12 @@ public class ReaderBasedJsonParser
             if (i > INT_SPACE) {
                 if (i == INT_SLASH) {
                     _skipComment();
+                    allowRS = false;
                     continue;
                 }
                 if (i == INT_HASH) {
                     if (_skipYAMLComment()) {
+                        allowRS = false;
                         continue;
                     }
                 }
@@ -2838,7 +2843,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !(allowRS && _isAllowedCtrlCharRS(i))) {
                     _reportInvalidSpace(i);
                 }
             }

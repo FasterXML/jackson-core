@@ -504,11 +504,16 @@ public abstract class ParserMinimalBase extends JsonParser
     // is typically overridden for performance optimization purposes
     @Override
     public int nextNameMatch(PropertyNameMatcher matcher) throws JacksonException {
-        String str = nextName();
-        if (str != null) {
-            return matcher.matchName(str);
+        // 05-Dec-2026, ubeddulla: Must decide from the token `nextToken()` returns and not
+        //   from `_currToken`: a non-blocking parser that runs out of input between
+        //   tokens returns `NOT_AVAILABLE` but leaves `_currToken` pointing to the
+        //   token returned before that. Same consideration as [core#463] for
+        //   `skipChildren()` above.
+        final JsonToken t = nextToken();
+        if (t == JsonToken.PROPERTY_NAME) {
+            return matcher.matchName(currentName());
         }
-        if (_currToken == JsonToken.END_OBJECT) {
+        if (t == JsonToken.END_OBJECT) {
             return PropertyNameMatcher.MATCH_END_OBJECT;
         }
         return PropertyNameMatcher.MATCH_ODD_TOKEN;

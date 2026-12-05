@@ -12,6 +12,7 @@ import tools.jackson.core.sym.BinaryNameMatcher;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 // Specific tests that try to verify proper hashing goodness
 public class BinaryNameHashTest extends JacksonCoreTestBase
@@ -40,7 +41,7 @@ public class BinaryNameHashTest extends JacksonCoreTestBase
 
     @Test
     public void testSuffix5() {
-        _testSpillEfficiency(generate("SlartiBartFast#", 3000), 2122, 605, 273, 0);
+        _testSpillEfficiency(generate("SlartiBartFast#", 3000), 2192, 623, 185, 0);
     }
 
     // [core#1841]: names differing only by order of quads 3+ must not share a hash
@@ -61,6 +62,24 @@ public class BinaryNameHashTest extends JacksonCoreTestBase
         }
         assertEquals(names.size(), hashes.size(), "Hash collisions for permuted trailing quads");
         assertEquals(0, matcher.spilloverQuadCount());
+    }
+
+    // [core#1840]: long names hashed same way as by `ByteQuadsCanonicalizer` (with seed of 0)
+    @Test
+    public void testLongNameHashSameAsByteQuadsCanonicalizer() {
+        List<String> names = generate("SlartiBartFast#", 100);
+        names.add("x0__________aaaaaaak");
+        names.add("x0__________aaabaaat");
+        BinaryNameMatcher matcher = _construct(names);
+        TestByteQuadsCanonicalizer canon = TestByteQuadsCanonicalizer.createRoot(0);
+        for (String name : names) {
+            int[] q = BinaryNameMatcher._quads(name);
+            assertEquals(canon.calcHash(q, q.length), matcher.calcHash(q, q.length));
+        }
+        // and pair that used to collide with weighted-sum of trailing quads
+        int[] q1 = BinaryNameMatcher._quads("x0__________aaaaaaak");
+        int[] q2 = BinaryNameMatcher._quads("x0__________aaabaaat");
+        assertNotEquals(matcher.calcHash(q1, q1.length), matcher.calcHash(q2, q2.length));
     }
 
     private void _permute(String prefix, String[] blocks, boolean[] used, List<String> result) {

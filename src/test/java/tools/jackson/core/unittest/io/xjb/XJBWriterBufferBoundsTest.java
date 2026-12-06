@@ -1,5 +1,6 @@
 package tools.jackson.core.unittest.io.xjb;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
@@ -50,13 +51,67 @@ public class XJBWriterBufferBoundsTest
         }
     }
 
-    // Also check the writers do not scribble on bytes past the value they report
+    // Writers may overwrite bytes/chars past the returned offset (wide stores), even for
+    // short values, but never before `from` or at/after `from + MAX_*`
     @Test
-    public void doubleDoesNotWritePastReturnedOffset() {
-        byte[] buf = new byte[NumberOutput.MAX_DOUBLE_BYTES + 16];
-        int end = NumberOutput.outputDouble(LONGEST_DOUBLE, buf, 0);
-        for (int i = end; i < buf.length; ++i) {
-            assertEquals(0, buf[i], "byte at "+i+" (past end "+end+") was modified");
+    public void writersStayWithinMaxBounds() {
+        final double[] doubles = { 0.001, 1.5, -0.1, 7.0, 1e-5, 123.456, 1e21, 1e22,
+                Double.MIN_VALUE, LONGEST_DOUBLE, -1.2345678901234567E308 };
+        for (double d : doubles) {
+            assertDoubleWithinBounds(d);
+            assertFloatWithinBounds((float) d);
+        }
+        Random r = new Random(1234);
+        for (int i = 0; i < 100_000; ++i) {
+            assertDoubleWithinBounds(Double.longBitsToDouble(r.nextLong()));
+            assertFloatWithinBounds(Float.intBitsToFloat(r.nextInt()));
+        }
+    }
+
+    private final static int OFFSET = 3, PAD = 16;
+    private final static byte SENTINEL = (byte) 0x55;
+
+    private void assertDoubleWithinBounds(double d) {
+        byte[] bytes = new byte[OFFSET + NumberOutput.MAX_DOUBLE_BYTES + PAD];
+        Arrays.fill(bytes, SENTINEL);
+        NumberOutput.outputDouble(d, bytes, OFFSET);
+        assertBytesUntouched(bytes, NumberOutput.MAX_DOUBLE_BYTES, d);
+        char[] chars = new char[OFFSET + NumberOutput.MAX_DOUBLE_CHARS + PAD];
+        Arrays.fill(chars, (char) SENTINEL);
+        NumberOutput.outputDouble(d, chars, OFFSET);
+        assertCharsUntouched(chars, NumberOutput.MAX_DOUBLE_CHARS, d);
+    }
+
+    private void assertFloatWithinBounds(float f) {
+        byte[] bytes = new byte[OFFSET + NumberOutput.MAX_FLOAT_BYTES + PAD];
+        Arrays.fill(bytes, SENTINEL);
+        NumberOutput.outputFloat(f, bytes, OFFSET);
+        assertBytesUntouched(bytes, NumberOutput.MAX_FLOAT_BYTES, f);
+        char[] chars = new char[OFFSET + NumberOutput.MAX_FLOAT_CHARS + PAD];
+        Arrays.fill(chars, (char) SENTINEL);
+        NumberOutput.outputFloat(f, chars, OFFSET);
+        assertCharsUntouched(chars, NumberOutput.MAX_FLOAT_CHARS, f);
+    }
+
+    private void assertBytesUntouched(byte[] buf, int max, Object value) {
+        for (int i = 0; i < buf.length; ++i) {
+            if (i == OFFSET) {
+                i += max;
+            }
+            if (i < buf.length) {
+                assertEquals(SENTINEL, buf[i], "byte["+i+"] modified writing "+value);
+            }
+        }
+    }
+
+    private void assertCharsUntouched(char[] buf, int max, Object value) {
+        for (int i = 0; i < buf.length; ++i) {
+            if (i == OFFSET) {
+                i += max;
+            }
+            if (i < buf.length) {
+                assertEquals((char) SENTINEL, buf[i], "char["+i+"] modified writing "+value);
+            }
         }
     }
 

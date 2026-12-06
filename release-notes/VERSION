@@ -47,6 +47,9 @@ JSON library.
   for short decimals, faster digit output for byte-backed generators
  (suggested by @plokhotnyuk)
  (contributed by @pjfanning, w/ Claude code)
+#1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space
+  positions (within Arrays/Objects, in/after comments, past input buffer boundary)
+ (contributed by @ubeddulla)
 
 3.3.1 (not yet released)
 

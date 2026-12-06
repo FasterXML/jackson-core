@@ -2243,6 +2243,10 @@ public class UTF8StreamJsonParser
             _currInputRowStart = _inputPtr;
             return;
         }
+        // 05-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled
+        if (_isAllowedCtrlCharRS(ch)) {
+            return;
+        }
 
         if (ch > 0x7F) {
             // 19-Aug-2026, tatu: [core#1664] Decode multi-byte character for better
@@ -3569,7 +3573,7 @@ public class UTF8StreamJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -3599,7 +3603,7 @@ public class UTF8StreamJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -3679,7 +3683,7 @@ public class UTF8StreamJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -3771,7 +3775,7 @@ public class UTF8StreamJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -3839,7 +3843,9 @@ public class UTF8StreamJsonParser
                     break;
                 default: // e.g. -1
                     // Is this good enough error message?
-                    _reportInvalidChar(i);
+                    if (!_isAllowedCtrlCharRS(i)) {
+                        _reportInvalidChar(i);
+                    }
                 }
             }
         }
@@ -3885,7 +3891,7 @@ public class UTF8StreamJsonParser
                     _skipUtf8_4(i);
                     break;
                 default: // e.g. -1
-                    if (code < 0) {
+                    if (code < 0 && !_isAllowedCtrlCharRS(i)) {
                         // Is this good enough error message?
                         _reportInvalidChar(i);
                     }

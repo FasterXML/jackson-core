@@ -1372,6 +1372,11 @@ public class UTF8DataInputJsonParser
         case INT_LF:
             return;
         }
+        // 05-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled;
+        //   left for white-space skipping, same as above
+        if (_isAllowedCtrlCharRS(ch)) {
+            return;
+        }
         if (ch > 0x7F) {
             // 19-Aug-2026, tatu: [core#1664] Decode multi-byte character for better
             //   error message; but if input ends mid-sequence, report lead byte as-is
@@ -2465,7 +2470,7 @@ public class UTF8DataInputJsonParser
      * Method for skipping white space (and comments, if enabled) before the next token.
      *
      * @param orEnd True if not directly after a comma: end-of-input is then passed
-     *   to {@link #_eofAsNextChar()} and Record Separator is allowed (if enabled)
+     *   to {@link #_eofAsNextChar()}
      */
     private final int _skipWS(boolean orEnd) throws IOException
     {
@@ -2483,7 +2488,7 @@ public class UTF8DataInputJsonParser
                     }
                     return i;
                 }
-                i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i, orEnd);
+                i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i);
             }
         } catch (EOFException e) {
             return _eofInWS(orEnd);
@@ -2502,7 +2507,7 @@ public class UTF8DataInputJsonParser
                     }
                     i = _skipComment(i);
                 } else {
-                    i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i, false);
+                    i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i);
                 }
             }
         } catch (EOFException e) {
@@ -2532,7 +2537,7 @@ public class UTF8DataInputJsonParser
      * or RS if allowed), updates line number and returns the next byte to process.
      * CR-LF pair counts as a single linefeed, same as with other parsers.
      */
-    private final int _skipWSByte(int i, boolean allowRS) throws IOException
+    private final int _skipWSByte(int i) throws IOException
     {
         if (i != INT_SPACE && i != INT_TAB) {
             if (i == INT_LF) {
@@ -2543,7 +2548,7 @@ public class UTF8DataInputJsonParser
                 if (i != INT_LF) {
                     return i;
                 }
-            } else if (!(allowRS && _isAllowedCtrlCharRS(i))) {
+            } else if (!_isAllowedCtrlCharRS(i)) {
                 _reportInvalidSpace(i);
             }
         }
@@ -2625,7 +2630,7 @@ public class UTF8DataInputJsonParser
                 gotColon = true;
                 i = readUnsignedByte();
             } else {
-                i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i, false);
+                i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i);
             }
         }
     }
@@ -2706,7 +2711,9 @@ public class UTF8DataInputJsonParser
                         break;
                     default: // e.g. -1
                         // Is this good enough error message?
-                        _reportInvalidChar(i);
+                        if (!_isAllowedCtrlCharRS(i)) {
+                            _reportInvalidChar(i);
+                        }
                     }
                 }
                 i = readUnsignedByte();
@@ -2751,7 +2758,7 @@ public class UTF8DataInputJsonParser
                         _skipUtf8_4(i);
                         break;
                     default: // e.g. -1
-                        if (code < 0) {
+                        if (code < 0 && !_isAllowedCtrlCharRS(i)) {
                             // Is this good enough error message?
                             _reportInvalidChar(i);
                         }

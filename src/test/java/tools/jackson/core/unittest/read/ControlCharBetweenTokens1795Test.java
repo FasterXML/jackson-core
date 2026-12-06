@@ -101,7 +101,8 @@ class ControlCharBetweenTokens1795Test
         }
     }
 
-    // Record Separator, if enabled, is accepted wherever white space is [core#1862]
+    // Record Separator, if enabled, is accepted between root values (for more,
+    // see NonStandardAllowRSTest)
     @Test
     void recordSeparatorAllowedBetweenRootValues() throws Exception {
         for (int mode : ALL_MODES) {
@@ -133,28 +134,6 @@ class ControlCharBetweenTokens1795Test
                     assertEquals(expLines[i], p.currentTokenLocation().getLineNr(),
                             "Token #" + i + " (" + p.currentToken() + "), mode " + mode);
                 }
-                assertNull(p.nextToken());
-            }
-        }
-    }
-
-    @Test
-    void recordSeparatorAllowedAfterRootNumberOrComment() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(f, mode, "1\u001E2\u001E")) {
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(1, p.getIntValue());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(2, p.getIntValue());
-                assertNull(p.nextToken());
-            }
-            try (JsonParser p = createParser(f, mode, "[1]/* c */\u001E[2]")) {
-                _assertArray(p, 1);
-                _assertArray(p, 2);
                 assertNull(p.nextToken());
             }
         }
@@ -226,16 +205,6 @@ class ControlCharBetweenTokens1795Test
         }
     }
 
-    @Test
-    void recordSeparatorAllowedInsideValue() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(RS_F, mode, "[1,\u001E2]")) {
-                _assertArray(p, 1, 2);
-                assertNull(p.nextToken());
-            }
-        }
-    }
-
     private void _verifyRejected(String doc) throws Exception {
         for (int mode : ALL_MODES) {
             try (JsonParser p = createParser(JSON_F, mode, doc)) {
@@ -256,15 +225,6 @@ class ControlCharBetweenTokens1795Test
                 return names;
             }
         }
-    }
-
-    private void _assertArray(JsonParser p, int... values) throws Exception {
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        for (int value : values) {
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(value, p.getIntValue());
-        }
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
     }
 
     private void _consume(JsonParser p, int mode) throws Exception {

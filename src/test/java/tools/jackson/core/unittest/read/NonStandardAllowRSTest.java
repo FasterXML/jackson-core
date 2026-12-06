@@ -1,7 +1,6 @@
 package tools.jackson.core.unittest.read;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.StringReader;
@@ -56,51 +55,6 @@ class NonStandardAllowRSTest
         }
     }
 
-    // Record Separator that only gets read after the leading white space run has
-    // already filled (and exhausted) the input buffer
-    @Test
-    void recordSeparatorAcrossBufferBoundary() throws Exception {
-        final JsonFactory factory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
-                .build();
-        // Long enough to span the default 8000 char/byte input buffer
-        final String contents = "{\"a\":1}" + " ".repeat(9000) + "\u001E{\"b\":2}";
-
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(factory, mode, contents)) {
-                assertToken(JsonToken.START_OBJECT, p.nextToken());
-                assertEquals("a", p.nextName());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertToken(JsonToken.END_OBJECT, p.nextToken());
-
-                assertToken(JsonToken.START_OBJECT, p.nextToken());
-                assertEquals("b", p.nextName());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertToken(JsonToken.END_OBJECT, p.nextToken());
-                assertNull(p.nextToken());
-            }
-        }
-    }
-
-    // Record Separator preceded by other white space, split by a buffer boundary
-    @Test
-    void recordSeparatorAfterSplitWhitespace() throws Exception {
-        final JsonFactory factory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
-                .build();
-
-        for (String ws : new String[] { " ", "\n", "\t", "\u001E" }) {
-            final String contents = "{}" + ws + "\u001E";
-            for (int mode : ALL_MODES) {
-                try (JsonParser p = createParser(factory, mode, contents)) {
-                    assertToken(JsonToken.START_OBJECT, p.nextToken());
-                    assertToken(JsonToken.END_OBJECT, p.nextToken());
-                    assertNull(p.nextToken());
-                }
-            }
-        }
-    }
-
     // [core#1862]: Record Separator, if enabled, is accepted wherever TAB is: in
     // white space within Arrays/Objects, after root-level numbers, in and after
     // comments; also when reached only past an input buffer boundary
@@ -111,6 +65,7 @@ class NonStandardAllowRSTest
         "[1,/*c*/\u001E{\"a\"/*c*/\u001E:/*c*/\u001E2}]",
         "[1]#c\n\u001E[2]",
         "[1/*\u001E*/,2//\u001E\n]#\u001E\n",
+        "{}\t\u001E\n\u001E\u001E{}",
     };
 
     private final JsonFactory RS_COMMENTS_F = JsonFactory.builder()
@@ -164,7 +119,11 @@ class NonStandardAllowRSTest
 
     private String _tokens(JsonFactory f, int mode, String doc) throws Exception {
         try (JsonParser p = createParser(f, mode, doc)) {
-            return _tokens(p);
+            StringBuilder sb = new StringBuilder();
+            while (p.nextToken() != null) {
+                sb.append(p.currentToken()).append(':').append(p.getString()).append(' ');
+            }
+            return sb.toString();
         }
     }
 
@@ -172,21 +131,11 @@ class NonStandardAllowRSTest
         try (AsyncReaderWrapper r = AsyncTestBase.asyncForBytes(f, bytesPerFeed,
                 doc.getBytes(StandardCharsets.UTF_8), 0)) {
             StringBuilder sb = new StringBuilder();
-            JsonToken t;
-            while ((t = r.nextToken()) != null) {
-                sb.append(t).append(':').append(r.currentText()).append(' ');
+            while (r.nextToken() != null) {
+                sb.append(r.currentToken()).append(':').append(r.currentText()).append(' ');
             }
             return sb.toString();
         }
-    }
-
-    private String _tokens(JsonParser p) throws Exception {
-        StringBuilder sb = new StringBuilder();
-        JsonToken t;
-        while ((t = p.nextToken()) != null) {
-            sb.append(t).append(':').append(p.getString()).append(' ');
-        }
-        return sb.toString();
     }
 
     private void verifyRecordSeparation(JsonParser parser, boolean recordSeparation) throws Exception {

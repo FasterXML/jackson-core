@@ -43,6 +43,9 @@ JSON library.
   `[` or `{`
  (reported by @yppp)
  (fix by @akasakariko)
+#1862: `ALLOW_RS_CONTROL_CHAR` not honored for Record Separator past
+  input buffer boundary
+ (contributed by @ubeddulla)
 
 3.3.1 (not yet released)
 

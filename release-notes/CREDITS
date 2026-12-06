@@ -229,6 +229,9 @@ Ubeddulla Khan (@ubeddulla)
   (3.1.10, 3.3.1)
  * Contributed #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
   (3.1.10, 3.3.1)
+ * Contributed #1862: `ALLOW_RS_CONTROL_CHAR` not honored for Record Separator past
+   input buffer boundary
+  (3.4.0)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for

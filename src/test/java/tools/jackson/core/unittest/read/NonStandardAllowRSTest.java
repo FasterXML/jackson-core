@@ -62,7 +62,7 @@ class NonStandardAllowRSTest
                 .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
                 .build();
         // Long enough to span the default 8000 char/byte input buffer
-        final String contents = "{\"a\":1}" + spaces(9000) + "\u001E{\"b\":2}";
+        final String contents = "{\"a\":1}" + " ".repeat(9000) + "\u001E{\"b\":2}";
 
         for (int mode : ALL_MODES) {
             try (JsonParser p = createParser(factory, mode, contents)) {
@@ -100,7 +100,8 @@ class NonStandardAllowRSTest
     }
 
     // ... but Record Separator directly after a comment is still not accepted,
-    // same as before (see [core#1795])
+    // same as before (see [core#1795]); also when the comment itself is only
+    // reached past a buffer boundary [core#1862]
     @Test
     void recordSeparatorAfterCommentFails() throws Exception {
         final JsonFactory factory = JsonFactory.builder()
@@ -108,24 +109,19 @@ class NonStandardAllowRSTest
                 .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
                 .build();
 
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(factory, mode, "{}/*comment*/\u001E")) {
-                assertToken(JsonToken.START_OBJECT, p.nextToken());
-                assertToken(JsonToken.END_OBJECT, p.nextToken());
-                p.nextToken();
-                fail("Should have thrown an exception");
-            } catch (StreamReadException e) {
-                verifyException(e, "Illegal character ((CTRL-CHAR");
+        for (String ws : new String[] { "", " ".repeat(9000) }) {
+            final String contents = "{}" + ws + "/*comment*/\u001E";
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(factory, mode, contents)) {
+                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+                    assertToken(JsonToken.END_OBJECT, p.nextToken());
+                    p.nextToken();
+                    fail("Should have thrown an exception (ws length "+ws.length()+", mode "+mode+")");
+                } catch (StreamReadException e) {
+                    verifyException(e, "Illegal character ((CTRL-CHAR");
+                }
             }
         }
-    }
-
-    private static String spaces(int count) {
-        final StringBuilder sb = new StringBuilder(count);
-        for (int i = 0; i < count; ++i) {
-            sb.append(' ');
-        }
-        return sb.toString();
     }
 
     private void verifyRecordSeparation(JsonParser parser, boolean recordSeparation) throws Exception {

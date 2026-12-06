@@ -2814,7 +2814,7 @@ public class ReaderBasedJsonParser
 
     // 03-Dec-2026, ubeddulla: `allowRS` is `true` when a white space run was merely
     //   split by an input buffer boundary, `false` after a comment, since Record
-    //   Separator is not accepted directly after one (see [core#1795])
+    //   Separator is not accepted directly after one (see [core#1795], [core#1862])
     private int _skipWSOrEnd2(boolean allowRS) throws JacksonException
     {
         while (true) {

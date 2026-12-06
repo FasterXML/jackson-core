@@ -126,6 +126,18 @@ public abstract class NonBlockingUtf8JsonParserBase
     @Override
     public JsonToken nextToken() throws JacksonException
     {
+        JsonToken t = _nextTokenOrNA();
+        // 30-Nov-2026, ubeddulla: [core#1861] if input runs out after `endOfInput()`,
+        //   `NOT_AVAILABLE` would ask for input that can never come: instead call
+        //   again to handle end-of-input right away
+        if ((t == JsonToken.NOT_AVAILABLE) && _endOfInput && (_inputPtr >= _inputEnd)) {
+            return _nextTokenOrNA();
+        }
+        return t;
+    }
+
+    private JsonToken _nextTokenOrNA() throws JacksonException
+    {
         // First: regardless of where we really are, need at least one more byte;
         // can simplify some of the checks by short-circuiting right away
         if (_inputPtr >= _inputEnd) {

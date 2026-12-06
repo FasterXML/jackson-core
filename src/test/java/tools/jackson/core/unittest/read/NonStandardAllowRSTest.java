@@ -99,29 +99,83 @@ class NonStandardAllowRSTest
         }
     }
 
-    // ... but Record Separator directly after a comment is still not accepted,
-    // same as before (see [core#1795]); also when the comment itself is only
-    // reached past a buffer boundary [core#1862]
-    @Test
-    void recordSeparatorAfterCommentFails() throws Exception {
-        final JsonFactory factory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
+    // [core#1862]: Record Separator, if enabled, is accepted wherever TAB is: in
+    // white space within Arrays/Objects, after root-level numbers, in and after
+    // comments; also when reached only past an input buffer boundary
+    private final static String[] RS_IN_WS_DOCS = {
+        "\u001E[\u001E1\u001E,\u001E{\u001E\"a\"\u001E:\u001E2\u001E}\u001E]\u001E",
+        "1\u001E2\u001E",
+        "[1]/*c*/\u001E[2]/*c*/\u001E",
+        "[1,/*c*/\u001E{\"a\"/*c*/\u001E:/*c*/\u001E2}]",
+        "[1]#c\n\u001E[2]",
+        "[1/*\u001E*/,2//\u001E\n]#\u001E\n",
+    };
 
-        for (String ws : new String[] { "", " ".repeat(9000) }) {
-            final String contents = "{}" + ws + "/*comment*/\u001E";
+    private final JsonFactory RS_COMMENTS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
+            .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+            .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
+            .build();
+
+    private final JsonFactory COMMENTS_F = RS_COMMENTS_F.rebuild()
+            .disable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
+            .build();
+
+    @Test
+    void recordSeparatorAllowedInAnyWhitespace() throws Exception {
+        for (String pad : new String[] { "", " ".repeat(9000) }) {
+            for (String doc : RS_IN_WS_DOCS) {
+                final String contents = doc.replace("\u001E", pad + "\u001E");
+                final String expTokens = _tokens(COMMENTS_F, MODE_READER, contents.replace('\u001E', ' '));
+                for (int mode : ALL_MODES) {
+                    assertEquals(expTokens, _tokens(RS_COMMENTS_F, mode, contents),
+                            "mode " + mode + ", doc: " + doc);
+                }
+                assertEquals(expTokens, _asyncTokens(RS_COMMENTS_F, contents), "async, doc: " + doc);
+            }
+        }
+    }
+
+    @Test
+    void recordSeparatorRejectedInAnyWhitespaceIfDisabled() throws Exception {
+        for (String doc : RS_IN_WS_DOCS) {
             for (int mode : ALL_MODES) {
-                try (JsonParser p = createParser(factory, mode, contents)) {
-                    assertToken(JsonToken.START_OBJECT, p.nextToken());
-                    assertToken(JsonToken.END_OBJECT, p.nextToken());
-                    p.nextToken();
-                    fail("Should have thrown an exception (ws length "+ws.length()+", mode "+mode+")");
+                try {
+                    _tokens(COMMENTS_F, mode, doc);
+                    fail("Should have thrown an exception (mode " + mode + ", doc: " + doc + ")");
                 } catch (StreamReadException e) {
-                    verifyException(e, "Illegal character ((CTRL-CHAR");
+                    verifyException(e, "(CTRL-CHAR, code 30)");
                 }
             }
         }
+    }
+
+    private String _tokens(JsonFactory f, int mode, String doc) throws Exception {
+        try (JsonParser p = createParser(f, mode, doc)) {
+            return _tokens(p);
+        }
+    }
+
+    private String _asyncTokens(JsonFactory f, String doc) throws Exception {
+        try (NonBlockingByteArrayJsonParser p = (NonBlockingByteArrayJsonParser)
+                f.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
+            byte[] data = doc.getBytes(StandardCharsets.UTF_8);
+            p.feedInput(data, 0, data.length);
+            p.endOfInput();
+            return _tokens(p);
+        }
+    }
+
+    private String _tokens(JsonParser p) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        JsonToken t;
+        while ((t = p.nextToken()) != null) {
+            // async parser may report NOT_AVAILABLE before end-of-input
+            if (t != JsonToken.NOT_AVAILABLE) {
+                sb.append(t).append(':').append(p.getString()).append(' ');
+            }
+        }
+        return sb.toString();
     }
 
     private void verifyRecordSeparation(JsonParser parser, boolean recordSeparation) throws Exception {

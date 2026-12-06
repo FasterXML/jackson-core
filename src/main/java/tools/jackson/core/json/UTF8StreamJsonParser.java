@@ -2243,6 +2243,10 @@ public class UTF8StreamJsonParser
             _currInputRowStart = _inputPtr;
             return;
         }
+        // [core#1862] RS is white space (like TAB), if enabled
+        if (_isAllowedCtrlCharRS(ch)) {
+            return;
+        }
 
         if (ch > 0x7F) {
             // 19-Aug-2026, tatu: [core#1664] Decode multi-byte character for better
@@ -3569,7 +3573,7 @@ public class UTF8StreamJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -3599,7 +3603,7 @@ public class UTF8StreamJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -3620,7 +3624,7 @@ public class UTF8StreamJsonParser
         if (i > INT_SPACE) {
             if (i == INT_SLASH || i == INT_HASH) {
                 --_inputPtr;
-                return _skipWSOrEnd2(false);
+                return _skipWSOrEnd2();
             }
             return i;
         }
@@ -3640,7 +3644,7 @@ public class UTF8StreamJsonParser
             if (i > INT_SPACE) {
                 if (i == INT_SLASH || i == INT_HASH) {
                     --_inputPtr;
-                    return _skipWSOrEnd2(false);
+                    return _skipWSOrEnd2();
                 }
                 return i;
             }
@@ -3655,25 +3659,20 @@ public class UTF8StreamJsonParser
                 }
             }
         }
-        return _skipWSOrEnd2(true);
+        return _skipWSOrEnd2();
     }
 
-    // 03-Dec-2026, ubeddulla: `allowRS` is `true` when a white space run was merely
-    //   split by an input buffer boundary, `false` after a comment, since Record
-    //   Separator is not accepted directly after one (see [core#1795], [core#1862])
-    private final int _skipWSOrEnd2(boolean allowRS) throws JacksonException
+    private final int _skipWSOrEnd2() throws JacksonException
     {
         while ((_inputPtr < _inputEnd) || _loadMore()) {
             int i = _inputBuffer[_inputPtr++] & 0xFF;
             if (i > INT_SPACE) {
                 if (i == INT_SLASH) {
                     _skipComment();
-                    allowRS = false;
                     continue;
                 }
                 if (i == INT_HASH) {
                     if (_skipYAMLComment()) {
-                        allowRS = false;
                         continue;
                     }
                 }
@@ -3684,7 +3683,7 @@ public class UTF8StreamJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB && !(allowRS && _isAllowedCtrlCharRS(i))) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -3776,7 +3775,7 @@ public class UTF8StreamJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -3844,7 +3843,9 @@ public class UTF8StreamJsonParser
                     break;
                 default: // e.g. -1
                     // Is this good enough error message?
-                    _reportInvalidChar(i);
+                    if (!_isAllowedCtrlCharRS(i)) {
+                        _reportInvalidChar(i);
+                    }
                 }
             }
         }
@@ -3890,7 +3891,7 @@ public class UTF8StreamJsonParser
                     _skipUtf8_4(i);
                     break;
                 default: // e.g. -1
-                    if (code < 0) {
+                    if (code < 0 && !_isAllowedCtrlCharRS(i)) {
                         // Is this good enough error message?
                         _reportInvalidChar(i);
                     }

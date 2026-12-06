@@ -2243,7 +2243,7 @@ public class UTF8StreamJsonParser
             _currInputRowStart = _inputPtr;
             return;
         }
-        // [core#1862] RS is white space (like TAB), if enabled
+        // 05-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled
         if (_isAllowedCtrlCharRS(ch)) {
             return;
         }

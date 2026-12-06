@@ -1372,8 +1372,8 @@ public class UTF8DataInputJsonParser
         case INT_LF:
             return;
         }
-        // [core#1862] RS is white space (like TAB), if enabled; left for
-        // white-space skipping, same as above
+        // 05-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled;
+        //   left for white-space skipping, same as above
         if (_isAllowedCtrlCharRS(ch)) {
             return;
         }

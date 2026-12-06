@@ -144,11 +144,18 @@ class ControlCharBetweenTokens1795Test
                 .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
                 .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
                 .build();
-        for (String doc : new String[] { "1\u001E2\u001E", "[1]/* c */\u001E[2]" }) {
-            for (int mode : ALL_MODES) {
-                try (JsonParser p = createParser(f, mode, doc)) {
-                    _consume(p, mode);
-                }
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(f, mode, "1\u001E2\u001E")) {
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(1, p.getIntValue());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(2, p.getIntValue());
+                assertNull(p.nextToken());
+            }
+            try (JsonParser p = createParser(f, mode, "[1]/* c */\u001E[2]")) {
+                _assertArray(p, 1);
+                _assertArray(p, 2);
+                assertNull(p.nextToken());
             }
         }
     }
@@ -223,7 +230,8 @@ class ControlCharBetweenTokens1795Test
     void recordSeparatorAllowedInsideValue() throws Exception {
         for (int mode : ALL_MODES) {
             try (JsonParser p = createParser(RS_F, mode, "[1,\u001E2]")) {
-                _consume(p, mode);
+                _assertArray(p, 1, 2);
+                assertNull(p.nextToken());
             }
         }
     }
@@ -248,6 +256,15 @@ class ControlCharBetweenTokens1795Test
                 return names;
             }
         }
+    }
+
+    private void _assertArray(JsonParser p, int... values) throws Exception {
+        assertToken(JsonToken.START_ARRAY, p.nextToken());
+        for (int value : values) {
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(value, p.getIntValue());
+        }
+        assertToken(JsonToken.END_ARRAY, p.nextToken());
     }
 
     private void _consume(JsonParser p, int mode) throws Exception {

@@ -15,6 +15,8 @@ import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.json.async.NonBlockingByteArrayJsonParser;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
+import tools.jackson.core.unittest.async.AsyncTestBase;
+import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
 
 // for [core#633]: optionally allow Record-Separator ctrl char
 class NonStandardAllowRSTest
@@ -131,7 +133,11 @@ class NonStandardAllowRSTest
                     assertEquals(expTokens, _tokens(RS_COMMENTS_F, mode, contents),
                             "mode " + mode + ", doc: " + doc);
                 }
-                assertEquals(expTokens, _asyncTokens(RS_COMMENTS_F, contents), "async, doc: " + doc);
+                // also with RS (in white space and in comments) split across feed boundaries
+                for (int bytesPerFeed : new int[] { 1, 3, Integer.MAX_VALUE }) {
+                    assertEquals(expTokens, _asyncTokens(RS_COMMENTS_F, contents, bytesPerFeed),
+                            "async (" + bytesPerFeed + " bytes per feed), doc: " + doc);
+                }
             }
         }
     }
@@ -147,6 +153,12 @@ class NonStandardAllowRSTest
                     verifyException(e, "(CTRL-CHAR, code 30)");
                 }
             }
+            try {
+                _asyncTokens(COMMENTS_F, doc, 1);
+                fail("Should have thrown an exception (async, doc: " + doc + ")");
+            } catch (StreamReadException e) {
+                verifyException(e, "(CTRL-CHAR, code 30)");
+            }
         }
     }
 
@@ -156,13 +168,15 @@ class NonStandardAllowRSTest
         }
     }
 
-    private String _asyncTokens(JsonFactory f, String doc) throws Exception {
-        try (NonBlockingByteArrayJsonParser p = (NonBlockingByteArrayJsonParser)
-                f.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
-            byte[] data = doc.getBytes(StandardCharsets.UTF_8);
-            p.feedInput(data, 0, data.length);
-            p.endOfInput();
-            return _tokens(p);
+    private String _asyncTokens(JsonFactory f, String doc, int bytesPerFeed) throws Exception {
+        try (AsyncReaderWrapper r = AsyncTestBase.asyncForBytes(f, bytesPerFeed,
+                doc.getBytes(StandardCharsets.UTF_8), 0)) {
+            StringBuilder sb = new StringBuilder();
+            JsonToken t;
+            while ((t = r.nextToken()) != null) {
+                sb.append(t).append(':').append(r.currentText()).append(' ');
+            }
+            return sb.toString();
         }
     }
 
@@ -170,10 +184,7 @@ class NonStandardAllowRSTest
         StringBuilder sb = new StringBuilder();
         JsonToken t;
         while ((t = p.nextToken()) != null) {
-            // async parser may report NOT_AVAILABLE before end-of-input
-            if (t != JsonToken.NOT_AVAILABLE) {
-                sb.append(t).append(':').append(p.getString()).append(' ');
-            }
+            sb.append(t).append(':').append(p.getString()).append(' ');
         }
         return sb.toString();
     }

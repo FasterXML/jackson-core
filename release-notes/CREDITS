@@ -232,6 +232,9 @@ Ubeddulla Khan (@ubeddulla)
  * Reported, contributed fix for #1861: Non-blocking parser returns `NOT_AVAILABLE`
    after `endOfInput()` for content ending mid-token
   (3.4.0)
+ * Contributed #1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space
+   positions (within Arrays/Objects, in/after comments, past input buffer boundary)
+  (3.4.0)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for

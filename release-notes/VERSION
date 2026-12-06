@@ -43,9 +43,16 @@ JSON library.
   `[` or `{`
  (reported by @yppp)
  (fix by @akasakariko)
+#1857: Speed up `float`/`double` writing with `USE_FAST_DOUBLE_WRITER`: fast path
+  for short decimals, faster digit output for byte-backed generators
+ (suggested by @plokhotnyuk)
+ (contributed by @pjfanning, w/ Claude code)
 #1861: Non-blocking parser returns `NOT_AVAILABLE` after `endOfInput()` for
   content ending mid-token
  (reported, fix by @ubeddulla)
+#1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space
+  positions (within Arrays/Objects, in/after comments, past input buffer boundary)
+ (contributed by @ubeddulla)
 
 3.3.1 (not yet released)
 

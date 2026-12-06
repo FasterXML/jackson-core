@@ -1160,7 +1160,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                     ++_currInputRowAlt;
                     _currInputRowStart = _inputPtr;
                     return true;
-                } else if (ch != INT_TAB) {
+                } else if (ch != INT_TAB && !_isAllowedCtrlCharRS(ch)) {
                     _reportInvalidSpace(ch);
                 }
             }
@@ -1187,7 +1187,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 } else if (ch == INT_CR) {
                     ++_currInputRowAlt;
                     _currInputRowStart = _inputPtr;
-                } else if (ch != INT_TAB) {
+                } else if (ch != INT_TAB && !_isAllowedCtrlCharRS(ch)) {
                     _reportInvalidSpace(ch);
                 }
             } else if (ch == INT_ASTERISK) {

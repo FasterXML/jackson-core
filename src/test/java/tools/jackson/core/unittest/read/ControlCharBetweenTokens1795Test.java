@@ -101,9 +101,8 @@ class ControlCharBetweenTokens1795Test
         }
     }
 
-    // Like the other parsers, Record Separator is accepted where token skipping starts
-    // (between root values, but also e.g. after '[' or before ',' and ']'); not after
-    // comma or colon, nor directly after a root-level number or a comment
+    // Record Separator, if enabled, is accepted between root values (for more,
+    // see NonStandardAllowRSTest)
     @Test
     void recordSeparatorAllowedBetweenRootValues() throws Exception {
         for (int mode : ALL_MODES) {
@@ -136,24 +135,6 @@ class ControlCharBetweenTokens1795Test
                             "Token #" + i + " (" + p.currentToken() + "), mode " + mode);
                 }
                 assertNull(p.nextToken());
-            }
-        }
-    }
-
-    @Test
-    void recordSeparatorRejectedAfterRootNumberOrComment() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
-        for (String doc : new String[] { "1\u001E2", "[1]/* c */\u001E[2]" }) {
-            for (int mode : ALL_MODES) {
-                try (JsonParser p = createParser(f, mode, doc)) {
-                    _consume(p, mode);
-                    fail("Should not pass for mode " + mode + ", doc: " + doc);
-                } catch (StreamReadException e) {
-                    verifyException(e, "CTRL-CHAR, code 30");
-                }
             }
         }
     }
@@ -220,18 +201,6 @@ class ControlCharBetweenTokens1795Test
                 assertNull(p.nextStringValue());
                 assertToken(JsonToken.START_ARRAY, p.currentToken());
                 assertEquals(5, p.currentTokenLocation().getLineNr(), "mode " + mode);
-            }
-        }
-    }
-
-    @Test
-    void recordSeparatorRejectedInsideValue() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(RS_F, mode, "[1,\u001E2]")) {
-                _consume(p, mode);
-                fail("Should not pass for mode " + mode);
-            } catch (StreamReadException e) {
-                verifyException(e, "Illegal character ((CTRL-CHAR, code 30))");
             }
         }
     }

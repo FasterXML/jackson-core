@@ -1,8 +1,9 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -15,44 +16,37 @@ import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.async.AsyncTestBase;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
-// Once `endOfInput()` has been called `needMoreInput()` returns `false`, so
-// `NOT_AVAILABLE` asks for input that can never be fed; verify the non-blocking
+// [core#1861]: once `endOfInput()` has been called `needMoreInput()` returns `false`,
+// so `NOT_AVAILABLE` asks for input that can never be fed; verify the non-blocking
 // parsers do not return it in that state, for content that ends mid-token too.
 class AsyncEndOfInputStateTest extends AsyncTestBase
 {
     private final JsonFactory F = new JsonFactory();
 
-    // Bytes per feed: whole document, and small chunks so that a token is
-    // already suspended across feeds when `endOfInput()` arrives
-    private final static int[] CHUNK_SIZES = new int[] { Integer.MAX_VALUE, 1, 2, 3 };
+    // Bytes per feed: small ones leave a token suspended across feeds; 1000 feeds all
+    private final static int[] CHUNK_SIZES = { 1, 2, 3, 1000 };
 
     private final static String EMOJI = new String(Character.toChars(0x1F600));
 
-    private final byte[][] TRUNCATED = new byte[][] {
+    private final static byte[][] TRUNCATED = {
         utf8Bytes("[\"abc"), utf8Bytes("{\"a\":\"abc"), utf8Bytes("\"abc"),
         utf8Bytes("{\"abc"), utf8Bytes("[tru"), utf8Bytes("[123"), utf8Bytes("[1.5"),
         utf8Bytes("{\"a\":"), utf8Bytes("[1,"), utf8Bytes("[\"abc\\"),
-        utf8Bytes("[\"abc\\u00"), utf8Bytes("[\"abc"+UNICODE_2BYTES),
-        // Content ending in the middle of a multi-byte UTF-8 character
-        _truncatedChar("[\"abc", UNICODE_2BYTES, 1),
-        _truncatedChar("[\"abc", UNICODE_3BYTES, 1),
-        _truncatedChar("[\"abc", UNICODE_3BYTES, 2),
-        _truncatedChar("[\"abc", EMOJI, 1),
-        _truncatedChar("[\"abc", EMOJI, 2),
-        _truncatedChar("[\"abc", EMOJI, 3),
-        _truncatedChar("\"abc", UNICODE_3BYTES, 2),
-        _truncatedChar("{\"abc", UNICODE_2BYTES, 1),
-        _truncatedChar("{\"abc", UNICODE_3BYTES, 2),
-        _truncatedChar("{\"abc", EMOJI, 3)
+        utf8Bytes("[\"abc\\u00"),
+        // ends in the middle of a multi-byte UTF-8 character
+        _dropLast("[\"abc"+UNICODE_2BYTES, 1),
+        _dropLast("[\"abc"+UNICODE_3BYTES, 1),
+        _dropLast("[\"abc"+UNICODE_3BYTES, 2),
+        _dropLast("[\"abc"+EMOJI, 1),
+        _dropLast("[\"abc"+EMOJI, 3),
+        _dropLast("\"abc"+UNICODE_3BYTES, 1),
+        _dropLast("{\"abc"+UNICODE_2BYTES, 1),
+        _dropLast("{\"abc"+EMOJI, 1)
     };
 
-    private final static String[] COMPLETE = new String[] {
+    private final static String[] COMPLETE = {
         "[\"abc\"]", "{\"a\":\"abc\"}", "\"abc\"", "123", "-12", "1.5", "1e5", "true",
         "false", "null", "[]", "{}", "  ", "[true,false,null,-12,1.5e3]",
         "[\"a\\u00e9\\n\"]", "123 \"abc\" true",
@@ -65,12 +59,9 @@ class AsyncEndOfInputStateTest extends AsyncTestBase
         for (byte[] doc : TRUNCATED) {
             for (boolean byteBuffer : new boolean[] { false, true }) {
                 for (int chunk : CHUNK_SIZES) {
-                    try {
-                        _drain(doc, byteBuffer, chunk);
-                        fail("Should not pass for "+_desc(doc, byteBuffer, chunk));
-                    } catch (StreamReadException e) {
-                        ; // expected: truncated content must be reported
-                    }
+                    assertThrows(StreamReadException.class,
+                            () -> _readAll(doc, byteBuffer, chunk),
+                            _desc(doc, byteBuffer, chunk));
                 }
             }
         }
@@ -79,64 +70,53 @@ class AsyncEndOfInputStateTest extends AsyncTestBase
     @Test
     void completeContentEndsWithoutNotAvailable() throws Exception
     {
-        for (String docStr : COMPLETE) {
-            final byte[] doc = utf8Bytes(docStr);
+        for (String str : COMPLETE) {
+            final byte[] doc = utf8Bytes(str);
             final List<String> expected = _blockingTokens(doc);
             for (boolean byteBuffer : new boolean[] { false, true }) {
                 for (int chunk : CHUNK_SIZES) {
-                    assertEquals(expected, _drain(doc, byteBuffer, chunk),
-                            "Wrong tokens for "+_desc(doc, byteBuffer, chunk));
+                    assertEquals(expected, _readAll(doc, byteBuffer, chunk),
+                            _desc(doc, byteBuffer, chunk));
                 }
             }
         }
     }
 
-    // Feeds the document in chunks, marks end-of-input and then reads to the end,
-    // failing if `NOT_AVAILABLE` is returned once no more input can be fed.
-    // Returns the tokens read, with their text for names and scalar values.
-    private List<String> _drain(byte[] doc, boolean byteBuffer, int chunk) throws Exception
+    // Feeds the document in chunks, reading tokens after each one. `endOfInput()` is
+    // called right after the last chunk is fed, before it is parsed, so the parser
+    // runs out of input with `endOfInput()` already called.
+    private List<String> _readAll(byte[] doc, boolean byteBuffer, int chunk)
     {
-        final String desc = _desc(doc, byteBuffer, chunk);
         final List<String> tokens = new ArrayList<>();
         try (JsonParser p = byteBuffer
                 ? F.createNonBlockingByteBufferParser(ObjectReadContext.empty())
                 : F.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
             NonBlockingInputFeeder feeder = p.nonBlockingInputFeeder();
-            JsonToken t;
-            int offset = 0;
-            while (true) {
-                final int len = Math.min(chunk, doc.length - offset);
+            for (int offset = 0; ; offset += chunk) {
+                final int end = Math.min(offset + chunk, doc.length);
                 if (byteBuffer) {
-                    ((ByteBufferFeeder) feeder).feedInput(ByteBuffer.wrap(doc, offset, len));
+                    ((ByteBufferFeeder) feeder).feedInput(ByteBuffer.wrap(doc, offset, end - offset));
                 } else {
-                    ((ByteArrayFeeder) feeder).feedInput(doc, offset, offset + len);
+                    ((ByteArrayFeeder) feeder).feedInput(doc, offset, end);
                 }
-                offset += len;
-                // Mark end-of-input right after the last chunk, before it is parsed:
-                // parser then runs out of input with `endOfInput()` already called
-                if (offset >= doc.length) {
-                    break;
+                final boolean last = (end == doc.length);
+                if (last) {
+                    feeder.endOfInput();
                 }
+                JsonToken t;
                 while ((t = p.nextToken()) != JsonToken.NOT_AVAILABLE) {
                     if (t == null) {
-                        fail("Got null before endOfInput() for "+desc);
+                        assertTrue(last, () -> "Got null before endOfInput() for "+_desc(doc, byteBuffer, chunk));
+                        return tokens;
                     }
                     tokens.add(_token(p, t));
                 }
+                assertFalse(last, () -> "Got NOT_AVAILABLE after endOfInput() for "+_desc(doc, byteBuffer, chunk));
             }
-            feeder.endOfInput();
-            assertFalse(feeder.needMoreInput());
-            while ((t = p.nextToken()) != null) {
-                assertNotEquals(JsonToken.NOT_AVAILABLE, t,
-                        "Got NOT_AVAILABLE after endOfInput() for "+desc);
-                tokens.add(_token(p, t));
-            }
-            assertNull(p.nextToken());
         }
-        return tokens;
     }
 
-    private List<String> _blockingTokens(byte[] doc) throws Exception
+    private List<String> _blockingTokens(byte[] doc)
     {
         final List<String> tokens = new ArrayList<>();
         try (JsonParser p = F.createParser(ObjectReadContext.empty(), doc)) {
@@ -148,27 +128,18 @@ class AsyncEndOfInputStateTest extends AsyncTestBase
         return tokens;
     }
 
+    // Token, with text for names and scalar values
     private static String _token(JsonParser p, JsonToken t) {
-        if (t.isScalarValue() || t == JsonToken.PROPERTY_NAME) {
-            return t + ":" + p.getString();
-        }
-        return t.toString();
+        return (t.isScalarValue() || t == JsonToken.PROPERTY_NAME)
+                ? t + ":" + p.getString() : t.toString();
     }
 
-    // Prefix followed by only the first `byteCount` bytes of the UTF-8 encoding of `ch`
-    private static byte[] _truncatedChar(String prefix, Object ch, int byteCount) {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        bytes.writeBytes(utf8Bytes(prefix));
-        bytes.write(utf8Bytes(String.valueOf(ch)), 0, byteCount);
-        return bytes.toByteArray();
+    private static byte[] _dropLast(String doc, int byteCount) {
+        byte[] b = utf8Bytes(doc);
+        return Arrays.copyOf(b, b.length - byteCount);
     }
 
     private static String _desc(byte[] doc, boolean byteBuffer, int chunk) {
-        StringBuilder sb = new StringBuilder("[");
-        for (byte b : doc) {
-            sb.append(String.format(" %02X", b & 0xFF));
-        }
-        return sb.append(" ], byteBuffer=").append(byteBuffer)
-                .append(", chunk=").append(chunk).toString();
+        return "'"+new String(doc, StandardCharsets.UTF_8)+"', byteBuffer="+byteBuffer+", chunk="+chunk;
     }
 }

@@ -93,6 +93,12 @@ public class UTF8DataInputJsonParser
      */
     protected int _nextByte = -1;
 
+    /**
+     * Row at which current property name starts: needed since value following
+     * name is parsed along with it (and {@code _tokenInputRow} refers to value)
+     */
+    private int _nameStartRow;
+
     /*
     /**********************************************************************
     /* Life-cycle
@@ -220,7 +226,11 @@ public class UTF8DataInputJsonParser
         if (_currToken == JsonToken.VALUE_STRING) {
             try {
                 if (_tokenIncomplete) {
-                    return _streamString(writer);
+                    try {
+                        return _streamString(writer);
+                    } catch (EOFException e) {
+                        return _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
+                    }
                 }
                 long len = _textBuffer.contentsToWriter(writer);
                 _textBuffer.resetWithEmpty();
@@ -338,7 +348,8 @@ public class UTF8DataInputJsonParser
                 // fall through
             case ID_NUMBER_INT:
             case ID_NUMBER_FLOAT:
-                return _textBuffer.getTextBuffer();
+                // 23-Nov-2026, ubeddulla: [core#1837] validate `maxStringLength`, same as `getString()`
+                return _textBuffer.getTextBufferValidated();
 
             default:
                 return _currToken.asCharArray();
@@ -405,14 +416,16 @@ public class UTF8DataInputJsonParser
         if (_tokenIncomplete) {
             try {
                 _binaryValue = _decodeBase64(b64variant);
-            } catch (IOException e) {
+            } catch (IllegalArgumentException e) {
                 throw _constructReadException("Failed to decode VALUE_STRING as base64 (%s): %s",
                         b64variant, e.getMessage());
+            } catch (EOFException e) {
+                return _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
+            } catch (IOException e) {
+                throw _wrapIOFailure(e);
             }
-            /* let's clear incomplete only now; allows for accessing other
-             * textual content in error cases
-             */
-            _tokenIncomplete = false;
+            // Incomplete cleared by `_decodeBase64()` only when reaching end of value;
+            // allows for accessing other textual content in error cases
         } else { // may actually require conversion...
             if (_binaryValue == null) {
                 @SuppressWarnings("resource")
@@ -441,6 +454,8 @@ public class UTF8DataInputJsonParser
         byte[] buf = _ioContext.allocBase64Buffer();
         try {
             return _readBinary(b64variant, out, buf);
+        } catch (EOFException e) {
+            return _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
         } catch (IOException e) {
             throw _wrapIOFailure(e);
         } finally {
@@ -593,7 +608,7 @@ public class UTF8DataInputJsonParser
             }
             return _nextToken();
         } catch (IOException e) {
-            throw _wrapIOFailure(e);
+            throw _wrapReadFailure(e);
         }
     }
 
@@ -605,7 +620,7 @@ public class UTF8DataInputJsonParser
         if (_tokenIncomplete) {
             _skipString(); // only strings can be partial
         }
-        int i = _skipWSOrEnd();
+        int i = _skipWS(true);
         if (i < 0) { // end-of-input
             // Close/release things like input source, symbol table and recyclable buffers
             close();
@@ -626,7 +641,8 @@ public class UTF8DataInputJsonParser
             if (i != INT_COMMA) {
                 _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
             }
-            i = _skipWS();
+            i = _skipWS(false);
+            _tokenInputRow = _currInputRow;
 
             // Was that a trailing comma?
             if (isEnabled(JsonReadFeature.ALLOW_TRAILING_COMMA)) {
@@ -645,11 +661,13 @@ public class UTF8DataInputJsonParser
             return _nextTokenNotInObject(i);
         }
         // So first parse the property name itself:
-        String n = _parseName(i);
+        String n = _parseNameOrEOF(i);
         _streamReadContext.setCurrentName(n);
         _updateToken(JsonToken.PROPERTY_NAME);
 
         i = _skipColon();
+        _nameStartRow = _tokenInputRow;
+        _tokenInputRow = _currInputRow;
 
         // Ok: we must have a value... what is it? Strings are very common, check first:
         if (i == INT_QUOTE) {
@@ -774,7 +792,9 @@ public class UTF8DataInputJsonParser
 
     @Override
     public void finishToken() throws JacksonException {
-        if (_tokenIncomplete) {
+        // No current token if Base64 decoding failed on `maxStringLength`: may be in the
+        // middle of value, to be skipped by `nextToken()`
+        if (_tokenIncomplete && (_currToken != null)) {
             _tokenIncomplete = false;
             _finishString(); // only strings can be incomplete
         }
@@ -794,7 +814,7 @@ public class UTF8DataInputJsonParser
         try {
             return _nextName();
         } catch (IOException e) {
-            throw _wrapIOFailure(e);
+            throw _wrapReadFailure(e);
         }
     }
 
@@ -810,7 +830,14 @@ public class UTF8DataInputJsonParser
         if (_tokenIncomplete) {
             _skipString();
         }
-        int i = _skipWS();
+        // 23-Oct-2026, tatu: [core#1795] Same as `nextToken()`: may be at end-of-input
+        //   (or RS) between root values
+        int i = _skipWS(true);
+        if (i < 0) { // end-of-input
+            close();
+            _updateTokenToNull();
+            return null;
+        }
         _binaryValue = null;
         _tokenInputRow = _currInputRow;
 
@@ -824,7 +851,8 @@ public class UTF8DataInputJsonParser
             if (i != INT_COMMA) {
                 _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
             }
-            i = _skipWS();
+            i = _skipWS(false);
+            _tokenInputRow = _currInputRow;
 
             // Was that a trailing comma?
             if (isEnabled(JsonReadFeature.ALLOW_TRAILING_COMMA)) {
@@ -840,11 +868,13 @@ public class UTF8DataInputJsonParser
             return null;
         }
 
-        final String nameStr = _parseName(i);
+        final String nameStr = _parseNameOrEOF(i);
         _streamReadContext.setCurrentName(nameStr);
         _updateToken(JsonToken.PROPERTY_NAME);
 
         i = _skipColon();
+        _nameStartRow = _tokenInputRow;
+        _tokenInputRow = _currInputRow;
         if (i == INT_QUOTE) {
             _tokenIncomplete = true;
             _nextToken = JsonToken.VALUE_STRING;
@@ -1082,6 +1112,7 @@ public class UTF8DataInputJsonParser
         while (c <= INT_9 && c >= INT_0) {
             ++intLen;
             if (outPtr >= outBuf.length) {
+                _streamReadConstraints.validateIntegerLength(intLen);
                 outBuf = _textBuffer.finishCurrentSegment();
                 outPtr = 0;
             }
@@ -1148,6 +1179,7 @@ public class UTF8DataInputJsonParser
         while (c <= INT_9 && c >= INT_0) {
             ++intLen;
             if (outPtr >= outBuf.length) {
+                _streamReadConstraints.validateIntegerLength(intLen);
                 outBuf = _textBuffer.finishCurrentSegment();
                 outPtr = 0;
             }
@@ -1259,18 +1291,18 @@ public class UTF8DataInputJsonParser
                 }
                 ++fractLen;
                 if (outPtr >= outBuf.length) {
+                    // 07-Sep-2026, tatu: [core#1686] Check length before growing buffer
+                    _streamReadConstraints.validateFPLength(integerPartLength + fractLen);
                     outBuf = _textBuffer.finishCurrentSegment();
                     outPtr = 0;
                 }
                 outBuf[outPtr++] = (char) c;
             }
             // must be followed by sequence of ints, one minimum
-            if (fractLen == 0) {
-                if (!isEnabled(JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS)) {
-                    return _reportUnexpectedNumberChar(c, "Decimal point not followed by a digit");
-                }
-            } else if (c == INT_PERIOD) {
-                return _reportUnexpectedNumberChar(c, "Cannot parse number with more than one decimal point");
+            _verifyFractionDigits(fractLen, integerPartLength, c);
+            // [core#679]: no second decimal point
+            if ((fractLen > 0) && (c == INT_PERIOD)) {
+                _reportUnexpectedNumberChar(c, "Cannot parse number with more than one decimal point");
             }
         }
 
@@ -1294,6 +1326,7 @@ public class UTF8DataInputJsonParser
             while (c <= INT_9 && c >= INT_0) {
                 ++expLen;
                 if (outPtr >= outBuf.length) {
+                    _streamReadConstraints.validateFPLength(integerPartLength + fractLen + expLen);
                     outBuf = _textBuffer.finishCurrentSegment();
                     outPtr = 0;
                 }
@@ -1317,22 +1350,36 @@ public class UTF8DataInputJsonParser
     }
 
     /*
-     * Method called to ensure that a root-value is followed by a space token,
-     * if possible.
-     *<p>
-     * NOTE: with {@link DataInput} source, not really feasible, up-front.
-     * If we did want, we could rearrange things to require space before
-     * next read, but initially let's just do nothing.
+     * Method called to ensure that a root-value is followed by a space token.
+     * Valid white space is left in {@code _nextByte} for the following
+     * white-space skipping to handle (including line counting).
      */
     private final void _verifyRootSpace() throws JacksonException
     {
         int ch = _nextByte;
-        if (ch <= INT_SPACE) {
-            _nextByte = -1;
-            if (ch == INT_CR || ch == INT_LF) {
-                ++_currInputRow;
-            }
+        switch (ch) {
+        case INT_SPACE:
+        case INT_TAB:
+        case INT_CR:
+        case INT_LF:
             return;
+        }
+        // 05-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled;
+        //   left for white-space skipping, same as above
+        if (_isAllowedCtrlCharRS(ch)) {
+            return;
+        }
+        if (ch > 0x7F) {
+            // 19-Aug-2026, tatu: [core#1664] Decode multi-byte character for better
+            //   error message; but if input ends mid-sequence, report lead byte as-is
+            //   (content is malformed here regardless of what would follow)
+            try {
+                ch = _decodeCharForError(ch);
+            } catch (EOFException e) {
+                ; // fine, fall through to report lead byte
+            } catch (IOException e) {
+                throw _wrapIOFailure(e);
+            }
         }
         _reportMissingRootWS(ch);
     }
@@ -1377,6 +1424,10 @@ public class UTF8DataInputJsonParser
             }
             break;
         }
+        // 06-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled
+        if (_isAllowedCtrlCharRS(ch)) {
+            return;
+        }
         if (ch == '/') {
             // 23-Jul-2026, tatu: [core#1557] Still fail here rather than lazily, but
             //   with the more useful message comment-skipping would have given.
@@ -1396,6 +1447,18 @@ public class UTF8DataInputJsonParser
     /* Internal methods, secondary parsing
     /**********************************************************************
      */
+
+    // 29-Nov-2026, tatu: [core#1761] Report end-of-input within property name
+    //   same as other parsers
+    // @since 3.4
+    private final String _parseNameOrEOF(int i) throws IOException
+    {
+        try {
+            return _parseName(i);
+        } catch (EOFException e) {
+            return _reportInvalidEOF(" in property name", JsonToken.PROPERTY_NAME);
+        }
+    }
 
     protected final String _parseName(int i) throws IOException
     {
@@ -1633,7 +1696,7 @@ public class UTF8DataInputJsonParser
                 // [jackson-core#1541]: Handle JSON-escaped surrogate pairs in field names
                 if (ch >= 0xD800 && ch <= 0xDBFF) { // high surrogate
                     // Must be followed by \\uXXXX low surrogate
-                    int next = readUnsignedByte();
+                    int next = _readSurrogatePairByte();
                     if (next != INT_BACKSLASH) {
                         _reportError("Broken surrogate pair in property name: expected '\\' to start low surrogate, got 0x"
                                 + Integer.toHexString(next));
@@ -1646,23 +1709,20 @@ public class UTF8DataInputJsonParser
                 // May need to UTF-8 (re-)encode it, if it's beyond
                 // 7-bit ASCII. Gets pretty messy.
                 if (ch > 127) {
-                    // Ok, we'll need room for first byte right away
-                    if (currQuadBytes >= 4) {
-                        if (qlen >= quads.length) {
-                            _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
-                        }
-                        quads[qlen++] = currQuad;
-                        currQuad = 0;
-                        currQuadBytes = 0;
-                    }
-                    if (ch < 0x800) { // 2-byte
-                        currQuad = (currQuad << 8) | (0xc0 | (ch >> 6));
-                        ++currQuadBytes;
-                        // Second byte gets output below:
+                    // 09-Oct-2026, tatu: [core#1744] UTF-8 encode all but the last byte here
+                    //   (last byte gets output below)
+                    int b, shift;
+                    if (ch < 0x800) { // 2 bytes
+                        b = 0xc0 | (ch >> 6);
+                        shift = 0;
                     } else if (ch < 0x10000) { // 3 bytes
-                        currQuad = (currQuad << 8) | (0xe0 | (ch >> 12));
-                        ++currQuadBytes;
-                        // need room for middle byte?
+                        b = 0xe0 | (ch >> 12);
+                        shift = 6;
+                    } else { // 4 bytes (supplementary character)
+                        b = 0xf0 | (ch >> 18);
+                        shift = 12;
+                    }
+                    while (true) {
                         if (currQuadBytes >= 4) {
                             if (qlen >= quads.length) {
                                 _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
@@ -1671,33 +1731,14 @@ public class UTF8DataInputJsonParser
                             currQuad = 0;
                             currQuadBytes = 0;
                         }
-                        currQuad = (currQuad << 8) | (0x80 | ((ch >> 6) & 0x3f));
+                        currQuad = (currQuad << 8) | b;
                         ++currQuadBytes;
-                    } else { // 4 bytes (supplementary character)
-                        currQuad = (currQuad << 8) | (0xf0 | (ch >> 18));
-                        ++currQuadBytes;
-                        if (currQuadBytes >= 4) {
-                            if (qlen >= quads.length) {
-                                _quadBuffer = quads = growArrayBy(quads, quads.length);
-                            }
-                            quads[qlen++] = currQuad;
-                            currQuad = 0;
-                            currQuadBytes = 0;
+                        if (shift == 0) {
+                            break;
                         }
-                        currQuad = (currQuad << 8) | (0x80 | ((ch >> 12) & 0x3f));
-                        ++currQuadBytes;
-                        if (currQuadBytes >= 4) {
-                            if (qlen >= quads.length) {
-                                _quadBuffer = quads = growArrayBy(quads, quads.length);
-                            }
-                            quads[qlen++] = currQuad;
-                            currQuad = 0;
-                            currQuadBytes = 0;
-                        }
-                        currQuad = (currQuad << 8) | (0x80 | ((ch >> 6) & 0x3f));
-                        ++currQuadBytes;
+                        b = 0x80 | ((ch >> shift) & 0x3f);
+                        shift -= 6;
                     }
-                    // And same last byte in both cases, gets output below:
                     ch = 0x80 | (ch & 0x3f);
                 }
             }
@@ -1720,11 +1761,11 @@ public class UTF8DataInputJsonParser
             if (qlen >= quads.length) {
                 _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
             }
-            quads[qlen++] = pad(currQuad, currQuadBytes);
+            quads[qlen++] = _padLastQuad(currQuad, currQuadBytes);
         }
         String name = _symbols.findName(quads, qlen);
         if (name == null) {
-            name = addName(quads, qlen, currQuadBytes);
+            name = _decodeAndAddUTF8Name(_symbols, quads, qlen, currQuadBytes);
         }
         return name;
     }
@@ -1748,8 +1789,9 @@ public class UTF8DataInputJsonParser
             return _parseAposName();
         }
         if (!isEnabled(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)) {
-            char c = (char) _decodeCharForError(ch);
-            _reportUnexpectedChar(c, "was expecting double-quote to start property name");
+            // [core#1728]: pass the decoded code point through; a char cast drops supplementary planes
+            _reportUnexpectedChar(_decodeCharForErrorOrEOF(ch, JsonToken.PROPERTY_NAME),
+                    "was expecting double-quote to start property name");
         }
         /* Also: note that although we use a different table here,
          * it does NOT handle UTF-8 decoding. It'll just pass those
@@ -1794,13 +1836,11 @@ public class UTF8DataInputJsonParser
             if (qlen >= quads.length) {
                 _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
             }
-            quads[qlen++] = currQuad;
+            // 09-Oct-2026, tatu: [core#1748] must pad, as with quoted names, to avoid
+            //   [core#148] collisions
+            quads[qlen++] = _padLastQuad(currQuad, currQuadBytes);
         }
-        String name = _symbols.findName(quads, qlen);
-        if (name == null) {
-            name = addName(quads, qlen, currQuadBytes);
-        }
-        return name;
+        return _findOrAddUnquotedUTF8Name(_symbols, quads, qlen, currQuadBytes);
     }
 
     /* Parsing to allow optional use of non-standard single quotes.
@@ -1840,7 +1880,7 @@ public class UTF8DataInputJsonParser
                 }
                 // [jackson-core#1541]: Handle JSON-escaped surrogate pairs in field names
                 if (ch >= 0xD800 && ch <= 0xDBFF) { // high surrogate
-                    int next = readUnsignedByte();
+                    int next = _readSurrogatePairByte();
                     if (next != INT_BACKSLASH) {
                         _reportError("Broken surrogate pair in property name: expected '\\' to start low surrogate, got 0x"
                                 + Integer.toHexString(next));
@@ -1853,23 +1893,20 @@ public class UTF8DataInputJsonParser
                 // May need to UTF-8 (re-)encode it, if it's beyond
                 // 7-bit ASCII. Gets pretty messy.
                 if (ch > 127) {
-                    // Ok, we'll need room for first byte right away
-                    if (currQuadBytes >= 4) {
-                        if (qlen >= quads.length) {
-                            _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
-                        }
-                        quads[qlen++] = currQuad;
-                        currQuad = 0;
-                        currQuadBytes = 0;
-                    }
-                    if (ch < 0x800) { // 2-byte
-                        currQuad = (currQuad << 8) | (0xc0 | (ch >> 6));
-                        ++currQuadBytes;
-                        // Second byte gets output below:
+                    // 09-Oct-2026, tatu: [core#1744] UTF-8 encode all but the last byte here
+                    //   (last byte gets output below)
+                    int b, shift;
+                    if (ch < 0x800) { // 2 bytes
+                        b = 0xc0 | (ch >> 6);
+                        shift = 0;
                     } else if (ch < 0x10000) { // 3 bytes
-                        currQuad = (currQuad << 8) | (0xe0 | (ch >> 12));
-                        ++currQuadBytes;
-                        // need room for middle byte?
+                        b = 0xe0 | (ch >> 12);
+                        shift = 6;
+                    } else { // 4 bytes (supplementary character)
+                        b = 0xf0 | (ch >> 18);
+                        shift = 12;
+                    }
+                    while (true) {
                         if (currQuadBytes >= 4) {
                             if (qlen >= quads.length) {
                                 _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
@@ -1878,33 +1915,14 @@ public class UTF8DataInputJsonParser
                             currQuad = 0;
                             currQuadBytes = 0;
                         }
-                        currQuad = (currQuad << 8) | (0x80 | ((ch >> 6) & 0x3f));
+                        currQuad = (currQuad << 8) | b;
                         ++currQuadBytes;
-                    } else { // 4 bytes (supplementary character)
-                        currQuad = (currQuad << 8) | (0xf0 | (ch >> 18));
-                        ++currQuadBytes;
-                        if (currQuadBytes >= 4) {
-                            if (qlen >= quads.length) {
-                                _quadBuffer = quads = growArrayBy(quads, quads.length);
-                            }
-                            quads[qlen++] = currQuad;
-                            currQuad = 0;
-                            currQuadBytes = 0;
+                        if (shift == 0) {
+                            break;
                         }
-                        currQuad = (currQuad << 8) | (0x80 | ((ch >> 12) & 0x3f));
-                        ++currQuadBytes;
-                        if (currQuadBytes >= 4) {
-                            if (qlen >= quads.length) {
-                                _quadBuffer = quads = growArrayBy(quads, quads.length);
-                            }
-                            quads[qlen++] = currQuad;
-                            currQuad = 0;
-                            currQuadBytes = 0;
-                        }
-                        currQuad = (currQuad << 8) | (0x80 | ((ch >> 6) & 0x3f));
-                        ++currQuadBytes;
+                        b = 0x80 | ((ch >> shift) & 0x3f);
+                        shift -= 6;
                     }
-                    // And same last byte in both cases, gets output below:
                     ch = 0x80 | (ch & 0x3f);
                 }
             }
@@ -1927,11 +1945,11 @@ public class UTF8DataInputJsonParser
             if (qlen >= quads.length) {
                 _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
             }
-            quads[qlen++] = pad(currQuad, currQuadBytes);
+            quads[qlen++] = _padLastQuad(currQuad, currQuadBytes);
         }
         String name = _symbols.findName(quads, qlen);
         if (name == null) {
-            name = addName(quads, qlen, currQuadBytes);
+            name = _decodeAndAddUTF8Name(_symbols, quads, qlen, currQuadBytes);
         }
         return name;
     }
@@ -1944,7 +1962,7 @@ public class UTF8DataInputJsonParser
 
     private final String findName(int q1, int lastQuadBytes) throws StreamReadException
     {
-        q1 = pad(q1, lastQuadBytes);
+        q1 = _padLastQuad(q1, lastQuadBytes);
         // Usually we'll find it from the canonical symbol table already
         String name = _symbols.findName(q1);
         if (name != null) {
@@ -1952,12 +1970,12 @@ public class UTF8DataInputJsonParser
         }
         // If not, more work. We'll need add stuff to buffer
         _quadBuffer[0] = q1;
-        return addName(_quadBuffer, 1, lastQuadBytes);
+        return _decodeAndAddUTF8Name(_symbols, _quadBuffer, 1, lastQuadBytes);
     }
 
     private final String findName(int q1, int q2, int lastQuadBytes) throws StreamReadException
     {
-        q2 = pad(q2, lastQuadBytes);
+        q2 = _padLastQuad(q2, lastQuadBytes);
         // Usually we'll find it from the canonical symbol table already
         String name = _symbols.findName(q1, q2);
         if (name != null) {
@@ -1966,12 +1984,12 @@ public class UTF8DataInputJsonParser
         // If not, more work. We'll need to add stuff to buffer
         _quadBuffer[0] = q1;
         _quadBuffer[1] = q2;
-        return addName(_quadBuffer, 2, lastQuadBytes);
+        return _decodeAndAddUTF8Name(_symbols, _quadBuffer, 2, lastQuadBytes);
     }
 
     private final String findName(int q1, int q2, int q3, int lastQuadBytes) throws StreamReadException
     {
-        q3 = pad(q3, lastQuadBytes);
+        q3 = _padLastQuad(q3, lastQuadBytes);
         String name = _symbols.findName(q1, q2, q3);
         if (name != null) {
             return name;
@@ -1979,8 +1997,8 @@ public class UTF8DataInputJsonParser
         int[] quads = _quadBuffer;
         quads[0] = q1;
         quads[1] = q2;
-        quads[2] = pad(q3, lastQuadBytes);
-        return addName(quads, 3, lastQuadBytes);
+        quads[2] = q3; // already padded
+        return _decodeAndAddUTF8Name(_symbols, quads, 3, lastQuadBytes);
     }
 
     private final String findName(int[] quads, int qlen, int lastQuad, int lastQuadBytes) throws StreamReadException
@@ -1988,136 +2006,12 @@ public class UTF8DataInputJsonParser
         if (qlen >= quads.length) {
             _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
         }
-        quads[qlen++] = pad(lastQuad, lastQuadBytes);
+        quads[qlen++] = _padLastQuad(lastQuad, lastQuadBytes);
         String name = _symbols.findName(quads, qlen);
         if (name == null) {
-            return addName(quads, qlen, lastQuadBytes);
+            return _decodeAndAddUTF8Name(_symbols, quads, qlen, lastQuadBytes);
         }
         return name;
-    }
-
-    /**
-     * This is the main workhorse method used when we take a symbol
-     * table miss. It needs to demultiplex individual bytes, decode
-     * multi-byte chars (if any), and then construct Name instance
-     * and add it to the symbol table.
-     */
-    private final String addName(int[] quads, int qlen, int lastQuadBytes) throws StreamReadException
-    {
-        /* Ok: must decode UTF-8 chars. No other validation is
-         * needed, since unescaping has been done earlier as necessary
-         * (as well as error reporting for unescaped control chars)
-         */
-        // 4 bytes per quad, except last one maybe less
-        int byteLen = (qlen << 2) - 4 + lastQuadBytes;
-        _streamReadConstraints.validateNameLength(byteLen);
-
-        /* And last one is not correctly aligned (leading zero bytes instead
-         * need to shift a bit, instead of trailing). Only need to shift it
-         * for UTF-8 decoding; need revert for storage (since key will not
-         * be aligned, to optimize lookup speed)
-         */
-        int lastQuad;
-
-        if (lastQuadBytes < 4) {
-            lastQuad = quads[qlen-1];
-            // 8/16/24 bit left shift
-            quads[qlen-1] = (lastQuad << ((4 - lastQuadBytes) << 3));
-        } else {
-            lastQuad = 0;
-        }
-
-        // Need some working space, TextBuffer works well:
-        char[] cbuf = _textBuffer.emptyAndGetCurrentSegment();
-        int cix = 0;
-
-        for (int ix = 0; ix < byteLen; ) {
-            int ch = quads[ix >> 2]; // current quad, need to shift+mask
-            int byteIx = (ix & 3);
-            ch = (ch >> ((3 - byteIx) << 3)) & 0xFF;
-            ++ix;
-
-            if (ch > 127) { // multi-byte
-                int needed;
-                if ((ch & 0xE0) == 0xC0) { // 2 bytes (0x0080 - 0x07FF)
-                    ch &= 0x1F;
-                    needed = 1;
-                } else if ((ch & 0xF0) == 0xE0) { // 3 bytes (0x0800 - 0xFFFF)
-                    ch &= 0x0F;
-                    needed = 2;
-                } else if ((ch & 0xF8) == 0xF0) { // 4 bytes; double-char with surrogates and all...
-                    ch &= 0x07;
-                    needed = 3;
-                } else { // 5- and 6-byte chars not valid xml chars
-                    _reportInvalidInitial(ch);
-                    needed = ch = 1; // never really gets this far
-                }
-                if ((ix + needed) > byteLen) {
-                    _reportInvalidEOF(" in property name", JsonToken.PROPERTY_NAME);
-                }
-
-                // Ok, always need at least one more:
-                int ch2 = quads[ix >> 2]; // current quad, need to shift+mask
-                byteIx = (ix & 3);
-                ch2 = (ch2 >> ((3 - byteIx) << 3));
-                ++ix;
-
-                if ((ch2 & 0xC0) != 0x080) {
-                    _reportInvalidOther(ch2);
-                }
-                ch = (ch << 6) | (ch2 & 0x3F);
-                if (needed > 1) {
-                    ch2 = quads[ix >> 2];
-                    byteIx = (ix & 3);
-                    ch2 = (ch2 >> ((3 - byteIx) << 3));
-                    ++ix;
-
-                    if ((ch2 & 0xC0) != 0x080) {
-                        _reportInvalidOther(ch2);
-                    }
-                    ch = (ch << 6) | (ch2 & 0x3F);
-                    // [jackson-core#363]: Surrogates (0xD800 - 0xDFFF) are illegal in UTF-8 for 3-byte sequences
-                    if (needed == 2) {
-                        if (ch >= 0xD800 && ch <= 0xDFFF) {
-                            _reportInvalidUTF8Surrogate(ch);
-                        }
-                    } else { // 4 bytes? (need surrogates on output)
-                        ch2 = quads[ix >> 2];
-                        byteIx = (ix & 3);
-                        ch2 = (ch2 >> ((3 - byteIx) << 3));
-                        ++ix;
-                        if ((ch2 & 0xC0) != 0x080) {
-                            _reportInvalidOther(ch2 & 0xFF);
-                        }
-                        ch = (ch << 6) | (ch2 & 0x3F);
-                    }
-                }
-                if (needed > 2) { // surrogate pair? once again, let's output one here, one later on
-                    ch -= 0x10000; // to normalize it starting with 0x0
-                    if (cix >= cbuf.length) {
-                        cbuf = _textBuffer.expandCurrentSegment();
-                    }
-                    cbuf[cix++] = (char) (0xD800 + (ch >> 10));
-                    ch = 0xDC00 | (ch & 0x03FF);
-                }
-            }
-            if (cix >= cbuf.length) {
-                cbuf = _textBuffer.expandCurrentSegment();
-            }
-            cbuf[cix++] = (char) ch;
-        }
-
-        // Ok. Now we have the character array, and can construct the String
-        String baseName = new String(cbuf, 0, cix);
-        // 5-May-2023, ckozak: [core#1015] respect CANONICALIZE_FIELD_NAMES factory config.
-        if (!_symbols.isCanonicalizing()) {
-            return baseName;
-        }
-        // And finally, un-align if necessary
-        if (lastQuadBytes < 4) {
-            quads[qlen-1] = lastQuad;
-        }
-        return _symbols.addName(baseName, quads, qlen);
     }
 
     /*
@@ -2147,6 +2041,8 @@ public class UTF8DataInputJsonParser
                 outBuf[outPtr++] = (char) c;
             } while (outPtr < outEnd);
             _finishString2(outBuf, outPtr, readUnsignedByte());
+        } catch (EOFException e) {
+            _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
         } catch (IOException e) {
             throw _wrapIOFailure(e);
         }
@@ -2172,6 +2068,8 @@ public class UTF8DataInputJsonParser
                 outBuf[outPtr++] = (char) c;
             } while (outPtr < outEnd);
             _finishString2(outBuf, outPtr, readUnsignedByte());
+        } catch (EOFException e) {
+            _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
         } catch (IOException e) {
             throw _wrapIOFailure(e);
         }
@@ -2224,12 +2122,7 @@ public class UTF8DataInputJsonParser
                 // And let the other char output down below
                 break;
             default:
-                if (c < INT_SPACE) {
-                    _throwUnquotedSpace(c, "string value");
-                } else {
-                    // Is this good enough error message?
-                    _reportInvalidChar(c);
-                }
+                _handleInvalidStringChar(c);
             }
             // Need more room?
             if (outPtr >= outBuf.length) {
@@ -2254,7 +2147,16 @@ public class UTF8DataInputJsonParser
     protected void _skipString() throws IOException
     {
         _tokenIncomplete = false;
+        try {
+            _skipString2();
+        } catch (EOFException e) {
+            _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
+        }
+    }
 
+    // @since 3.4
+    private void _skipString2() throws IOException
+    {
         // Need to be fully UTF-8 aware here:
         final int[] codes = _icUTF8;
 
@@ -2282,18 +2184,13 @@ public class UTF8DataInputJsonParser
                 _skipUtf8_2();
                 break;
             case 3: // 3-byte UTF
-                _skipUtf8_3();
+                _skipUtf8_3(c);
                 break;
             case 4: // 4-byte UTF
-                _skipUtf8_4();
+                _skipUtf8_4(c);
                 break;
             default:
-                if (c < INT_SPACE) {
-                    _throwUnquotedSpace(c, "string value");
-                } else {
-                    // Is this good enough error message?
-                    _reportInvalidChar(c);
-                }
+                _handleInvalidStringChar(c);
             }
         }
     }
@@ -2317,11 +2214,9 @@ public class UTF8DataInputJsonParser
 
             ascii_loop:
             while (true) {
-                c = readUnsignedByte();
-                if (codes[c] != 0) {
-                    break ascii_loop;
-                }
-                // Flush intermediate buffer when full
+                // 30-Aug-2026, pjfanning: Flush before decoding, not before
+                //   appending: guarantees room is left when we exit the loop
+                //   for an escape or multi-byte char, which append unchecked
                 if (outPtr >= outBuf.length) {
                     writer.write(outBuf, 0, outPtr);
                     totalLen += outPtr;
@@ -2330,6 +2225,10 @@ public class UTF8DataInputJsonParser
                     if (totalLen > maxStringLen) {
                         _streamReadConstraints.validateStringLengthLong(totalLen);
                     }
+                }
+                c = readUnsignedByte();
+                if (codes[c] != 0) {
+                    break ascii_loop;
                 }
                 // Accumulate character in intermediate buffer
                 outBuf[outPtr++] = (char) c;
@@ -2364,11 +2263,9 @@ public class UTF8DataInputJsonParser
                 break;
             }
             default:
-                if (c < INT_SPACE) {
-                    _throwUnquotedSpace(c, "string value");
-                } else {
-                    _reportInvalidChar(c);
-                }
+                _handleInvalidStringChar(c);
+                // 09-Oct-2026, tatu: [core#1750] allowed control char must be retained
+                outBuf[outPtr++] = (char) c;
             }
         }
 
@@ -2444,7 +2341,15 @@ public class UTF8DataInputJsonParser
             return _handleInvalidNumberStart(readUnsignedByte(), false, true);
         }
         // [core#77] Try to decode most likely token
-        if (Character.isJavaIdentifierStart(c)) {
+        if (c > 0x7F) { // multi-byte UTF-8 char: decode first (consumes rest of its bytes)
+            c = _decodeCharForErrorOrEOF(c, null);
+            if (Character.isJavaIdentifierStart(c)) {
+                // [core#1728]: keep full code point (no char cast)
+                _reportInvalidToken(_readByteOrEOF(), new String(Character.toChars(c)),
+                        _validJsonTokenList());
+            }
+        } else if (Character.isJavaIdentifierStart(c)) {
+            // NOTE: 'c' is decoded (and appended) by _reportInvalidToken(); do not pre-append
             _reportInvalidToken(c, "", _validJsonTokenList());
         }
         // but if it doesn't look like a token:
@@ -2453,6 +2358,17 @@ public class UTF8DataInputJsonParser
     }
 
     protected JsonToken _handleApos() throws IOException
+    {
+        // 29-Nov-2026, tatu: [core#1761] Report end-of-input same as for regular Strings
+        try {
+            return _handleApos2();
+        } catch (EOFException e) {
+            return _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
+        }
+    }
+
+    // @since 3.4
+    private JsonToken _handleApos2() throws IOException
     {
         int c = 0;
         // Otherwise almost verbatim copy of _finishString()
@@ -2509,11 +2425,7 @@ public class UTF8DataInputJsonParser
                 // And let the other char output down below
                 break;
             default:
-                if (c < INT_SPACE) {
-                    _throwUnquotedSpace(c, "string value");
-                }
-                // Is this good enough error message?
-                _reportInvalidChar(c);
+                _handleInvalidStringChar(c);
             }
             // Need more room?
             if (outPtr >= outBuf.length) {
@@ -2556,7 +2468,7 @@ public class UTF8DataInputJsonParser
             _reportError("Non-standard token '"+match+"': enable `JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS` to allow");
         }
         if (!isEnabled(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS) && hasSign && !neg) {
-            return _reportUnexpectedNumberChar('+', "JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
+            _reportLeadingPlusSignNotAllowed();
         }
         final String message = neg ?
                 "expected digit (0-9) to follow minus sign, for valid numeric value" :
@@ -2569,7 +2481,7 @@ public class UTF8DataInputJsonParser
     {
         final int len = matchStr.length();
         do {
-            int ch = readUnsignedByte();
+            int ch = _readByteOrEOF();
             if (ch != matchStr.charAt(i)) {
                 _reportInvalidToken(ch, matchStr.substring(0, i));
             }
@@ -2584,9 +2496,17 @@ public class UTF8DataInputJsonParser
 
     private final void _checkMatchEnd(String matchStr, int i, int ch) throws IOException {
         // but actually only alphanums are problematic
-        char c = (char) _decodeCharForError(ch);
+        // [core#1728]: keep full code point (no char cast)
+        final int c = _decodeCharForErrorOrEOF(ch, null);
         if (Character.isJavaIdentifierPart(c)) {
-            _reportInvalidToken(c, matchStr.substring(0, i));
+            // 'c' already decoded (all of its bytes consumed): include it as matched,
+            // continue from the following byte
+            _reportInvalidToken(_readByteOrEOF(),
+                    matchStr.substring(0, i) + new String(Character.toChars(c)));
+        }
+        // Multi-byte char fully consumed, cannot push back: must report here
+        if (ch > 0x7F) {
+            _reportUnexpectedChar(c, "expected white space, comma or end marker after token '"+matchStr+"'");
         }
     }
 
@@ -2596,115 +2516,128 @@ public class UTF8DataInputJsonParser
     /**********************************************************************
      */
 
-    private final int _skipWS() throws IOException
+    /**
+     * Method for skipping white space (and comments, if enabled) before the next token.
+     *
+     * @param orEnd True if not directly after a comma: end-of-input is then passed
+     *   to {@link #_eofAsNextChar()}
+     */
+    private final int _skipWS(boolean orEnd) throws IOException
     {
-        int i = _nextByte;
-        if (i < 0) {
-            i = readUnsignedByte();
-        } else {
-            _nextByte = -1;
-        }
-        while (true) {
-            if (i > INT_SPACE) {
-                if (i == INT_SLASH || i == INT_HASH) {
-                    return _skipWSComment(i);
-                }
-                return i;
+        try {
+            int i = _nextByte;
+            if (i < 0) {
+                i = readUnsignedByte();
             } else {
-                // 06-May-2016, tatu: Could verify validity of WS, but for now why bother.
-                //   ... but line number is useful thingy
-                if (i == INT_CR || i == INT_LF) {
-                    ++_currInputRow;
+                _nextByte = -1;
+            }
+            while (true) {
+                if (i > INT_SPACE) {
+                    if (i == INT_SLASH || i == INT_HASH) {
+                        return _skipWSComment(i, orEnd);
+                    }
+                    return i;
+                }
+                i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i);
+            }
+        } catch (EOFException e) {
+            return _eofInWS(orEnd);
+        }
+    }
+
+    // 23-Oct-2026, tatu: [core#1795] With `orEnd`, end-of-input after comment
+    //   (or white space following it) is a valid end of content
+    private final int _skipWSComment(int i, boolean orEnd) throws IOException
+    {
+        try {
+            while (true) {
+                if (i > INT_SPACE) {
+                    if (!_isCommentStart(i)) {
+                        return i;
+                    }
+                    i = _skipComment(i);
+                } else {
+                    i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i);
                 }
             }
-            i = readUnsignedByte();
+        } catch (EOFException e) {
+            return _eofInWS(orEnd);
         }
+    }
+
+    // End-of-input when skipping white space and/or comments
+    private final int _eofInWS(boolean orEnd) throws IOException
+    {
+        if (orEnd) {
+            return _eofAsNextChar();
+        }
+        _reportInvalidEOF(" within/between "+_streamReadContext.typeDesc()+" entries", null);
+        return -1; // never gets here
+    }
+
+    private final boolean _isCommentStart(int i)
+    {
+        return (i == INT_SLASH)
+                || ((i == INT_HASH) && isEnabled(JsonReadFeature.ALLOW_YAML_COMMENTS));
     }
 
     /**
-     * Alternative to {@link #_skipWS} that handles possible {@link EOFException}
-     * caused by trying to read past the end of the {@link DataInput}.
+     * Helper method for white-space skipping: verifies that given byte
+     * (with code {@code <= 0x20}) is valid white space (space, tab, CR, LF;
+     * or RS if allowed), updates line number and returns the next byte to process.
+     * CR-LF pair counts as a single linefeed, same as with other parsers.
      */
-    private final int _skipWSOrEnd() throws IOException
+    private final int _skipWSByte(int i) throws IOException
     {
-        int i = _nextByte;
-        if (i < 0) {
-            try {
+        if (i != INT_SPACE && i != INT_TAB) {
+            if (i == INT_LF) {
+                ++_currInputRow;
+            } else if (i == INT_CR) {
+                ++_currInputRow;
                 i = readUnsignedByte();
-            } catch (EOFException e) {
-                return _eofAsNextChar();
-            }
-        } else {
-            _nextByte = -1;
-        }
-        while (true) {
-            if (i > INT_SPACE) {
-                if (i == INT_SLASH || i == INT_HASH) {
-                    return _skipWSComment(i);
-                }
-                return i;
-            } else {
-                // 06-May-2016, tatu: Could verify validity of WS, but for now why bother.
-                //   ... but line number is useful thingy
-                if (i == INT_CR || i == INT_LF) {
-                    ++_currInputRow;
-                }
-            }
-            try {
-                i = readUnsignedByte();
-            } catch (EOFException e) {
-                return _eofAsNextChar();
-            }
-        }
-    }
-
-    private final int _skipWSComment(int i) throws IOException
-    {
-        while (true) {
-            if (i > INT_SPACE) {
-                if (i == INT_SLASH) {
-                    _skipComment();
-                } else if (i == INT_HASH) {
-                    if (!_skipYAMLComment()) {
-                        return i;
-                    }
-                } else {
+                if (i != INT_LF) {
                     return i;
                 }
-            } else {
-                // 06-May-2016, tatu: Could verify validity of WS, but for now why bother.
-                //   ... but line number is useful thingy
-                if (i == INT_CR || i == INT_LF) {
-                    ++_currInputRow;
-                }
-                /*
-                if ((i != INT_SPACE) && (i != INT_LF) && (i != INT_CR)) {
-                    _throwInvalidSpace(i);
-                }
-                */
+            } else if (!_isAllowedCtrlCharRS(i)) {
+                _reportInvalidSpace(i);
             }
-            i = readUnsignedByte();
         }
+        return readUnsignedByte();
     }
 
     private final int _skipColon() throws IOException
     {
-        int i = _nextByte;
-        if (i < 0) {
-            i = readUnsignedByte();
-        } else {
-            _nextByte = -1;
-        }
-        // Fast path: colon with optional single-space/tab before and/or after:
-        if (i == INT_COLON) { // common case, no leading space
-            i = readUnsignedByte();
-            if (i > INT_SPACE) { // nor trailing
-                if (i == INT_SLASH || i == INT_HASH) {
-                    return _skipColon2(i, true);
+        try {
+            int i = _nextByte;
+            if (i < 0) {
+                i = readUnsignedByte();
+            } else {
+                _nextByte = -1;
+            }
+            // Fast path: colon with optional single-space/tab before and/or after:
+            if (i == INT_COLON) { // common case, no leading space
+                i = readUnsignedByte();
+                if (i > INT_SPACE) { // nor trailing
+                    if (i == INT_SLASH || i == INT_HASH) {
+                        return _skipColon2(i, true);
+                    }
+                    return i;
                 }
-                return i;
+                if (i == INT_SPACE || i == INT_TAB) {
+                    i = readUnsignedByte();
+                    if (i > INT_SPACE) {
+                        if (i == INT_SLASH || i == INT_HASH) {
+                            return _skipColon2(i, true);
+                        }
+                        return i;
+                    }
+                }
+                return _skipColon2(i, true); // true -> skipped colon
             }
             if (i == INT_SPACE || i == INT_TAB) {
+                i = readUnsignedByte();
+            }
+            if (i == INT_COLON) {
                 i = readUnsignedByte();
                 if (i > INT_SPACE) {
                     if (i == INT_SLASH || i == INT_HASH) {
@@ -2712,46 +2645,31 @@ public class UTF8DataInputJsonParser
                     }
                     return i;
                 }
-            }
-            return _skipColon2(i, true); // true -> skipped colon
-        }
-        if (i == INT_SPACE || i == INT_TAB) {
-            i = readUnsignedByte();
-        }
-        if (i == INT_COLON) {
-            i = readUnsignedByte();
-            if (i > INT_SPACE) {
-                if (i == INT_SLASH || i == INT_HASH) {
-                    return _skipColon2(i, true);
-                }
-                return i;
-            }
-            if (i == INT_SPACE || i == INT_TAB) {
-                i = readUnsignedByte();
-                if (i > INT_SPACE) {
-                    if (i == INT_SLASH || i == INT_HASH) {
-                        return _skipColon2(i, true);
+                if (i == INT_SPACE || i == INT_TAB) {
+                    i = readUnsignedByte();
+                    if (i > INT_SPACE) {
+                        if (i == INT_SLASH || i == INT_HASH) {
+                            return _skipColon2(i, true);
+                        }
+                        return i;
                     }
-                    return i;
                 }
+                return _skipColon2(i, true);
             }
-            return _skipColon2(i, true);
+            return _skipColon2(i, false);
+        } catch (EOFException e) {
+            return _eofInWS(false);
         }
-        return _skipColon2(i, false);
     }
 
+    // NOTE: only called from within `_skipColon()`, which handles end-of-input
     private final int _skipColon2(int i, boolean gotColon) throws IOException
     {
-        for (;; i = readUnsignedByte()) {
+        while (true) {
             if (i > INT_SPACE) {
-                if (i == INT_SLASH) {
-                    _skipComment();
+                if (_isCommentStart(i)) {
+                    i = _skipComment(i);
                     continue;
-                }
-                if (i == INT_HASH) {
-                    if (_skipYAMLComment()) {
-                        continue;
-                    }
                 }
                 if (gotColon) {
                     return i;
@@ -2760,85 +2678,111 @@ public class UTF8DataInputJsonParser
                     _reportUnexpectedChar(i, "was expecting a colon to separate property name and value");
                 }
                 gotColon = true;
+                i = readUnsignedByte();
             } else {
-                // 06-May-2016, tatu: Could verify validity of WS, but for now why bother.
-                //   ... but line number is useful thingy
-                if (i == INT_CR || i == INT_LF) {
-                    ++_currInputRow;
-                }
+                i = (i == INT_SPACE) ? readUnsignedByte() : _skipWSByte(i);
             }
         }
     }
 
-    private final void _skipComment() throws IOException
+    /**
+     * Method for skipping a comment starting with given byte: either '/'
+     * or '#' (caller must have checked YAML comments are enabled, see
+     * {@link #_isCommentStart})
+     *
+     * @return Next byte after the comment (for line comment, the linefeed
+     *   that ends it)
+     *
+     * @throws EOFException If end-of-input follows the comment
+     */
+    private final int _skipComment(int i) throws IOException
     {
+        if (i == INT_HASH) {
+            return _skipLine();
+        }
         if (!isEnabled(JsonReadFeature.ALLOW_JAVA_COMMENTS)) {
             _reportUnrecognizedComment();
         }
-        int c = readUnsignedByte();
-        if (c == '/') {
-            _skipLine();
-        } else if (c == '*') {
-            _skipCComment();
-        } else {
-            _reportUnexpectedChar(c, "was expecting either '*' or '/' for a comment");
+        int c;
+        try {
+            c = readUnsignedByte();
+        } catch (EOFException e) {
+            _reportInvalidEOF(" in a comment", null);
+            return -1; // never gets here
         }
+        if (c == '/') {
+            return _skipLine();
+        }
+        if (c == '*') {
+            _skipCComment();
+            return readUnsignedByte();
+        }
+        _reportUnexpectedChar(c, "was expecting either '*' or '/' for a comment");
+        return -1; // never gets here
     }
 
     private final void _skipCComment() throws IOException
     {
-        // Need to be UTF-8 aware here to decode content (for skipping)
-        final int[] codes = CharTypes.getInputCodeComment();
-        int i = readUnsignedByte();
+        try {
+            // Need to be UTF-8 aware here to decode content (for skipping)
+            final int[] codes = CharTypes.getInputCodeComment();
+            int i = readUnsignedByte();
 
-        // Ok: need the matching '*/'
-        main_loop:
-        while (true) {
-            int code = codes[i];
-            if (code != 0) {
-                switch (code) {
-                case '*':
-                    i = readUnsignedByte();
-                    if (i == INT_SLASH) {
-                        return;
+            // Ok: need the matching '*/'
+            main_loop:
+            while (true) {
+                int code = codes[i];
+                if (code != 0) {
+                    switch (code) {
+                    case '*':
+                        i = readUnsignedByte();
+                        if (i == INT_SLASH) {
+                            return;
+                        }
+                        continue main_loop;
+                    case INT_LF:
+                        ++_currInputRow;
+                        break;
+                    case INT_CR: // CR-LF counts as a single linefeed
+                        ++_currInputRow;
+                        i = readUnsignedByte();
+                        if (i == INT_LF) {
+                            break;
+                        }
+                        continue main_loop;
+                    case 2: // 2-byte UTF
+                        _skipUtf8_2();
+                        break;
+                    case 3: // 3-byte UTF
+                        _skipUtf8_3(i);
+                        break;
+                    case 4: // 4-byte UTF
+                        _skipUtf8_4(i);
+                        break;
+                    default: // e.g. -1
+                        // Is this good enough error message?
+                        if (!_isAllowedCtrlCharRS(i)) {
+                            _reportInvalidChar(i);
+                        }
                     }
-                    continue main_loop;
-                case INT_LF:
-                case INT_CR:
-                    ++_currInputRow;
-                    break;
-                case 2: // 2-byte UTF
-                    _skipUtf8_2();
-                    break;
-                case 3: // 3-byte UTF
-                    _skipUtf8_3();
-                    break;
-                case 4: // 4-byte UTF
-                    _skipUtf8_4();
-                    break;
-                default: // e.g. -1
-                    // Is this good enough error message?
-                    _reportInvalidChar(i);
                 }
+                i = readUnsignedByte();
             }
-            i = readUnsignedByte();
+        } catch (EOFException e) {
+            _reportInvalidEOF(" in a comment", null);
         }
-    }
-
-    private final boolean _skipYAMLComment() throws IOException
-    {
-        if (!isEnabled(JsonReadFeature.ALLOW_YAML_COMMENTS)) {
-            return false;
-        }
-        _skipLine();
-        return true;
     }
 
     /**
      * Method for skipping contents of an input line; usually for CPP
      * and YAML style comments.
+     *
+     * @return Linefeed (CR or LF) that ends the line, for caller to handle
+     *   (to count CR-LF as one linefeed)
+     *
+     * @throws EOFException If end-of-input ends the line
      */
-    private final void _skipLine() throws IOException
+    private final int _skipLine() throws IOException
     {
         // Ok: need to find EOF or linefeed
         final int[] codes = CharTypes.getInputCodeComment();
@@ -2846,27 +2790,31 @@ public class UTF8DataInputJsonParser
             int i = readUnsignedByte();
             int code = codes[i];
             if (code != 0) {
-                switch (code) {
-                case INT_LF:
-                case INT_CR:
-                    ++_currInputRow;
-                    return;
-                case '*': // nop for these comments
-                    break;
-                case 2: // 2-byte UTF
-                    _skipUtf8_2();
-                    break;
-                case 3: // 3-byte UTF
-                    _skipUtf8_3();
-                    break;
-                case 4: // 4-byte UTF
-                    _skipUtf8_4();
-                    break;
-                default: // e.g. -1
-                    if (code < 0) {
-                        // Is this good enough error message?
-                        _reportInvalidChar(i);
+                // End-of-input is fine between characters, but not within one
+                try {
+                    switch (code) {
+                    case INT_LF:
+                    case INT_CR:
+                        return i;
+                    case '*': // nop for these comments
+                        break;
+                    case 2: // 2-byte UTF
+                        _skipUtf8_2();
+                        break;
+                    case 3: // 3-byte UTF
+                        _skipUtf8_3(i);
+                        break;
+                    case 4: // 4-byte UTF
+                        _skipUtf8_4(i);
+                        break;
+                    default: // e.g. -1
+                        if (code < 0 && !_isAllowedCtrlCharRS(i)) {
+                            // Is this good enough error message?
+                            _reportInvalidChar(i);
+                        }
                     }
+                } catch (EOFException e) {
+                    _reportInvalidEOF(" in a comment", null);
                 }
             }
         }
@@ -2883,45 +2831,104 @@ public class UTF8DataInputJsonParser
 
     private char _decodeEscaped2() throws IOException
     {
-        int c = readUnsignedByte();
+        // 09-Oct-2026, tatu: [core#1744] Report end-of-input same as other parsers
+        try {
+            int c = readUnsignedByte();
 
-        switch (c) {
-            // First, ones that are mapped
-        case 'b':
-            return '\b';
-        case 't':
-            return '\t';
-        case 'n':
-            return '\n';
-        case 'f':
-            return '\f';
-        case 'r':
-            return '\r';
+            switch (c) {
+                // First, ones that are mapped
+            case 'b':
+                return '\b';
+            case 't':
+                return '\t';
+            case 'n':
+                return '\n';
+            case 'f':
+                return '\f';
+            case 'r':
+                return '\r';
 
-            // And these are to be returned as they are
-        case '"':
-        case '/':
-        case '\\':
-            return (char) c;
+                // And these are to be returned as they are
+            case '"':
+            case '/':
+            case '\\':
+                return (char) c;
 
-        case 'u': // and finally hex-escaped
-            break;
+            case 'u': // and finally hex-escaped
+                break;
 
-        default:
-            return _handleUnrecognizedCharacterEscape((char) _decodeCharForError(c));
-        }
-
-        // Ok, a hex escape. Need 4 characters
-        int value = 0;
-        for (int i = 0; i < 4; ++i) {
-            int ch = readUnsignedByte();
-            int digit = CharTypes.charToHex(ch);
-            if (digit < 0) {
-                _reportUnexpectedChar(ch, "expected a hex-digit for character escape sequence");
+            default:
+                return _decodeEscapedRawChar(c);
             }
-            value = (value << 4) | digit;
+
+            // Ok, a hex escape. Need 4 characters
+            int value = 0;
+            for (int i = 0; i < 4; ++i) {
+                int ch = readUnsignedByte();
+                int digit = CharTypes.charToHex(ch);
+                if (digit < 0) {
+                    // 19-Oct-2026, tatu: [core#1787] report lead byte as-is: reading rest of
+                    //   (possibly multi-byte) char could block, just for error message
+                    _reportUnexpectedChar(ch, "expected a hex-digit for character escape sequence");
+                }
+                value = (value << 4) | digit;
+            }
+            return (char) value;
+        } catch (EOFException e) {
+            _reportInvalidEOF(" in character escape sequence", JsonToken.VALUE_STRING);
+            return 0; // never gets here
         }
-        return (char) value;
+    }
+
+    // 09-Oct-2026, tatu: [core#1744] Report end-of-input within escaped surrogate
+    //   pair in property name same as other parsers
+    private int _readSurrogatePairByte() throws IOException
+    {
+        try {
+            return readUnsignedByte();
+        } catch (EOFException e) {
+            return _reportInvalidEOF(" in property name", JsonToken.PROPERTY_NAME);
+        }
+    }
+
+    // 09-Oct-2026, tatu: [core#1744] Decodes (possibly multi-byte) raw character after
+    //   backslash: supplementary characters (cannot be returned as `char`) and
+    //   surrogates (invalid in UTF-8) are rejected, instead of being truncated
+    private char _decodeEscapedRawChar(int firstByte) throws IOException
+    {
+        final int lead = firstByte & 0xFF;
+        if (lead < 0x80) {
+            return _handleUnrecognizedCharacterEscape((char) lead);
+        }
+        // 10-Oct-2026, tatu: [core#1756] also reject invalid lead bytes, overlong encodings
+        final int needed = _utf8ContinuationCount(lead);
+        if (needed < 0) {
+            _reportInvalidInitial(lead);
+            return 0; // never gets here
+        }
+        return _handleEscapedUTF8Char(_decodeMultiByteChar(lead, needed));
+    }
+
+    // 10-Oct-2026, tatu: [core#1752] Variant of `_decodeCharForError()` that reports
+    //   end-of-input within a multi-byte character as such, instead of I/O failure.
+    //   `tokenType` is the token being decoded, if known (null if not)
+    private int _decodeCharForErrorOrEOF(int firstByte, JsonToken tokenType) throws IOException
+    {
+        try {
+            return _decodeCharForError(firstByte);
+        } catch (EOFException e) {
+            return _reportInvalidEOF(" in a multi-byte UTF-8 character", tokenType);
+        }
+    }
+
+    // 10-Oct-2026, tatu: [core#1752] Read for error reporting: returns -1 at end-of-input
+    private int _readByteOrEOF() throws IOException
+    {
+        try {
+            return readUnsignedByte();
+        } catch (EOFException e) {
+            return -1;
+        }
     }
 
     protected int _decodeCharForError(int firstByte) throws IOException
@@ -2951,6 +2958,9 @@ public class UTF8DataInputJsonParser
                 _reportInvalidOther(d & 0xFF);
             }
             c = (c << 6) | (d & 0x3F);
+            if (needed > 2) {
+                _verifyUtf8_4Range(c);
+            }
 
             if (needed > 1) { // needed == 1 means 2 bytes total
                 d = readUnsignedByte(); // 3rd byte
@@ -2966,6 +2976,26 @@ public class UTF8DataInputJsonParser
                     c = (c << 6) | (d & 0x3F);
                 }
             }
+        }
+        return c;
+    }
+
+    // Decodes rest of multi-byte character after backslash, given its lead byte and
+    // number of continuation bytes
+    private int _decodeMultiByteChar(int lead, int needed) throws IOException
+    {
+        int d = readUnsignedByte();
+        if ((d & 0xC0) != 0x080) {
+            _reportInvalidOther(d);
+        }
+        _verifyUTF8NotOverlong(lead, d);
+        int c = ((lead & (0x3F >> needed)) << 6) | (d & 0x3F);
+        while (--needed > 0) {
+            d = readUnsignedByte();
+            if ((d & 0xC0) != 0x080) {
+                _reportInvalidOther(d);
+            }
+            c = (c << 6) | (d & 0x3F);
         }
         return c;
     }
@@ -2998,10 +3028,7 @@ public class UTF8DataInputJsonParser
             _reportInvalidOther(d & 0xFF);
         }
         c = (c << 6) | (d & 0x3F);
-        // [jackson-core#363]: Surrogates (0xD800 - 0xDFFF) are illegal in UTF-8
-        if (c >= 0xD800 && c <= 0xDFFF) {
-            _reportInvalidUTF8Surrogate(c);
-        }
+        _verifyUTF8CodePoint3(c, _inputPtr);
         return c;
     }
 
@@ -3016,6 +3043,7 @@ public class UTF8DataInputJsonParser
             _reportInvalidOther(d & 0xFF);
         }
         c = ((c & 0x07) << 6) | (d & 0x3F);
+        _verifyUtf8_4Range(c);
         d = readUnsignedByte();
         if ((d & 0xC0) != 0x080) {
             _reportInvalidOther(d & 0xFF);
@@ -3025,11 +3053,9 @@ public class UTF8DataInputJsonParser
         if ((d & 0xC0) != 0x080) {
             _reportInvalidOther(d & 0xFF);
         }
-
-        /* note: won't change it to negative here, since caller
-         * already knows it'll need a surrogate
-         */
-        return ((c << 6) | (d & 0x3F)) - 0x10000;
+        c = (c << 6) | (d & 0x3F);
+        _verifyUTF8CodePoint4(c, _inputPtr);
+        return c - 0x10000;
     }
 
     private final void _skipUtf8_2() throws IOException
@@ -3043,25 +3069,26 @@ public class UTF8DataInputJsonParser
     /* Alas, can't heavily optimize skipping, since we still have to
      * do validity checks...
      */
-    private final void _skipUtf8_3() throws IOException
-    {
-        //c &= 0x0F;
-        int c = readUnsignedByte();
-        if ((c & 0xC0) != 0x080) {
-            _reportInvalidOther(c & 0xFF);
-        }
-        c = readUnsignedByte();
-        if ((c & 0xC0) != 0x080) {
-            _reportInvalidOther(c & 0xFF);
-        }
-    }
-
-    private final void _skipUtf8_4() throws IOException
+    private final void _skipUtf8_3(int c) throws IOException
     {
         int d = readUnsignedByte();
         if ((d & 0xC0) != 0x080) {
             _reportInvalidOther(d & 0xFF);
         }
+        _verifyUTF8SecondByte(c, d);
+        d = readUnsignedByte();
+        if ((d & 0xC0) != 0x080) {
+            _reportInvalidOther(d & 0xFF);
+        }
+    }
+
+    private final void _skipUtf8_4(int c) throws IOException
+    {
+        int d = readUnsignedByte();
+        if ((d & 0xC0) != 0x080) {
+            _reportInvalidOther(d & 0xFF);
+        }
+        _verifyUTF8SecondByte(c, d);
         d = readUnsignedByte();
         if ((d & 0xC0) != 0x080) {
             _reportInvalidOther(d & 0xFF);
@@ -3078,6 +3105,21 @@ public class UTF8DataInputJsonParser
     /**********************************************************************
      */
 
+    // 29-Nov-2026, tatu: [core#1761] `DataInput` signals end-of-input with `EOFException`:
+    //   report as `UnexpectedEndOfInputException`, not `JacksonIOException`, unless
+    //   already handled with more specific message. Only for failures reading input
+    //   (not writing to caller-provided `Writer`/`OutputStream`). Message is generic
+    //   (token being decoded, like a number, is not known here).
+    // @since 3.4
+    private JacksonException _wrapReadFailure(IOException e) {
+        if (e instanceof EOFException) {
+            final String msg = _streamReadContext.inRoot() ? " in a value"
+                    : " within/between "+_streamReadContext.typeDesc()+" entries";
+            return _reportInvalidEOF(msg, null);
+        }
+        return _wrapIOFailure(e);
+    }
+
     protected void _reportInvalidToken(int ch, String matchedPart) throws JacksonException
      {
          _reportInvalidToken(ch, matchedPart, _validJsonTokenList());
@@ -3087,44 +3129,40 @@ public class UTF8DataInputJsonParser
         throws JacksonException
      {
          StringBuilder sb = new StringBuilder(matchedPart);
+         final int maxTokenLength = _ioContext.errorReportConfiguration().getMaxErrorTokenLength();
+
          // Let's just try to find what appears to be the token, using
          // regular Java identifier character rules. It's just a heuristic,
          // nothing fancy here (nor fast).
          try {
-             while (true) {
-                 char c = (char) _decodeCharForError(ch);
+             // [core#1752]: -1 means end-of-input already reached
+             while (ch >= 0) {
+                 // [core#1728]: keep full code point (no char cast)
+                 final int c = _decodeCharForError(ch);
                  if (!Character.isJavaIdentifierPart(c)) {
                      break;
                  }
-                 sb.append(c);
-                 ch = readUnsignedByte();
+                 sb.appendCodePoint(c);
+                 if (sb.length() >= maxTokenLength) {
+                     sb.append("...");
+                     break;
+                 }
+                 ch = _readByteOrEOF();
              }
+         } catch (EOFException e) {
+             ; // truncated multi-byte char: ok since we are just trying to get token for diagnostics
          } catch (IOException e) {
-             ; // ok since we are just trying to get token for diagnostics
+             throw _wrapIOFailure(e);
          }
          _reportError("Unrecognized token '"+sb.toString()+"': was expecting "+msg);
      }
 
-    protected void _reportInvalidChar(int c)
-        throws StreamReadException
+    @Override // @since 2.21.8
+    protected void _handleLinefeedInString(int c)
     {
-        // Either invalid WS or illegal UTF-8 start char
-        if (c < INT_SPACE) {
-            _reportInvalidSpace(c);
-        }
-        _reportInvalidInitial(c);
-    }
-
-    protected void _reportInvalidInitial(int mask)
-        throws StreamReadException
-    {
-        _reportError("Invalid UTF-8 start byte 0x"+Integer.toHexString(mask));
-    }
-
-    private void _reportInvalidOther(int mask)
-        throws StreamReadException
-    {
-        _reportError("Invalid UTF-8 middle byte 0x"+Integer.toHexString(mask));
+        // No lookahead available: count both '\r' and '\n' (unlike white space
+        // skipping, which counts CR-LF as one linefeed)
+        ++_currInputRow;
     }
 
     /*
@@ -3147,6 +3185,9 @@ public class UTF8DataInputJsonParser
     protected final byte[] _decodeBase64(Base64Variant b64variant) throws IOException
     {
         ByteArrayBuilder builder = _getByteArrayBuilder();
+        // 04-Nov-2026: no input buffer boundaries to check `maxStringLength` on, so verify
+        //   per quartet: cheap compared to reading input one byte at a time
+        final int maxDecodedLen = _base64MaxDecodedLength();
 
         //main_loop:
         while (true) {
@@ -3158,12 +3199,15 @@ public class UTF8DataInputJsonParser
             int bits = b64variant.decodeBase64Char(ch);
             if (bits < 0) { // reached the end, fair and square?
                 if (ch == INT_QUOTE) {
-                    return builder.toByteArray();
+                    return _finishBase64(builder, maxDecodedLen);
                 }
                 bits = _decodeBase64Escape(b64variant, ch, 0);
                 if (bits < 0) { // white space to skip
                     continue;
                 }
+            }
+            if (builder.size() > maxDecodedLen) {
+                _reportBase64LengthExceeded(builder);
             }
             int decodedData = bits;
 
@@ -3188,7 +3232,7 @@ public class UTF8DataInputJsonParser
                         if (b64variant.requiresPaddingOnRead()) {
                             _handleBase64MissingPadding(b64variant);
                         }
-                        return builder.toByteArray();
+                        return _finishBase64(builder, maxDecodedLen);
                     }
                     bits = _decodeBase64Escape(b64variant, ch, 2);
                 }
@@ -3220,7 +3264,7 @@ public class UTF8DataInputJsonParser
                         if (b64variant.requiresPaddingOnRead()) {
                             _handleBase64MissingPadding(b64variant);
                         }
-                        return builder.toByteArray();
+                        return _finishBase64(builder, maxDecodedLen);
                     }
                     bits = _decodeBase64Escape(b64variant, ch, 3);
                 }
@@ -3242,26 +3286,20 @@ public class UTF8DataInputJsonParser
         }
     }
 
+    // Closing quote consumed: nothing left to skip even if verification fails
+    private byte[] _finishBase64(ByteArrayBuilder builder, int maxDecodedLen) throws JacksonException {
+        _tokenIncomplete = false;
+        if (builder.size() > maxDecodedLen) {
+            _reportBase64LengthExceeded(builder);
+        }
+        return builder.toByteArray();
+    }
+
     /*
     /**********************************************************************
     /* Improved location updating
     /**********************************************************************
      */
-
-    @Override
-    public TokenStreamLocation currentTokenLocation() {
-        // 03-Jan-2020, tatu: Should probably track this, similar to how
-        //   streaming parsers do it, but... not done yet
-
-//        if (_currToken == JsonToken.PROPERTY_NAME) {
-//           return new TokenStreamLocation(_getSourceReference(),
-//                    -1L, -1L, _nameStartRow, _nameStartCol);
-//        }
-
-        // No column tracking since we do not have pointers, DataInput has no offset
-
-        return new TokenStreamLocation(_contentReference(), -1L, -1L, _tokenInputRow, -1);
-    }
 
     @Override
     public TokenStreamLocation currentLocation() {
@@ -3275,6 +3313,15 @@ public class UTF8DataInputJsonParser
     @Override // @since 2.17
     protected TokenStreamLocation _currentLocationMinusOne() {
         return currentLocation();
+    }
+
+    @Override
+    public TokenStreamLocation currentTokenLocation() {
+        // No column tracking since we do not have pointers, DataInput has no offset
+        // 23-Oct-2026, tatu: [core#1795] Value after name is parsed along with name,
+        //   so `_tokenInputRow` refers to value while PROPERTY_NAME is current token
+        final int row = (_currToken == JsonToken.PROPERTY_NAME) ? _nameStartRow : _tokenInputRow;
+        return new TokenStreamLocation(_contentReference(), -1L, -1L, row, -1);
     }
 
     /*
@@ -3299,12 +3346,5 @@ public class UTF8DataInputJsonParser
             _streamReadContext = _streamReadContext.clearAndGetParent();
             _updateToken(JsonToken.END_OBJECT);
         }
-    }
-
-    /**
-     * Helper method needed to fix [core#148], masking of 0x00 character
-     */
-    private final static int pad(int q, int bytes) {
-        return (bytes == 4) ? q : (q | (-1 << (bytes << 3)));
     }
 }

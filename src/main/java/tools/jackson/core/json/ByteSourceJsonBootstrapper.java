@@ -175,16 +175,12 @@ public final class ByteSourceJsonBootstrapper
         if (!foundEncoding) {
             enc = JsonEncoding.UTF8;
         } else {
-            switch (_bytesPerChar) {
-            case 1: enc = JsonEncoding.UTF8;
-                break;
-            case 2: enc = _bigEndian ? JsonEncoding.UTF16_BE : JsonEncoding.UTF16_LE;
-                break;
-            case 4: enc = _bigEndian ? JsonEncoding.UTF32_BE : JsonEncoding.UTF32_LE;
-                break;
-            default:
-                return VersionUtil.throwInternalReturnAny();
-            }
+            enc = switch (_bytesPerChar) {
+            case 1 -> JsonEncoding.UTF8;
+            case 2 -> _bigEndian ? JsonEncoding.UTF16_BE : JsonEncoding.UTF16_LE;
+            case 4 -> _bigEndian ? JsonEncoding.UTF32_BE : JsonEncoding.UTF32_LE;
+            default -> VersionUtil.throwInternalReturnAny();
+            };
         }
         _context.setEncoding(enc);
         return enc;
@@ -253,12 +249,15 @@ public final class ByteSourceJsonBootstrapper
                             throw _wrapIOFailure(e);
                         }
                     }
-                    in = new ByteArrayInputStream(_inputBuffer, _inputPtr, _inputEnd);
+                    in = new ByteArrayInputStream(_inputBuffer, _inputPtr, length);
                 } else {
                     // Also, if we have any read but unused input (usually true),
                     // need to merge that input in:
                     if (_inputPtr < _inputEnd) {
                         in = new MergedStream(_context, in, _inputBuffer, _inputPtr, _inputEnd);
+                    } else if (_bufferRecyclable) {
+                        // 13-Oct-2026, tatu: [core#1768] nothing to merge, release buffer
+                        _context.releaseReadIOBuffer(_inputBuffer);
                     }
                 }
                 try {
@@ -288,7 +287,14 @@ public final class ByteSourceJsonBootstrapper
         throws JacksonException
     {
         int prevInputPtr = _inputPtr;
-        JsonEncoding enc = JsonFactory.Feature.CHARSET_DETECTION.enabledIn(factoryFeatures) ? detectEncoding() : JsonEncoding.UTF8;
+        JsonEncoding enc;
+        if (JsonFactory.Feature.CHARSET_DETECTION.enabledIn(factoryFeatures)) {
+            enc = detectEncoding();
+        } else {
+            enc = JsonEncoding.UTF8;
+            // constructReader() gets encoding from context
+            _context.setEncoding(enc);
+        }
         int bytesProcessed = _inputPtr - prevInputPtr;
 
         if (enc == JsonEncoding.UTF8) {

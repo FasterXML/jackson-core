@@ -4,8 +4,14 @@ import java.io.*;
 
 import org.junit.jupiter.api.Test;
 
+import tools.jackson.core.ErrorReportConfiguration;
+import tools.jackson.core.JsonEncoding;
+import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.StreamWriteConstraints;
+import tools.jackson.core.io.ContentReference;
 import tools.jackson.core.io.IOContext;
 import tools.jackson.core.io.UTF8Writer;
+import tools.jackson.core.util.BufferRecycler;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -106,6 +112,69 @@ class UTF8WriterTest
         assertArrayEquals(EXP_SURROGATES, out.toByteArray());
     }
 
+    // Surrogate pair split across two write() calls: first half must be
+    // carried over and combined with the second half from the next call
+    @Test
+    void surrogatesSplitAcrossWrites() throws Exception
+    {
+        final String text = "a\uD83D\uDE00b\uD800\uDC00c\uDBFF\uDFFF";
+        final byte[] exp = text.getBytes("UTF-8");
+        final char[] chars = text.toCharArray();
+
+        for (int split = 1; split < chars.length; ++split) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            UTF8Writer w = new UTF8Writer(_ioContext(), out);
+            w.write(chars, 0, split);
+            w.write(chars, split, chars.length - split);
+            w.close();
+            assertArrayEquals(exp, out.toByteArray(), "char[], split="+split);
+
+            out = new ByteArrayOutputStream();
+            w = new UTF8Writer(_ioContext(), out);
+            w.write(text, 0, split);
+            w.write(text, split, chars.length - split);
+            w.close();
+            assertArrayEquals(exp, out.toByteArray(), "String, split="+split);
+
+            out = new ByteArrayOutputStream();
+            w = new UTF8Writer(_ioContext(), out);
+            w.write(chars, 0, split);
+            for (int i = split; i < chars.length; ++i) {
+                w.write(chars[i]);
+            }
+            w.close();
+            assertArrayEquals(exp, out.toByteArray(), "mixed, split="+split);
+        }
+    }
+
+    // Surrogate pair landing on the internal output buffer flush point
+    @Test
+    void surrogatesAtOutputBufferEdge() throws Exception
+    {
+        final String pairs = "\uD83D\uDE00\uD800\uDC00";
+        // write buffer is 8000 bytes; flush happens when fewer than 4 bytes left
+        for (int prefix = 7990; prefix <= 8010; ++prefix) {
+            StringBuilder sb = new StringBuilder(prefix + 4);
+            for (int i = 0; i < prefix; ++i) {
+                sb.append('x');
+            }
+            sb.append(pairs);
+            String text = sb.toString();
+
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            UTF8Writer w = new UTF8Writer(_ioContext(), out);
+            w.write(text);
+            w.close();
+            assertArrayEquals(text.getBytes("UTF-8"), out.toByteArray(), "prefix="+prefix);
+
+            out = new ByteArrayOutputStream();
+            w = new UTF8Writer(_ioContext(), out);
+            w.write(text.toCharArray());
+            w.close();
+            assertArrayEquals(text.getBytes("UTF-8"), out.toByteArray(), "char[], prefix="+prefix);
+        }
+    }
+
     @SuppressWarnings("resource")
     @Test
     void surrogatesFail() throws Exception
@@ -161,6 +230,85 @@ class UTF8WriterTest
                 }
             }
         }
+    }
+
+    // Failure to write out pending content must not prevent releasing of the
+    // encoding buffer and closing of the underlying stream
+    @Test
+    void releasesResourcesOnFailedClose() throws Exception
+    {
+        _verifyReleaseOnFailedClose(false);
+    }
+
+    // Same for unchecked failures
+    @Test
+    void releasesResourcesOnFailedCloseUnchecked() throws Exception
+    {
+        _verifyReleaseOnFailedClose(true);
+    }
+
+    private void _verifyReleaseOnFailedClose(boolean unchecked) throws Exception
+    {
+        TrackingBufferRecycler br = new TrackingBufferRecycler();
+        FailingOutputStream out = new FailingOutputStream(unchecked);
+        UTF8Writer w = new UTF8Writer(new IOContext(StreamReadConstraints.defaults(),
+                StreamWriteConstraints.defaults(), ErrorReportConfiguration.defaults(),
+                br, ContentReference.unknown(), false, JsonEncoding.UTF8),
+                out);
+        w.write("abc");
+        // nothing pushed to stream yet, so failure occurs during close():
+        assertEquals(0, out.writeCount);
+        try {
+            w.close();
+            fail("should not pass");
+        } catch (IOException | UncheckedIOException e) {
+            verifyException(e, "write() failing");
+        }
+        assertTrue(out.closed, "Underlying stream should have been closed");
+        assertEquals(1, br.encodingBufferReleases, "Encoding buffer should have been released");
+
+        // and second close() is a no-op, not a retry of the failed write
+        w.close();
+        assertEquals(1, out.writeCount);
+        assertEquals(1, br.encodingBufferReleases);
+    }
+
+    static class TrackingBufferRecycler extends BufferRecycler {
+        public int encodingBufferReleases;
+
+        @Override
+        public void releaseByteBuffer(int ix, byte[] buffer) {
+            if (ix == BYTE_WRITE_ENCODING_BUFFER) {
+                ++encodingBufferReleases;
+            }
+            super.releaseByteBuffer(ix, buffer);
+        }
+    }
+
+    static class FailingOutputStream extends OutputStream {
+        private final boolean _unchecked;
+        public int writeCount;
+        public boolean closed;
+
+        public FailingOutputStream(boolean unchecked) { _unchecked = unchecked; }
+
+        @Override
+        public void write(int b) throws IOException {
+            write(new byte[] { (byte) b }, 0, 1);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            ++writeCount;
+            IOException e = new IOException("write() failing");
+            if (_unchecked) {
+                throw new UncheckedIOException(e);
+            }
+            throw e;
+        }
+
+        @Override
+        public void close() { closed = true; }
     }
 
     private IOContext _ioContext() {

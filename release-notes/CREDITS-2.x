@@ -214,7 +214,7 @@ David Nault (dnault@github)
   * Reported #531: Non-blocking parser reports incorrect locations when fed with
    non-zero offset
   (2.10.0)
-  * Reported 1412: More cases of Non-blocking parser reporting incorrect locations
+  * Reported #1412: More cases of Non-blocking parser reporting incorrect locations
    when fed with non-zero offset
   (2.19.0)
 
@@ -521,6 +521,14 @@ Mike Pedersen (@mpdncrwd)
    character when parsing field names
   (2.21.3)
 
+DongNyoung Lee (@Dongnyoung)
+ * Contributed #1651: Fix Object context handling for buffered `INCLUDE_NON_NULL` tokens
+  (2.21.6)
+ * Reported, contributed fix for #1792: Validate final string length against
+   `StreamReadConstraints.maxStringLength` before writing string values through
+   `JsonParser.getText(Writer)`
+  (2.18.13)
+
 Patrick Strawderman (@kilink)
  * Requested #1622: `UTF8JsonGenerator.writeBinary()` should allocate buffer
   based on supplied length
@@ -540,3 +548,66 @@ Revanth Meesala (@revanthmeesala)
  * Contributed #1643: Enforce maxNameLength incrementally in ReaderBasedJsonParser
    [GHSA-649p-m576-vr99]
   (2.18.10)
+
+@hdimitrieski
+ * Reported #1668: `WriterBasedJsonGenerator` AIOOBE when a zero-length custom
+   escape lands at the output buffer boundary
+  (2.21.7)
+
+Burak KALAYCI (@kalayciburak)
+ * Contributed #1668: `WriterBasedJsonGenerator` AIOOBE when a zero-length custom
+   escape lands at the output buffer boundary
+  (2.21.7)
+
+@youdie006
+ * Reported #1713: `UTF32Reader` corrupts or drops the low surrogate when a
+   supplementary character splits across a `read()` boundary
+  (2.21.7)
+
+David R. MacIver (@DRMacIver)
+ * Reported #1742: Non-blocking parser returns `NOT_AVAILABLE` but does not resume when
+   a feed ends inside an escaped surrogate pair in a property name
+  (2.21.8)
+
+Elankumaran Srinivasan (@elang2)
+ * Contributed #1683: `ReaderBasedJsonParser` should reject JSON-escaped lone
+   surrogates in field names (mirror of #1541 fix in `UTF8StreamJsonParser`)
+  (2.21.8)
+
+@ItsDeadlyProgrammer
+ * Contributed #1756: Non-blocking parser does not decode multi-byte UTF-8 character
+   after backslash escape
+  (2.21.8)
+ * Reported, contributed fix for #1795: `UTF8DataInputJsonParser` accepts any control
+   character as white space between tokens
+  (2.23.0)
+
+@Marcono1234
+ * Reported #1787: `CharTypes#charToHex` handles non-ASCII incorrectly
+  (2.23.0)
+
+@un5h4d0w
+ * Reported #1784: UTF-8 parsers may return wrong cached property name for names
+   containing 0xFF bytes
+  (2.23.0)
+
+Ubeddulla Khan (@ubeddulla)
+ * Reported, contributed fix for #1794: `maxStringLength` not enforced by
+   `getBinaryValue()` when decoding Base64 directly from input
+  (2.18.13)
+ * Contributed #1800: Don't read past end of `byte[]` in `ByteSourceJsonBootstrapper`
+  (2.21.9)
+ * Contributed #1835: Don't merge symbol table that failed on hash collisions into root table
+  (2.21.9)
+ * Contributed #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+  (2.24.0)
+
+@vera-rubin
+ * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for
+   deferred floating-point value
+  (2.21.9)
+
+@Mengxi-Xu
+ * Reported #1828: `JsonParser.getDecimalValue()` throws raw `NumberFormatException` for
+   out-of-range exponent (instead of `StreamReadException`)
+  (2.24.0)

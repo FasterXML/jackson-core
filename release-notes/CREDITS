@@ -55,12 +55,65 @@ Revanth Meesala (@revanthmeesala)
    [GHSA-649p-m576-vr99]
   (3.1.6)
 
+DongNyoung Lee (@Dongnyoung)
+ * Contributed #1651: Fix object context handling for buffered `INCLUDE_NON_NULL` tokens
+  (3.1.6)
+ * Contributed #1667: `JsonParser.willInternPropertyNames()` returns `true` even when
+   `CANONICALIZE_PROPERTY_NAMES` is disabled
+  (3.2.3)
+ * Reported, fixed #1646: Non-blocking ByteBuffer parser `releaseBuffered()` can write
+   already-consumed bytes
+  (3.3.0)
+ * Reported, fixed #1664: UTF-8 byte-backed parsers report raw byte instead of
+   decoded character for invalid root-value separator
+  (3.3.0)
+ * Reported #1654: Stale symbol table child can replace a newer root table
+  (3.3.0)
+ * Reported, fixed #1685: Lower `BigDecimalParser` FastDoubleParser cutoff from
+   500 to 200 characters
+  (3.3.0)
+ * Reported, fixed #1686: Synchronous decimal number parsing buffers oversized
+   values before `maxNumberLength` validation
+  (3.3.0)
+ * Reported, fixed #1703: Validate name length in `UTF8DataInputJsonParser` before
+   quad buffer growth
+  (3.1.7)
+ * Reported, fixed #1711: `File`/`Path` generator targets may be leaked, double-closed
+   or truncated when construction fails
+  (3.1.7)
+ * Reported #1724: Use target exception's original message and type when wrapping
+   `InvocationTargetException` with path information
+  (3.1.8)
+ * Fixed #1727: UTF-8 surrogate code points not rejected when skipping String values
+  (3.3.0)
+ * Reported, fixed #1752: `UTF8DataInputJsonParser` should preserve I/O failures
+   during invalid token reporting
+  (3.3.0)
+ * Reported, fixed #1753: Reject 4-byte UTF-8 sequences exceeding U+10FFFF in
+   String values of `UTF8StreamJsonParser`
+  (3.3.0)
+ * Reported, fixed #1766: `ReaderBasedJsonParser` undercounts number length when
+   fraction or exponent is absent
+  (3.3.0)
+ * Reported, contributed fix for #1792: Validate final string length against
+   `StreamReadConstraints.maxStringLength` before writing string values through
+   `JsonParser.getString(Writer)`
+  (3.1.9)
+ * Reported, fixed #1803: Consider validating async decimal number lengths
+   before buffer expansion
+  (3.3.0)
+ * Reported, fixed #1824: Concurrent `BufferRecycler.releaseToPool()` calls can
+   return the same recycler more than once
+  (3.3.1)
+ * Contributed #1844: Reduce initial buffer allocation for small Base64 inputs
+  (3.4.0)
+
 seonwoojung (@seonwooj0810)
  * Contributed #707: Add `JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS`
    for JSON5-style hexadecimal integer literals
   (3.2.0)
  * Contributed fix for #1557: Parsing for non-root number values fails lazily
-  (3.3.0)
+  (3.4.0)
 
 Max Paulus (@maxpaulus43)
  * Contributed #1211: Add `JsonParser.willInternPropertyNames()` to check whether
@@ -76,8 +129,148 @@ Scott Lewis (@scottslewis)
    prefix match
   (3.3.0)
 
-DongNyoung Lee (@Dongnyoung)
- * Reported, fixed #1646: Non-blocking ByteBuffer parser `releaseBuffered()` can write
-   already-consumed bytes
+@hdimitrieski
+ * Reported #1668: `WriterBasedJsonGenerator` AIOOBE when a zero-length custom
+   escape lands at the output buffer boundary
+  (3.1.7)
+
+Burak KALAYCI (@kalayciburak)
+ * Contributed #1668: `WriterBasedJsonGenerator` AIOOBE when a zero-length custom
+   escape lands at the output buffer boundary
+  (3.1.7)
+ * Contributed #1718: `File`/`Path` parser sources leak if decorated stream
+   `close()` fails on failed construction
+  (3.1.7)
+ * Contributed #1728: Quote supplementary code points in unexpected-character
+   messages
+  (3.1.8)
+ * Contributed #1731: `FilteringGeneratorDelegate` UTF-8 string writes used
+   `includeRawValue()` instead of `includeString()`
   (3.3.0)
 
+Steven Schlansker (@stevenschlansker)
+ * Contributed #1687: Add `StripedArrayPool` and virtual-thread-aware `HybridPool`
+   recycler pools
+  (3.3.0)
+ * Contributed #1688: Add `JsonParser.nextNameMatchAndToken()`, fused property
+   name match plus value token advance
+  (3.3.0)
+ * Contributed #1802: Pad `BufferRecycler` buffer slots and pool link to avoid
+   false sharing with other objects
+  (3.3.0)
+
+@youdie006
+ * Reported #1713: `UTF32Reader` corrupts or drops the low surrogate when a
+   supplementary character splits across a `read()` boundary
+  (3.1.7)
+
+@CCCLL
+ * Contributed #1724: Use target exception's original message and type when wrapping
+   `InvocationTargetException` with path information
+  (3.1.8)
+
+@bodograumann
+ * Reported #1728: Unexpected-character messages drop the high bits of a
+   supplementary code point
+  (3.1.8)
+
+Westin Miller (@westinrm)
+ * Requested #1652: No-allocation DoubleToDecimal / FloatToDecimal
+  (3.3.0)
+
+Elankumaran Srinivasan (@elang2)
+ * Contributed #1683: `ReaderBasedJsonParser` should reject JSON-escaped lone
+   surrogates in property names (mirror of #1541 fix in `UTF8StreamJsonParser`)
+  (3.1.8)
+
+David R. MacIver (@DRMacIver)
+ * Reported #1742: Non-blocking parser returns `NOT_AVAILABLE` but does not resume when
+   a feed ends inside an escaped surrogate pair in a property name
+  (3.1.8)
+
+@ItsDeadlyProgrammer
+ * Contributed #1756: Non-blocking parser does not decode multi-byte UTF-8 character
+   after backslash escape
+  (3.1.8)
+ * Reported, contributed fix for #1795: `UTF8DataInputJsonParser` accepts any control
+   character as white space between tokens
+  (3.1.9, 3.2.5)
+
+@un5h4d0w
+ * Reported #1784: UTF-8 parsers may return wrong cached property name for names
+   containing 0xFF bytes
+  (3.1.9, 3.2.5)
+
+Francesco Nigro (@franz1981)
+ * Reported, contributed fix for #1680: Avoid per-character escape-table load in
+   JSON generator String fast loops
+  (3.3.0)
+
+Ubeddulla Khan (@ubeddulla)
+ * Reported, contributed fix for #1794: `maxStringLength` not enforced by
+   `getBinaryValue()` when decoding Base64 directly from input
+  (3.1.9, 3.2.5)
+ * Contributed #1800: Don't read past end of `byte[]` in `ByteSourceJsonBootstrapper`
+  (3.1.9, 3.2.5)
+ * Contributed #1801: Reject surrogate code points in `UTF32Reader`
+  (3.3.0)
+ * Reported, contributed fix for #1827: Custom `CharacterEscapes` drop escaping of
+   non-default `quoteChar`
+  (3.4.0)
+ * Contributed #1831: Non-blocking parser accepts `}` after `:` or `,` at a feed boundary
+  (3.4.0)
+ * Contributed #1835: Don't merge symbol table that failed on hash collisions into root table
+  (3.1.9, 3.3.1)
+ * Contributed #1837: `maxStringLength` not enforced by `JsonParser.getStringCharacters()`
+  (3.4.0)
+ * Contributed #1838: Non-default `quoteChar` not escaped by `writeName(SerializableString)`,
+   `writeString(SerializableString)`
+  (3.1.9, 3.3.1)
+ * Contributed #1839: `FilteringGeneratorDelegate` writes Objects in Array elements
+   excluded by filter
+  (3.1.10, 3.3.1)
+ * Contributed #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+  (3.1.10, 3.3.1)
+ * Reported, contributed fix for #1861: Non-blocking parser returns `NOT_AVAILABLE`
+   after `endOfInput()` for content ending mid-token
+  (3.4.0)
+ * Contributed #1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space
+   positions (within Arrays/Objects, in/after comments, past input buffer boundary)
+  (3.4.0)
+
+@vera-rubin
+ * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for
+   deferred floating-point value
+  (3.1.9, 3.2.5)
+
+Sai Gokul N V (@nvsaigokul-sudo)
+ * Contributed #1817: Non-blocking parser: `isNaN()` always returns `false`
+  (3.4.0)
+
+@Mengxi-Xu
+ * Reported #1828: `JsonParser.getDecimalValue()` throws raw `NumberFormatException` for
+   out-of-range exponent (instead of `StreamReadException`)
+  (3.1.9, 3.3.1)
+
+@jamesagnew
+ * Requested #1158: Allow suppressing the source-redaction note from locations
+  (3.4.0)
+
+Kayokoi (@wozhenbang2004)
+ * Contributed #1158: Allow suppressing the source-redaction note from locations
+  (3.4.0)
+
+Nathan (@barthollomew)
+ * Contributed #1833: With `StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled (default),
+   3.x error locations lose line/column for textual input
+  (3.4.0)
+
+@yppp
+ * Reported #1849: Non-blocking parser rejects keyword literal immediately followed
+   by `[` or `{`
+  (3.4.0)
+
+@akasakariko
+ * Contributed #1849: Non-blocking parser rejects keyword literal immediately followed
+   by `[` or `{`
+  (3.4.0)

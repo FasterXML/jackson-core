@@ -1,6 +1,7 @@
 package tools.jackson.core.filter;
 
 import tools.jackson.core.*;
+import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.filter.TokenFilter.Inclusion;
 import tools.jackson.core.sym.PropertyNameMatcher;
 import tools.jackson.core.util.JsonParserDelegate;
@@ -661,7 +662,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
                     _itemFilter = f;
                     if (f == TokenFilter.INCLUDE_ALL) {
                         if (_verifyAllowedMatches()) {
-                            if (_inclusion == Inclusion.INCLUDE_ALL_AND_PATH) {
+                            if (_inclusion != Inclusion.ONLY_INCLUDE_ALL) {
                                 return (_currToken = t);
                             }
                         } else {
@@ -741,8 +742,10 @@ public class FilteringParserDelegate extends JsonParserDelegate
             case ID_START_OBJECT:
                 f = _itemFilter;
                 if (f == TokenFilter.INCLUDE_ALL) {
+                    // 14-Aug-2026, tatu: [core#1651] Must replay buffered tokens
+                    //    (like enclosing Property name), not just return START_OBJECT
                     _headContext = _headContext.createChildObjectContext(f, null, true);
-                    return t;
+                    return _nextBuffered(buffRoot);
                 }
                 if (f == null) { // does this occur?
                     delegate.skipChildren();
@@ -763,7 +766,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
                     return _nextBuffered(buffRoot);
                 } else if (f != null && _inclusion == Inclusion.INCLUDE_NON_NULL) {
                     // TODO don't count as match?
-                    _headContext = _headContext.createChildArrayContext(f, null, true);
+                    _headContext = _headContext.createChildObjectContext(f, null, true);
                     return _nextBuffered(buffRoot);
                 }
                 _headContext = _headContext.createChildObjectContext(f, null, false);
@@ -1048,6 +1051,19 @@ public class FilteringParserDelegate extends JsonParserDelegate
             return PropertyNameMatcher.MATCH_END_OBJECT;
         }
         return PropertyNameMatcher.MATCH_ODD_TOKEN;
+    }
+
+    @Override
+    public byte[] getBinaryValue(Base64Variant b64variant) throws JacksonException {
+        try {
+            return delegate.getBinaryValue(b64variant);
+        } catch (StreamConstraintsException e) {
+            // Delegate clears its token on failure: cached one must not remain visible
+            if (delegate.currentToken() == null) {
+                clearCurrentToken();
+            }
+            throw e;
+        }
     }
 
     /*

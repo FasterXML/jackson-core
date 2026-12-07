@@ -8,6 +8,7 @@ import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.io.CharTypes;
 import tools.jackson.core.io.IOContext;
 import tools.jackson.core.sym.CharsToNameCanonicalizer;
+import tools.jackson.core.sym.PropertyNameMatcher;
 import tools.jackson.core.util.*;
 
 import static tools.jackson.core.JsonTokenId.*;
@@ -427,7 +428,8 @@ public class ReaderBasedJsonParser
                 // fall through
             case ID_NUMBER_INT:
             case ID_NUMBER_FLOAT:
-                return _textBuffer.getTextBuffer();
+                // 23-Nov-2026, ubeddulla: [core#1837] validate `maxStringLength`, same as `getString()`
+                return _textBuffer.getTextBufferValidated();
             default:
                 return _currToken.asCharArray();
             }
@@ -498,9 +500,8 @@ public class ReaderBasedJsonParser
                 throw _constructReadException("Failed to decode VALUE_STRING as base64 (%s): %s",
                         b64variant, iae.getMessage());
             }
-            // let's clear incomplete only now; allows for accessing other
-            // textual content in error cases
-            _tokenIncomplete = false;
+            // Incomplete cleared by `_decodeBase64()` only when reaching end of value;
+            // allows for accessing other textual content in error cases
         } else { // may actually require conversion...
             if (_binaryValue == null) {
                 @SuppressWarnings("resource")
@@ -841,7 +842,9 @@ public class ReaderBasedJsonParser
 
     @Override
     public void finishToken() throws JacksonException {
-        if (_tokenIncomplete) {
+        // No current token if Base64 decoding failed on `maxStringLength`: may be in the
+        // middle of value, to be skipped by `nextToken()`
+        if (_tokenIncomplete && (_currToken != null)) {
             _tokenIncomplete = false;
             _finishString(); // only strings can be incomplete
         }
@@ -1035,6 +1038,26 @@ public class ReaderBasedJsonParser
         }
         _nextToken = t;
         return name;
+    }
+
+    // 07-Sep-2026, tatu: [core#1688] On a match, commit the value token that
+    //    `nextName()` already classified into `_nextToken`, instead of paying
+    //    for a separate `nextToken()` call
+    @Override
+    public int nextNameMatchAndToken(PropertyNameMatcher matcher) throws JacksonException
+    {
+        String name = nextName();
+        if (name != null) {
+            int match = matcher.matchName(name);
+            if (match >= 0) {
+                _nextAfterName();
+            }
+            return match;
+        }
+        if (_currToken == JsonToken.END_OBJECT) {
+            return PropertyNameMatcher.MATCH_END_OBJECT;
+        }
+        return PropertyNameMatcher.MATCH_ODD_TOKEN;
     }
 
     private final void _isNextTokenNameYes(int i) throws JacksonException
@@ -1440,11 +1463,9 @@ public class ReaderBasedJsonParser
                 ++fractLen;
             }
             // must be followed by sequence of ints, one minimum
-            if (fractLen == 0) {
-                if (!isEnabled(JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS)) {
-                    _reportUnexpectedNumberChar(ch, "Decimal point not followed by a digit");
-                }
-            } else if (ch == INT_PERIOD) {
+            _verifyFractionDigits(fractLen, intLen, ch);
+            // [core#679]: no second decimal point
+            if ((fractLen > 0) && (ch == INT_PERIOD)) {
                 _reportUnexpectedNumberChar(ch, "Cannot parse number with more than one decimal point");
             }
         }
@@ -1595,6 +1616,7 @@ public class ReaderBasedJsonParser
         while (c >= '0' && c <= '9') {
             ++intLen;
             if (outPtr >= outBuf.length) {
+                _streamReadConstraints.validateIntegerLength(intLen);
                 outBuf = _textBuffer.finishCurrentSegment();
                 outPtr = 0;
             }
@@ -1615,10 +1637,13 @@ public class ReaderBasedJsonParser
             }
         }
 
-        int fractLen = -1;
+        // 13-Oct-2026, tatu: [core#1766] Lengths start at 0 (not -1 for "absent");
+        //   `isFloat` tracks whether fraction and/or exponent was seen
+        boolean isFloat = false;
+        int fractLen = 0;
         // And then see if we get other parts
         if (c == '.') { // yes, fraction
-            fractLen = 0;
+            isFloat = true;
             if (outPtr >= outBuf.length) {
                 outBuf = _textBuffer.finishCurrentSegment();
                 outPtr = 0;
@@ -1637,24 +1662,24 @@ public class ReaderBasedJsonParser
                 }
                 ++fractLen;
                 if (outPtr >= outBuf.length) {
+                    // 07-Sep-2026, tatu: [core#1686] Check length before growing buffer
+                    _streamReadConstraints.validateFPLength(intLen + fractLen);
                     outBuf = _textBuffer.finishCurrentSegment();
                     outPtr = 0;
                 }
                 outBuf[outPtr++] = c;
             }
             // must be followed by sequence of ints, one minimum
-            if (fractLen == 0) {
-                if (!isEnabled(JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS)) {
-                    _reportUnexpectedNumberChar(c, "Decimal point not followed by a digit");
-                }
-            } else if (c == INT_PERIOD) {
+            _verifyFractionDigits(fractLen, intLen, c);
+            // [core#679]: no second decimal point
+            if ((fractLen > 0) && (c == INT_PERIOD)) {
                 _reportUnexpectedNumberChar(c, "Cannot parse number with more than one decimal point");
             }
         }
 
-        int expLen = -1;
+        int expLen = 0;
         if ((c | 0x20) == INT_e) { // ~ 'eE' exponent?
-            expLen = 0;
+            isFloat = true;
             if (outPtr >= outBuf.length) {
                 outBuf = _textBuffer.finishCurrentSegment();
                 outPtr = 0;
@@ -1679,6 +1704,7 @@ public class ReaderBasedJsonParser
             while (c <= INT_9 && c >= INT_0) {
                 ++expLen;
                 if (outPtr >= outBuf.length) {
+                    _streamReadConstraints.validateFPLength(intLen + fractLen + expLen);
                     outBuf = _textBuffer.finishCurrentSegment();
                     outPtr = 0;
                 }
@@ -1705,7 +1731,7 @@ public class ReaderBasedJsonParser
         // And there we have it!
         // 26-Jun-2022, tatu: Careful here, as non-standard numbers can
         //    cause surprises - cannot use plain "reset()" but apply diff logic
-        if (fractLen < 0 && expLen < 0) { // integer
+        if (!isFloat) {
             return resetInt(neg, intLen);
         }
         return resetFloat(neg, intLen, fractLen, expLen);
@@ -1851,7 +1877,7 @@ public class ReaderBasedJsonParser
             }
         }
         if (!isEnabled(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS) && hasSign && !negative) {
-            _reportUnexpectedNumberChar('+', "JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
+            _reportLeadingPlusSignNotAllowed();
         }
         final String message = negative ?
                 "expected digit (0-9) to follow minus sign, for valid numeric value" :
@@ -1892,6 +1918,10 @@ public class ReaderBasedJsonParser
         case '\n':
             ++_currInputRow;
             _currInputRowStart = _inputPtr;
+            return;
+        }
+        // 05-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled
+        if (_isAllowedCtrlCharRS(ch)) {
             return;
         }
         _reportMissingRootWS(ch);
@@ -1939,6 +1969,10 @@ public class ReaderBasedJsonParser
                 return;
             }
             break;
+        }
+        // 06-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled
+        if (_isAllowedCtrlCharRS(ch)) {
+            return;
         }
         // Align `_inputPtr` with what `_reportUnexpectedChar` ->
         // `_currentLocationMinusOne()` expects (one past the offending char),
@@ -2024,6 +2058,40 @@ public class ReaderBasedJsonParser
                      * For now let's assume it does not.
                      */
                     c = _decodeEscaped();
+                    // 05-Sep-2026, elang2: [core#1683] Validate JSON-escaped surrogates
+                    //   in property name; mirror of [core#1541] fix in UTF8StreamJsonParser.
+                    if (c >= 0xD800 && c <= 0xDFFF) {
+                        if (c < 0xDC00) { // high surrogate: must be followed by low surrogate escape
+                            char hi = c;
+                            if (_inputPtr >= _inputEnd) {
+                                if (!_loadMore()) {
+                                    _reportInvalidEOF(" in property name", JsonToken.PROPERTY_NAME);
+                                }
+                            }
+                            if (_inputBuffer[_inputPtr] != INT_BACKSLASH) {
+                                _reportUnexpectedCharAfterHighSurrogate(_inputBuffer[_inputPtr], "property name");
+                            }
+                            ++_inputPtr;
+                            char lo = _decodeEscaped();
+                            if (lo < 0xDC00 || lo > 0xDFFF) {
+                                _reportBrokenSurrogatePair(lo, "property name");
+                            }
+                            // Store as two UTF-16 code units. Hash includes the low
+                            // surrogate below; add high surrogate here.
+                            hash = (hash * CharsToNameCanonicalizer.HASH_MULT) + hi;
+                            // Room for one char is guaranteed at loop start.
+                            outBuf[outPtr++] = hi;
+                            if (outPtr >= outBuf.length) {
+                                totalLen += outBuf.length;
+                                _streamReadConstraints.validateNameLength(totalLen);
+                                outBuf = _textBuffer.finishCurrentSegment();
+                                outPtr = 0;
+                            }
+                            c = lo;
+                        } else { // lone low surrogate
+                            _reportUnexpectedLowSurrogate(c, "property name");
+                        }
+                    }
                 } else if (i <= endChar) {
                     if (i == endChar) {
                         break;
@@ -2248,7 +2316,7 @@ public class ReaderBasedJsonParser
                         break;
                     }
                     if (i < INT_SPACE) {
-                        _throwUnquotedSpace(i, "string value");
+                        _handleInvalidStringChar(i);
                     }
                 }
             }
@@ -2371,7 +2439,7 @@ public class ReaderBasedJsonParser
                      */
                     c = _decodeEscaped();
                 } else if (i < INT_SPACE) {
-                    _throwUnquotedSpace(i, "string value");
+                    _handleInvalidStringChar(i);
                 } // anything else?
             }
             // Need more room?
@@ -2428,7 +2496,9 @@ public class ReaderBasedJsonParser
                     }
                     if (i < INT_SPACE) {
                         _inputPtr = inPtr;
-                        _throwUnquotedSpace(i, "string value");
+                        _handleInvalidStringChar(i);
+                        inPtr = _inputPtr;
+                        inLen = _inputEnd;
                     }
                 }
             }
@@ -2497,7 +2567,9 @@ public class ReaderBasedJsonParser
                     }
                     if (i < INT_SPACE) {
                         _inputPtr = inPtr;
-                        _throwUnquotedSpace(i, "string value");
+                        _handleInvalidStringChar(i);
+                        inPtr = _inputPtr;
+                        inLen = _inputEnd;
                     }
                 }
             }
@@ -2523,6 +2595,18 @@ public class ReaderBasedJsonParser
     /* Internal methods, other parsing
     /**********************************************************************
      */
+
+    @Override // @since 2.21.8
+    protected void _handleLinefeedInString(int c) throws JacksonException
+    {
+        // with "\r\n", count row on '\n' instead
+        if (c == INT_CR
+                && (_inputPtr < _inputEnd || _loadMore()) && _inputBuffer[_inputPtr] == '\n') {
+            return;
+        }
+        ++_currInputRow;
+        _currInputRowStart = _inputPtr;
+    }
 
     // We actually need to check the character value here
     // (to see if we have \n following \r).
@@ -2619,7 +2703,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2698,7 +2782,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2728,7 +2812,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2813,7 +2897,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2861,7 +2945,7 @@ public class ReaderBasedJsonParser
                         _currInputRowStart = _inputPtr;
                     } else if (i == INT_CR) {
                         _skipCR();
-                    } else if (i != INT_TAB) {
+                    } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                         _reportInvalidSpace(i);
                     }
                 }
@@ -2892,7 +2976,7 @@ public class ReaderBasedJsonParser
                 } else if (i == INT_CR) {
                     _skipCR();
                     break;
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2932,6 +3016,12 @@ public class ReaderBasedJsonParser
             break;
 
         default:
+            // 09-Oct-2026, tatu: [core#1744] Backslash-escaped raw surrogate (half of
+            //   supplementary character) not allowed, same as with byte-based parsers
+            if (Character.isSurrogate(c)) {
+                throw _constructReadException("Unrecognized character escape "+_getCharDesc(c),
+                        _currentLocationMinusOne());
+            }
             return _handleUnrecognizedCharacterEscape(c);
         }
 
@@ -3072,23 +3162,29 @@ public class ReaderBasedJsonParser
     protected byte[] _decodeBase64(Base64Variant b64variant) throws JacksonException
     {
         ByteArrayBuilder builder = _getByteArrayBuilder();
+        // 04-Nov-2026: `maxStringLength` verified periodically and at end, not for every
+        //   quartet: `checkEnd` takes the place of `_inputEnd` for the end-of-input check.
+        //   Decoding of escapes may reload input, so must force a check after it
+        final int maxDecodedLen = _base64MaxDecodedLength();
+        int checkEnd = _inputPtr;
 
         //main_loop:
         while (true) {
             // first, we'll skip preceding white space, if any
             char ch;
             do {
-                if (_inputPtr >= _inputEnd) {
-                    _loadMoreGuaranteed();
+                if (_inputPtr >= checkEnd) {
+                    checkEnd = _loadMoreForBase64(builder, maxDecodedLen);
                 }
                 ch = _inputBuffer[_inputPtr++];
             } while (ch <= INT_SPACE);
             int bits = b64variant.decodeBase64Char(ch);
             if (bits < 0) {
                 if (ch == '"') { // reached the end, fair and square?
-                    return builder.toByteArray();
+                    return _finishBase64(builder, maxDecodedLen);
                 }
                 bits = _decodeBase64Escape(b64variant, ch, 0);
+                checkEnd = _inputPtr;
                 if (bits < 0) { // white space to skip
                     continue;
                 }
@@ -3097,19 +3193,20 @@ public class ReaderBasedJsonParser
 
             // then second base64 char; can't get padding yet, nor ws
 
-            if (_inputPtr >= _inputEnd) {
-                _loadMoreGuaranteed();
+            if (_inputPtr >= checkEnd) {
+                checkEnd = _loadMoreForBase64(builder, maxDecodedLen);
             }
             ch = _inputBuffer[_inputPtr++];
             bits = b64variant.decodeBase64Char(ch);
             if (bits < 0) {
                 bits = _decodeBase64Escape(b64variant, ch, 1);
+                checkEnd = _inputPtr;
             }
             decodedData = (decodedData << 6) | bits;
 
             // third base64 char; can be padding, but not ws
-            if (_inputPtr >= _inputEnd) {
-                _loadMoreGuaranteed();
+            if (_inputPtr >= checkEnd) {
+                checkEnd = _loadMoreForBase64(builder, maxDecodedLen);
             }
             ch = _inputBuffer[_inputPtr++];
             bits = b64variant.decodeBase64Char(ch);
@@ -3125,20 +3222,22 @@ public class ReaderBasedJsonParser
                             --_inputPtr; // to keep parser state bit more consistent
                             _handleBase64MissingPadding(b64variant);
                         }
-                        return builder.toByteArray();
+                        return _finishBase64(builder, maxDecodedLen);
                     }
                     bits = _decodeBase64Escape(b64variant, ch, 2);
+                    checkEnd = _inputPtr;
                 }
                 if (bits == Base64Variant.BASE64_VALUE_PADDING) {
                     // Ok, must get more padding chars, then
-                    if (_inputPtr >= _inputEnd) {
-                        _loadMoreGuaranteed();
+                    if (_inputPtr >= checkEnd) {
+                        checkEnd = _loadMoreForBase64(builder, maxDecodedLen);
                     }
                     ch = _inputBuffer[_inputPtr++];
                     if (!b64variant.usesPaddingChar(ch)) {
                         if (_decodeBase64Escape(b64variant, ch, 3) != Base64Variant.BASE64_VALUE_PADDING) {
                             _reportInvalidBase64Char(b64variant, ch, 3, "expected padding character '"+b64variant.getPaddingChar()+"'");
                         }
+                        checkEnd = _inputPtr;
                     }
                     // Got 12 bits, only need 8, need to shift
                     decodedData >>= 4;
@@ -3150,8 +3249,8 @@ public class ReaderBasedJsonParser
             // Nope, 2 or 3 bytes
             decodedData = (decodedData << 6) | bits;
             // fourth and last base64 char; can be padding, but not ws
-            if (_inputPtr >= _inputEnd) {
-                _loadMoreGuaranteed();
+            if (_inputPtr >= checkEnd) {
+                checkEnd = _loadMoreForBase64(builder, maxDecodedLen);
             }
             ch = _inputBuffer[_inputPtr++];
             bits = b64variant.decodeBase64Char(ch);
@@ -3165,9 +3264,10 @@ public class ReaderBasedJsonParser
                             --_inputPtr; // to keep parser state bit more consistent
                             _handleBase64MissingPadding(b64variant);
                         }
-                        return builder.toByteArray();
+                        return _finishBase64(builder, maxDecodedLen);
                     }
                     bits = _decodeBase64Escape(b64variant, ch, 3);
+                    checkEnd = _inputPtr;
                 }
                 if (bits == Base64Variant.BASE64_VALUE_PADDING) {
                     // With padding we only get 2 bytes; but we have
@@ -3185,6 +3285,27 @@ public class ReaderBasedJsonParser
             decodedData = (decodedData << 6) | bits;
             builder.appendThreeBytes(decodedData);
         }
+    }
+
+    // Closing quote consumed: nothing left to skip even if verification fails
+    private byte[] _finishBase64(ByteArrayBuilder builder, int maxDecodedLen) throws JacksonException {
+        _tokenIncomplete = false;
+        if (builder.size() > maxDecodedLen) {
+            _reportBase64LengthExceeded(builder);
+        }
+        return builder.toByteArray();
+    }
+
+    // Called when reaching `checkEnd`: input buffer end, or `BASE64_CHECK_INTERVAL` from
+    // previous check, so that in-memory input (no reloads) is covered as well
+    private int _loadMoreForBase64(ByteArrayBuilder builder, int maxDecodedLen) throws JacksonException {
+        if (builder.size() > maxDecodedLen) {
+            _reportBase64LengthExceeded(builder);
+        }
+        if (_inputPtr >= _inputEnd) {
+            _loadMoreGuaranteed();
+        }
+        return _inputPtr + Math.min(_inputEnd - _inputPtr, BASE64_CHECK_INTERVAL);
     }
 
     /*
@@ -3263,6 +3384,7 @@ public class ReaderBasedJsonParser
                 _currInputRow, col);
 
         StringBuilder sb = new StringBuilder(matchedPart);
+        final int maxTokenLength = _ioContext.errorReportConfiguration().getMaxErrorTokenLength();
         while ((_inputPtr < _inputEnd) || _loadMore()) {
             char c = _inputBuffer[_inputPtr];
             if (!Character.isJavaIdentifierPart(c)) {
@@ -3270,13 +3392,30 @@ public class ReaderBasedJsonParser
             }
             ++_inputPtr;
             sb.append(c);
-            if (sb.length() >= _ioContext.errorReportConfiguration().getMaxErrorTokenLength()) {
+            if (sb.length() >= maxTokenLength) {
                 sb.append("...");
                 break;
             }
         }
         final String fullMsg = String.format("Unrecognized token '%s': was expecting %s", sb, msg);
         throw _constructReadException(fullMsg, loc);
+    }
+
+    // 05-Sep-2026, elang2: [core#1683] Helpers for reporting malformed JSON-escaped
+    //   surrogates; wording mirrors UTF8StreamJsonParser ([core#1541]), plus context.
+    private void _reportUnexpectedLowSurrogate(int lo, String ctx) throws JacksonException {
+        _reportError("Unexpected low surrogate in " + ctx + ": 0x" + Integer.toHexString(lo));
+    }
+
+    private void _reportUnexpectedCharAfterHighSurrogate(int next, String ctx)
+            throws JacksonException {
+        _reportError("Broken surrogate pair in " + ctx
+                + ": expected '\\' to start low surrogate, got 0x" + Integer.toHexString(next));
+    }
+
+    private void _reportBrokenSurrogatePair(int lo, String ctx) throws JacksonException {
+        _reportError(String.format(
+                "Broken surrogate pair in %s: expected low surrogate, got 0x%04X", ctx, lo));
     }
 
     /*

@@ -34,7 +34,7 @@ Use the Maven wrapper (`./mvnw`), not a system `mvn`.
 ./mvnw test -Dtest='*Filtering*'                         # pattern
 
 ./mvnw test jacoco:report                   # coverage report (separate goal; not part of `verify`)
-./mvnw clean package animal-sniffer:check   # verify Android SDK 26 API compatibility
+./mvnw clean package animal-sniffer:check   # verify Android SDK API compatibility (34; 26 on `3.1`)
 ```
 
 Note `verify` binds the JaCoCo *agent* and an enforcer rule that requires `jacoco.exec` to exist —
@@ -44,7 +44,7 @@ and runs `animal-sniffer:check` only on the release-build matrix entry.
 Baseline is **JDK 17** (source/target); CI builds on 17, 21, and 25 (plus 17 on Windows). Normal
 development works on JDK 17, but *releases* must be built with **JDK 21+** — the enforcer plugin
 fails otherwise, because JDK 17 produces an incomplete `-javadoc.jar` (see #1561 / #1625).
-`animal-sniffer` additionally restricts you to the Android SDK 26 API subset.
+`animal-sniffer` additionally restricts you to the Android SDK 34 API subset (26 on `3.1`).
 
 Tests are JUnit 5 (`org.junit.jupiter`) with AssertJ available. `src/test/java/perf/` holds manual
 benchmark drivers, not unit tests.
@@ -59,7 +59,7 @@ then get merged forward:
 ```
 
 `2.x` merges into `3.1`, so 2.x fixes flow into the 3.x line. `3.1` is the current patch branch
-(3.1.6-SNAPSHOT), `3.2` the current minor branch (3.2.1-SNAPSHOT), `3.x` the dev branch
+(3.1.7-SNAPSHOT), `3.2` the current minor branch (3.2.3-SNAPSHOT), `3.x` the dev branch
 (3.3.0-SNAPSHOT). The `3.0` branch still exists (3.0.5-SNAPSHOT) but is dormant — fully merged into
 `3.1`, no commits since 3.0.4 shipped, and no unreleased section in `release-notes/VERSION`. Start
 from `3.1`, not `3.0`, unless told otherwise.
@@ -152,8 +152,8 @@ separately. `NonBlockingJsonParserBase` holds the shared state/token-id machiner
   strategy is pluggable per-factory. Failing to release a buffer on an error path is a real leak.
 - **`util/TextBuffer`.** Grow-on-demand character accumulator used for decoded string values;
   `ReadConstrainedTextBuffer` is the variant that enforces `maxStringLength`.
-- **`io/NumberInput`, `io/BigDecimalParser`, `io/BigIntegerParser`, `io/schubfach/`.** Number
-  decoding/encoding, delegating to shaded `fastdoubleparser` for `double`/`float` and to Schubfach
+- **`io/NumberInput`, `io/BigDecimalParser`, `io/BigIntegerParser`, `io/xjb/`.** Number
+  decoding/encoding, delegating to shaded `fastdoubleparser` for `double`/`float` and to XJB
   for shortest-repr output.
 
 ### Configuration model

@@ -36,6 +36,22 @@ public abstract class NonBlockingUtf8JsonParserBase
     // pre-processing task, to simplify first pass, keep it fast.
     protected final static int[] _icLatin1 = CharTypes.getInputCodeLatin1();
 
+    // Special (negative) values of `_quotedDigits`, for resuming decoding of
+    // escape split across input buffers:
+
+    // Backslash read, nothing after it yet
+    private final static int QUOTED_AFTER_BACKSLASH = -1;
+
+    // In name, high surrogate escape decoded, but not backslash of low surrogate escape
+    private final static int QUOTED_BEFORE_LOW_SURROGATE = -2;
+
+    // Lead byte (in `_quoted32`) of multi-byte UTF-8 character after backslash read,
+    // but not first continuation byte
+    private final static int QUOTED_UTF8_LEAD = -3;
+
+    // `QUOTED_UTF8_LEAD - n` (-4 or -5): within multi-byte UTF-8 character after
+    // backslash, first continuation byte read, `n` (1 or 2) bytes still needed
+
     /*
     /**********************************************************************
     /* Input source config
@@ -109,6 +125,18 @@ public abstract class NonBlockingUtf8JsonParserBase
 
     @Override
     public JsonToken nextToken() throws JacksonException
+    {
+        JsonToken t = _nextTokenOrNA();
+        // 30-Nov-2026, ubeddulla: [core#1861] if input runs out after `endOfInput()`,
+        //   `NOT_AVAILABLE` would ask for input that can never come: instead call
+        //   again to handle end-of-input right away
+        if ((t == JsonToken.NOT_AVAILABLE) && _endOfInput && (_inputPtr >= _inputEnd)) {
+            return _nextTokenOrNA();
+        }
+        return t;
+    }
+
+    private JsonToken _nextTokenOrNA() throws JacksonException
     {
         // First: regardless of where we really are, need at least one more byte;
         // can simplify some of the checks by short-circuiting right away
@@ -185,6 +213,15 @@ public abstract class NonBlockingUtf8JsonParserBase
      * @since v2.14
      */
     protected abstract byte getByteFromBuffer(final int ptr);
+
+    /**
+     * @param ptr pointer to byte that is required
+     * @return unsigned byte from the buffer at the given pointer
+     * @since 3.4
+     */
+    protected final int getUnsignedByteFromBuffer(final int ptr) {
+        return getByteFromBuffer(ptr) & 0xFF;
+    }
 
     /**
      * Method called when decoding of a token has been started, but not yet completed due
@@ -265,14 +302,14 @@ public abstract class NonBlockingUtf8JsonParserBase
         case MINOR_VALUE_STRING:
             return _finishRegularString();
         case MINOR_VALUE_STRING_UTF8_2:
-            _textBuffer.append((char) _decodeUTF8_2(_pending32, getNextSignedByteFromBuffer()));
+            _textBuffer.append((char) _decodeUTF8_2(_pending32, getNextSignedByteFromBuffer(), _inputPtr));
             if (_minorStateAfterSplit == MINOR_VALUE_APOS_STRING) {
                 return _finishAposString();
             }
             return _finishRegularString();
         case MINOR_VALUE_STRING_UTF8_3:
             if (!_decodeSplitUTF8_3(_pending32, _pendingBytes, getNextSignedByteFromBuffer())) {
-                return JsonToken.NOT_AVAILABLE;
+                return _updateTokenToNA();
             }
             if (_minorStateAfterSplit == MINOR_VALUE_APOS_STRING) {
                 return _finishAposString();
@@ -280,7 +317,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             return _finishRegularString();
         case MINOR_VALUE_STRING_UTF8_4:
             if (!_decodeSplitUTF8_4(_pending32, _pendingBytes, getNextSignedByteFromBuffer())) {
-                return JsonToken.NOT_AVAILABLE;
+                return _updateTokenToNA();
             }
             if (_minorStateAfterSplit == MINOR_VALUE_APOS_STRING) {
                 return _finishAposString();
@@ -291,7 +328,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             {
                 int c = _decodeSplitEscaped(_quoted32, _quotedDigits);
                 if (c < 0) {
-                    return JsonToken.NOT_AVAILABLE;
+                    return _updateTokenToNA();
                 }
                 _textBuffer.append((char) c);
             }
@@ -311,13 +348,12 @@ public abstract class NonBlockingUtf8JsonParserBase
         case MINOR_COMMENT_LEADING_SLASH:
             return _startSlashComment(_pending32);
         case MINOR_COMMENT_CLOSING_ASTERISK:
-            return _finishCComment(_pending32, true);
+            return _finishCComment(_pending32, true, _pendingBytes);
         case MINOR_COMMENT_C:
-            return _finishCComment(_pending32, false);
+            return _finishCComment(_pending32, false, _pendingBytes);
         case MINOR_COMMENT_CPP:
-            return _finishCppComment(_pending32);
         case MINOR_COMMENT_YAML:
-            return _finishHashComment(_pending32);
+            return _resumeLineComment(_pending32, _minorState, _pendingBytes);
         }
         VersionUtil.throwInternal();
         return null;
@@ -338,17 +374,39 @@ public abstract class NonBlockingUtf8JsonParserBase
         // NOTE: caller ensures there's input available...
         JsonToken t = _currToken;
         switch (_minorState) {
-        case MINOR_ROOT_GOT_SEPARATOR: // fine, just skip some trailing space
+        case MINOR_ROOT_BOM:
+            if (_pending32 == 3) { // full BOM, no content: same as empty content
+                return _eofAsNextToken();
+            }
+            _reportInvalidEOF(" in UTF-8 BOM", JsonToken.NOT_AVAILABLE);
+            return null; // never gets here
+        // Between tokens within Object/Array: reports missing close marker
+        case MINOR_PROPERTY_LEADING_WS:
+        case MINOR_PROPERTY_LEADING_COMMA:
+        case MINOR_VALUE_EXPECTING_COMMA:
+        case MINOR_VALUE_EXPECTING_COLON:
+        case MINOR_VALUE_WS_AFTER_COMMA:
             return _eofAsNextToken();
-        case MINOR_PROPERTY_LEADING_COMMA: // in Object after key/value pair
-            _reportInvalidEOF(": expected an Object property name or END_ARRAY", JsonToken.NOT_AVAILABLE);
-
+        case MINOR_PROPERTY_NAME:
+        case MINOR_PROPERTY_APOS_NAME:
+        case MINOR_PROPERTY_UNQUOTED_NAME:
+            _reportInvalidEOF(" in property name", JsonToken.PROPERTY_NAME);
+            return null; // never gets here
+        case MINOR_PROPERTY_NAME_ESCAPE:
+            _reportInvalidEOF(" in character escape sequence", JsonToken.PROPERTY_NAME);
+            return null; // never gets here
+        case MINOR_VALUE_STRING:
+        case MINOR_VALUE_APOS_STRING:
+        case MINOR_VALUE_STRING_UTF8_2:
+        case MINOR_VALUE_STRING_UTF8_3:
+        case MINOR_VALUE_STRING_UTF8_4:
+            _reportInvalidEOFInValue(JsonToken.VALUE_STRING);
+            return null; // never gets here
+        case MINOR_VALUE_STRING_ESCAPE:
+            _reportInvalidEOF(" in character escape sequence", JsonToken.VALUE_STRING);
+            return null; // never gets here
         case MINOR_VALUE_LEADING_WS: // finished at token boundary; probably fine
             return _eofAsNextToken();
-        case MINOR_VALUE_EXPECTING_COMMA:
-            _reportInvalidEOF(": expected a value token", JsonToken.NOT_AVAILABLE);
-
-//        case MINOR_VALUE_EXPECTING_COLON: // not fine
         case MINOR_VALUE_TOKEN_NULL:
             return _finishKeywordTokenWithEOF("null", _pending32, JsonToken.VALUE_NULL);
         case MINOR_VALUE_TOKEN_TRUE:
@@ -362,33 +420,40 @@ public abstract class NonBlockingUtf8JsonParserBase
 
         // Number-parsing states; valid stopping points, more explicit errors
         case MINOR_NUMBER_ZERO:
-            return _valueCompleteInt(0, "0");
+            return _numberCompleteZero("0");
         case MINOR_NUMBER_MINUSZERO:
-            _numberNegative = true;
-            _valueCompleteInt(0, "-0");
-            _intLength = 1;
-            return _currToken;
+            return _numberCompleteZero("-0");
         case MINOR_NUMBER_PLUSZERO:
-            _valueCompleteInt(0, "+0");
-            _intLength = 1;
-            return _currToken;
+            return _numberCompleteZero("+0");
         case MINOR_NUMBER_INTEGER_DIGITS:
             // Fine: just need to ensure we have value fully defined
             {
                 int len = _textBuffer.getCurrentSegmentSize();
-                if (_numberNegative) {
+                // sign ('-', or '+' if retained) not part of integer length
+                if (_numberNegative || (_textBuffer.getBufferWithoutReset()[0] == '+')) {
                     --len;
                 }
                 _setIntLength(len);
             }
-            return _valueComplete(JsonToken.VALUE_NUMBER_INT);
+            return _valueCompleteNumber(JsonToken.VALUE_NUMBER_INT);
 
         case MINOR_NUMBER_FRACTION_DIGITS:
+            // 09-Oct-2026, tatu: [core#1746] input may end right after decimal point
+            if (_missingFractionDigits(_fractLength, _intLength)) {
+                _reportInvalidEOF(": Decimal point not followed by a digit", JsonToken.VALUE_NUMBER_FLOAT);
+            }
             _expLength = 0;
-            // fall through
+            return _valueCompleteNumber(JsonToken.VALUE_NUMBER_FLOAT);
         case MINOR_NUMBER_EXPONENT_DIGITS:
-            return _valueComplete(JsonToken.VALUE_NUMBER_FLOAT);
+            if (_expLength == 0) {
+                _reportInvalidEOF(": was expecting digits after exponent marker", JsonToken.VALUE_NUMBER_FLOAT);
+            }
+            return _valueCompleteNumber(JsonToken.VALUE_NUMBER_FLOAT);
 
+        case MINOR_NUMBER_PLUS:
+        case MINOR_NUMBER_MINUS:
+            _reportInvalidEOFInValue(JsonToken.VALUE_NUMBER_INT);
+            return null; // never gets here
         case MINOR_NUMBER_EXPONENT_MARKER:
             _reportInvalidEOF(": was expecting fraction after exponent marker", JsonToken.VALUE_NUMBER_FLOAT);
 
@@ -403,7 +468,9 @@ public abstract class NonBlockingUtf8JsonParserBase
             // How about comments?
             // Inside C-comments; not legal
 
-//        case MINOR_COMMENT_LEADING_SLASH: // not legal, but use default error
+        case MINOR_COMMENT_LEADING_SLASH:
+            _reportInvalidEOF(" in a comment", JsonToken.NOT_AVAILABLE);
+            return null; // never gets here
         case MINOR_COMMENT_CLOSING_ASTERISK:
         case MINOR_COMMENT_C:
             _reportInvalidEOF(": was expecting closing '*/' for comment", JsonToken.NOT_AVAILABLE);
@@ -429,38 +496,30 @@ public abstract class NonBlockingUtf8JsonParserBase
     {
         ch &= 0xFF;
 
-        // Very first byte: could be BOM
-        if ((ch == 0xEF) && (_minorState != MINOR_ROOT_BOM)) {
+        // Very first byte: could be BOM (but not after BOM or leading white space)
+        if ((ch == 0xEF) && (_minorState == 0)) {
             return _finishBOM(1);
         }
 
-        // If not BOM (or we got past it), could be whitespace or comment to skip
-        while (ch <= 0x020) {
-            if (ch != INT_SPACE) {
-                if (ch == INT_LF) {
-                    ++_currInputRow;
-                    _currInputRowStart = _inputPtr;
-                } else if (ch == INT_CR) {
-                    ++_currInputRowAlt;
-                    _currInputRowStart = _inputPtr;
-                } else if (ch != INT_TAB) {
-                    _reportInvalidSpace(ch);
-                }
-            }
-            if (_inputPtr >= _inputEnd) {
-                _minorState = MINOR_ROOT_GOT_SEPARATOR;
-                if (_closed) {
-                    return null;
-                }
-                // note: if so, do not even bother changing state
-                if (_endOfInput) { // except for this special case
-                    return _eofAsNextToken();
-                }
-                return JsonToken.NOT_AVAILABLE;
-            }
-            ch = getNextUnsignedByteFromBuffer();
+        // 09-Oct-2026, tatu: leading white space (incl. RS, if enabled) and comments
+        //   handled same as before any other root value
+        JsonToken t = _startValue(ch);
+        if ((t == JsonToken.NOT_AVAILABLE) && (_minorState == MINOR_VALUE_LEADING_WS)) {
+            return _suspendLeadingWS();
         }
-        return _startValue(ch);
+        return t;
+    }
+
+    // Called when input runs out after white space/comments at start of document:
+    // as nothing returned yet, keep "no current token" (even if BOM or comment was
+    // split), and report end-of-input right away if known
+    private final JsonToken _suspendLeadingWS() throws JacksonException
+    {
+        if (_endOfInput) {
+            return _eofAsNextToken();
+        }
+        _currToken = null;
+        return JsonToken.NOT_AVAILABLE;
     }
 
     private final JsonToken _finishBOM(int bytesHandled) throws JacksonException
@@ -473,9 +532,10 @@ public abstract class NonBlockingUtf8JsonParserBase
             int ch = getNextUnsignedByteFromBuffer();
             switch (bytesHandled) {
             case 3:
-                // got it all; go back to "start document" handling, without changing
-                // minor state (to let it know we've done BOM)
+                // got it all; go back to "start document" handling, with minor
+                // state indicating BOM is done (no second BOM allowed)
                 _currInputProcessed -= 3;
+                _minorState = MINOR_ROOT_BOM;
                 return _startDocument(ch);
             case 2:
                 if (ch != 0xBF) {
@@ -492,6 +552,9 @@ public abstract class NonBlockingUtf8JsonParserBase
         }
         _pending32 = bytesHandled;
         _minorState = MINOR_ROOT_BOM;
+        if (_endOfInput) {
+            return _finishTokenWithEOF();
+        }
         return _updateTokenToNA();
     }
 
@@ -518,7 +581,13 @@ public abstract class NonBlockingUtf8JsonParserBase
         _updateTokenLocation();
         if (ch != INT_QUOTE) {
             if (ch == INT_RCURLY) {
-                return _closeObjectScope();
+                // 17-Nov-2026, ubeddulla: [core#1831] also resumed here after a comma, if
+                //   input ended (or white space/comment followed) right after it: then '}'
+                //   is a trailing comma
+                if ((_streamReadContext.currentName() == null)
+                        || (_formatReadFeatures & FEAT_MASK_TRAILING_COMMA) != 0) {
+                    return _closeObjectScope();
+                }
             }
             return _handleOddName(ch);
         }
@@ -559,7 +628,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _minorState = MINOR_PROPERTY_LEADING_WS;
             return _updateTokenToNA();
         }
-        ch = getByteFromBuffer(ptr);
+        ch = getUnsignedByteFromBuffer(ptr);
         _inputPtr = ptr+1;
         if (ch <= 0x0020) {
             ch = _skipWS(ch);
@@ -630,10 +699,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         // and could be indicate by a more specific error message.
 
         case '.': // [core#611]
-            if (isEnabled(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)) {
-                return _startFloatThatStartsWithPeriod();
-            }
-            break;
+            return _startValueWithPeriod();
 
         case '0':
             return _startNumberLeadingZero();
@@ -660,6 +726,12 @@ public abstract class NonBlockingUtf8JsonParserBase
         case '{':
             return _startObjectScope();
         case INT_RCURLY:
+            // 17-Nov-2026, ubeddulla: [core#1831] also resumed here after a colon, if
+            //   input ended (or white space/comment followed) right after it: then value
+            //   is missing
+            if (_streamReadContext.inObject()) {
+                break;
+            }
             return _closeObjectScope();
         default:
         }
@@ -702,7 +774,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _minorState = MINOR_VALUE_WS_AFTER_COMMA;
             return _updateTokenToNA();
         }
-        ch = getByteFromBuffer(ptr);
+        ch = getUnsignedByteFromBuffer(ptr);
         _inputPtr = ptr+1;
         if (ch <= 0x0020) {
             ch = _skipWS(ch);
@@ -722,6 +794,8 @@ public abstract class NonBlockingUtf8JsonParserBase
             return _startPositiveNumber();
         case '-':
             return _startNegativeNumber();
+        case '.': // [core#611], [core#1746]
+            return _startValueWithPeriod();
         case '/':
             return _startSlashComment(MINOR_VALUE_WS_AFTER_COMMA);
 
@@ -792,7 +866,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _minorState = MINOR_VALUE_LEADING_WS;
             return _updateTokenToNA();
         }
-        ch = getByteFromBuffer(ptr);
+        ch = getUnsignedByteFromBuffer(ptr);
         _inputPtr = ptr+1;
         if (ch <= 0x0020) {
             ch = _skipWS(ch); // will skip through all available ws (and comments)
@@ -812,6 +886,8 @@ public abstract class NonBlockingUtf8JsonParserBase
             return _startPositiveNumber();
         case '-':
             return _startNegativeNumber();
+        case '.': // [core#611], [core#1746]
+            return _startValueWithPeriod();
         case '/':
             return _startSlashComment(MINOR_VALUE_LEADING_WS);
 
@@ -864,6 +940,8 @@ public abstract class NonBlockingUtf8JsonParserBase
             return _startPositiveNumber();
         case '-':
             return _startNegativeNumber();
+        case '.': // [core#611], [core#1746]
+            return _startValueWithPeriod();
         case '/':
             return _startSlashComment(MINOR_VALUE_WS_AFTER_COMMA);
 
@@ -945,6 +1023,10 @@ public abstract class NonBlockingUtf8JsonParserBase
         case 'I':
             return _finishNonStdToken(NON_STD_TOKEN_INFINITY, 1);
         }
+        // 09-Oct-2026, tatu: [core#1748] Decode multi-byte UTF-8 char, as blocking parsers do
+        if (ch > 0x7F) {
+            ch = _decodeCharForError(ch);
+        }
         // !!! TODO: maybe try to collect more information for better diagnostics
         _reportUnexpectedChar(ch, "expected a valid value "+_validJsonValueList());
         return null;
@@ -979,7 +1061,47 @@ public abstract class NonBlockingUtf8JsonParserBase
         return ch;
     }
 
+    // 09-Oct-2026, tatu: comment handling methods skip the comment and only then
+    //   continue via _startAfterComment(), which loops over any following white space
+    //   and comments: so consecutive comments do not lead to excessive recursion
+
     private final JsonToken _startSlashComment(int fromMinorState) throws JacksonException
+    {
+        if (!_skipSlashComment(fromMinorState)) {
+            return _updateTokenToNA();
+        }
+        return _startAfterComment(fromMinorState);
+    }
+
+    private final JsonToken _finishHashComment(int fromMinorState) throws JacksonException
+    {
+        if (!_skipHashComment(fromMinorState)) {
+            return _updateTokenToNA();
+        }
+        return _startAfterComment(fromMinorState);
+    }
+
+    // Resumption only: comment feature already verified when comment started
+    private final JsonToken _resumeLineComment(int fromMinorState, int commentState,
+            int utf8Lead) throws JacksonException
+    {
+        if (!_skipLineComment(fromMinorState, commentState, utf8Lead)) {
+            return _updateTokenToNA();
+        }
+        return _startAfterComment(fromMinorState);
+    }
+
+    private final JsonToken _finishCComment(int fromMinorState, boolean gotStar,
+            int utf8Lead) throws JacksonException
+    {
+        if (!_skipCComment(fromMinorState, gotStar, utf8Lead)) {
+            return _updateTokenToNA();
+        }
+        return _startAfterComment(fromMinorState);
+    }
+
+    // @return True if comment was fully skipped; false if input ran out (state saved)
+    private final boolean _skipSlashComment(int fromMinorState) throws JacksonException
     {
         if ((_formatReadFeatures & FEAT_MASK_ALLOW_JAVA_COMMENTS) == 0) {
             _reportUnexpectedChar('/', "maybe a (non-standard) comment? (not recognized as one since Feature 'ALLOW_COMMENTS' not enabled for parser)");
@@ -989,84 +1111,75 @@ public abstract class NonBlockingUtf8JsonParserBase
         if (_inputPtr >= _inputEnd) {
             _pending32 = fromMinorState;
             _minorState = MINOR_COMMENT_LEADING_SLASH;
-            return _updateTokenToNA();
+            return false;
         }
         int ch = getNextSignedByteFromBuffer();
         if (ch == INT_ASTERISK) { // c-style
-            return _finishCComment(fromMinorState, false);
+            return _skipCComment(fromMinorState, false, 0);
         }
         if (ch == INT_SLASH) { // c++-style
-            return _finishCppComment(fromMinorState);
+            return _skipCppComment(fromMinorState);
         }
         _reportUnexpectedChar(ch & 0xFF, "was expecting either '*' or '/' for a comment");
-        return null;
+        return false;
     }
 
-    private final JsonToken _finishHashComment(int fromMinorState) throws JacksonException
+    private final boolean _skipHashComment(int fromMinorState) throws JacksonException
     {
         // Could by-pass this check by refactoring, but for now simplest way...
         if ((_formatReadFeatures & FEAT_MASK_ALLOW_YAML_COMMENTS) == 0) {
             _reportUnexpectedChar('#', "maybe a (non-standard) comment? (not recognized as one since Feature 'ALLOW_YAML_COMMENTS' not enabled for parser)");
         }
-        while (true) {
-            if (_inputPtr >= _inputEnd) {
-                _minorState = MINOR_COMMENT_YAML;
-                _pending32 = fromMinorState;
-                return _updateTokenToNA();
-            }
-            int ch = getNextUnsignedByteFromBuffer();
-            if (ch < 0x020) {
-                if (ch == INT_LF) {
-                    ++_currInputRow;
-                    _currInputRowStart = _inputPtr;
-                    break;
-                } else if (ch == INT_CR) {
-                    ++_currInputRowAlt;
-                    _currInputRowStart = _inputPtr;
-                    break;
-                } else if (ch != INT_TAB) {
-                    _reportInvalidSpace(ch);
-                }
-            }
-        }
-        return _startAfterComment(fromMinorState);
+        return _skipLineComment(fromMinorState, MINOR_COMMENT_YAML, 0);
     }
 
-    private final JsonToken _finishCppComment(int fromMinorState) throws JacksonException
+    private final boolean _skipCppComment(int fromMinorState) throws JacksonException
+    {
+        return _skipLineComment(fromMinorState, MINOR_COMMENT_CPP, 0);
+    }
+
+    // @param utf8Lead 4-byte UTF-8 lead byte from previous chunk, if any (0 if none)
+    private final boolean _skipLineComment(int fromMinorState, int commentState,
+            int utf8Lead) throws JacksonException
     {
         while (true) {
             if (_inputPtr >= _inputEnd) {
-                _minorState = MINOR_COMMENT_CPP;
+                _minorState = commentState;
                 _pending32 = fromMinorState;
-                return _updateTokenToNA();
+                _pendingBytes = utf8Lead;
+                return false;
             }
             int ch = getNextUnsignedByteFromBuffer();
+            utf8Lead = (ch < 0x80) ? 0 : _checkUtf8_4InComment(utf8Lead, ch);
             if (ch < 0x020) {
                 if (ch == INT_LF) {
                     ++_currInputRow;
                     _currInputRowStart = _inputPtr;
-                    break;
+                    return true;
                 } else if (ch == INT_CR) {
                     ++_currInputRowAlt;
                     _currInputRowStart = _inputPtr;
-                    break;
-                } else if (ch != INT_TAB) {
+                    return true;
+                } else if (ch != INT_TAB && !_isAllowedCtrlCharRS(ch)) {
                     _reportInvalidSpace(ch);
                 }
             }
         }
-        return _startAfterComment(fromMinorState);
     }
 
-    private final JsonToken _finishCComment(int fromMinorState, boolean gotStar) throws JacksonException
+    // @param utf8Lead 4-byte UTF-8 lead byte from previous chunk, if any (0 if none)
+    private final boolean _skipCComment(int fromMinorState, boolean gotStar,
+            int utf8Lead) throws JacksonException
     {
         while (true) {
             if (_inputPtr >= _inputEnd) {
                 _minorState = gotStar ? MINOR_COMMENT_CLOSING_ASTERISK : MINOR_COMMENT_C;
                 _pending32 = fromMinorState;
-                return _updateTokenToNA();
+                _pendingBytes = utf8Lead;
+                return false;
             }
             int ch = getNextUnsignedByteFromBuffer();
+            utf8Lead = (ch < 0x80) ? 0 : _checkUtf8_4InComment(utf8Lead, ch);
             if (ch < 0x020) {
                 if (ch == INT_LF) {
                     ++_currInputRow;
@@ -1074,7 +1187,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 } else if (ch == INT_CR) {
                     ++_currInputRowAlt;
                     _currInputRowStart = _inputPtr;
-                } else if (ch != INT_TAB) {
+                } else if (ch != INT_TAB && !_isAllowedCtrlCharRS(ch)) {
                     _reportInvalidSpace(ch);
                 }
             } else if (ch == INT_ASTERISK) {
@@ -1082,22 +1195,63 @@ public abstract class NonBlockingUtf8JsonParserBase
                 continue;
             } else if (ch == INT_SLASH) {
                 if (gotStar) {
-                    break;
+                    return true;
                 }
             }
             gotStar = false;
         }
-        return _startAfterComment(fromMinorState);
+    }
+
+    // 10-Oct-2026, tatu: [core#1753] Comment contents are not otherwise UTF-8 decoded,
+    //   but 4-byte sequences are range checked like blocking parsers do
+    // @return `ch` if it is a 4-byte UTF-8 lead byte (to check against next byte); 0 if not
+    private final int _checkUtf8_4InComment(int utf8Lead, int ch) throws JacksonException
+    {
+        if ((utf8Lead != 0) && ((ch & 0xC0) == 0x80)) {
+            _verifyUtf8_4Range(((utf8Lead & 0x07) << 6) | (ch & 0x3F));
+        }
+        return ((ch & 0xF8) == 0xF0) ? ch : 0;
     }
 
     private final JsonToken _startAfterComment(int fromMinorState) throws JacksonException
     {
-        // Ok, then, need one more character...
-        if (_inputPtr >= _inputEnd) {
-            _minorState = fromMinorState;
-            return _updateTokenToNA();
+        final boolean docStart = (fromMinorState == MINOR_VALUE_LEADING_WS)
+                && (_majorState == MAJOR_INITIAL);
+        int ch;
+        // Skip any white space and further comments here, iteratively
+        while (true) {
+            if (_inputPtr >= _inputEnd) {
+                return _suspendAfterComment(fromMinorState, docStart);
+            }
+            ch = getNextUnsignedByteFromBuffer();
+            if (ch <= 0x0020) {
+                ch = _skipWS(ch);
+                if (ch <= 0) {
+                    return _suspendAfterComment(fromMinorState, docStart);
+                }
+            }
+            if (ch == INT_SLASH) {
+                if ((_formatReadFeatures & FEAT_MASK_ALLOW_JAVA_COMMENTS) == 0) {
+                    break; // let caller report the problem
+                }
+                if (!_skipSlashComment(fromMinorState)) {
+                    return _updateTokenToNA();
+                }
+            } else if (ch == INT_HASH) {
+                if ((_formatReadFeatures & FEAT_MASK_ALLOW_YAML_COMMENTS) == 0) {
+                    break; // may be valid for some states, error for others
+                }
+                if (!_skipHashComment(fromMinorState)) {
+                    return _updateTokenToNA();
+                }
+            } else {
+                break;
+            }
         }
-        int ch = getNextUnsignedByteFromBuffer();
+        if (docStart) {
+            _minorState = MINOR_VALUE_LEADING_WS; // to prevent BOM after comment
+            return _startDocument(ch);
+        }
         switch (fromMinorState) {
         case MINOR_PROPERTY_LEADING_WS:
             return _startName(ch);
@@ -1117,6 +1271,16 @@ public abstract class NonBlockingUtf8JsonParserBase
         return null;
     }
 
+    private final JsonToken _suspendAfterComment(int fromMinorState, boolean docStart)
+        throws JacksonException
+    {
+        _minorState = fromMinorState;
+        if (docStart) {
+            return _suspendLeadingWS();
+        }
+        return _updateTokenToNA();
+    }
+
     /*
     /**********************************************************************
     /* Tertiary decoding, simple tokens
@@ -1131,8 +1295,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                     && (getByteFromBuffer(ptr++) == 'l')
                     && (getByteFromBuffer(ptr++) == 's')
                     && (getByteFromBuffer(ptr++) == 'e')) {
-                int ch = getByteFromBuffer(ptr) & 0xFF;
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(getUnsignedByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_FALSE);
                 }
@@ -1149,8 +1312,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             if ((getByteFromBuffer(ptr++) == 'r')
                     && (getByteFromBuffer(ptr++) == 'u')
                     && (getByteFromBuffer(ptr++) == 'e')) {
-                int ch = getByteFromBuffer(ptr) & 0xFF;
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(getUnsignedByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_TRUE);
                 }
@@ -1167,8 +1329,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             if ((getByteFromBuffer(ptr++) == 'u')
                     && (getByteFromBuffer(ptr++) == 'l')
                     && (getByteFromBuffer(ptr++) == 'l')) {
-                int ch = getByteFromBuffer(ptr) & 0xFF;
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(getUnsignedByteFromBuffer(ptr))) {
                     _inputPtr = ptr;
                     return _valueComplete(JsonToken.VALUE_NULL);
                 }
@@ -1176,6 +1337,26 @@ public abstract class NonBlockingUtf8JsonParserBase
         }
         _minorState = MINOR_VALUE_TOKEN_NULL;
         return _finishKeywordToken("null", 1, JsonToken.VALUE_NULL);
+    }
+
+    // 30-Nov-2026, akasakariko: [core#1849] As with blocking parsers, a character
+    //    that cannot be part of a keyword token (like '[' or '{') terminates it,
+    //    instead of failing the whole token as unrecognized
+    // 02-Dec-2026, tatu: Called with unsigned byte; bytes 0x80+ (multi-byte UTF-8)
+    //    never terminate, so a following non-ASCII char is reported as part of token
+    /**
+     * @param ch Unsigned byte following a keyword token
+     *
+     * @return Whether {@code ch} terminates the keyword token
+     *
+     * @since 3.4
+     */
+    private boolean _isKeywordTerminator(int ch)
+    {
+        if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+            return true;
+        }
+        return (ch < 0x80) && !Character.isJavaIdentifierPart((char) ch);
     }
 
     protected JsonToken _finishKeywordToken(String expToken, int matched,
@@ -1188,9 +1369,9 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _pending32 = matched;
                 return _updateTokenToNA();
             }
-            int ch = getByteFromBuffer(_inputPtr);
+            int ch = getUnsignedByteFromBuffer(_inputPtr);
             if (matched == end) { // need to verify trailing separator
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(ch)) {
                     return _valueComplete(result);
                 }
                 break;
@@ -1228,9 +1409,9 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _minorState = MINOR_VALUE_TOKEN_NON_STD;
                 return _updateTokenToNA();
             }
-            int ch = getByteFromBuffer(_inputPtr);
+            int ch = getUnsignedByteFromBuffer(_inputPtr);
             if (matched == end) { // need to verify trailing separator
-                if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                if (_isKeywordTerminator(ch)) {
                     return _valueNonStdNumberComplete(type);
                 }
                 break;
@@ -1258,18 +1439,21 @@ public abstract class NonBlockingUtf8JsonParserBase
 
     protected JsonToken _finishErrorToken() throws JacksonException
     {
+        final int maxTokenLength = _ioContext.errorReportConfiguration().getMaxErrorTokenLength();
         while (_inputPtr < _inputEnd) {
-            int i = getNextSignedByteFromBuffer();
+            int i = getNextUnsignedByteFromBuffer();
 
 // !!! TODO: Decode UTF-8 characters properly...
 //            char c = (char) _decodeCharForError(i);
 
+            // 02-Dec-2026, tatu: [core#1849] Until then, end token at first non-ASCII
+            //    byte, instead of including raw bytes as garbled chars
             char ch = (char) i;
-            if (Character.isJavaIdentifierPart(ch)) {
+            if (i < 0x80 && Character.isJavaIdentifierPart(ch)) {
                 // 11-Jan-2016, tatu: note: we will fully consume the character,
                 // included or not, so if recovery was possible, it'd be off-by-one...
                 _textBuffer.append(ch);
-                if (_textBuffer.size() < _ioContext.errorReportConfiguration().getMaxErrorTokenLength()) {
+                if (_textBuffer.size() < maxTokenLength) {
                     continue;
                 }
             }
@@ -1292,11 +1476,76 @@ public abstract class NonBlockingUtf8JsonParserBase
         throw _constructReadException(fullMsg, currentTokenLocation());
     }
 
+    // 09-Oct-2026, tatu: As with blocking parsers, root-level number must be
+    //    followed by white space (or end-of-input). Called on number completion,
+    //    with the byte that ended number pushed back (at `_inputPtr`)
+    private final void _verifyRootSpaceAfterNumber() throws JacksonException
+    {
+        if ((_inputPtr >= _inputEnd) || !_streamReadContext.inRoot()) {
+            return;
+        }
+        int ch = getUnsignedByteFromBuffer(_inputPtr);
+        switch (ch) {
+        case INT_SPACE:
+        case INT_TAB:
+        case INT_LF:
+        case INT_CR:
+            return;
+        }
+        // RS (JSON Text Sequences) is accepted as white space when enabled
+        if (_isAllowedCtrlCharRS(ch)) {
+            return;
+        }
+        // as with blocking parsers, consume offending byte for error location
+        ++_inputPtr;
+        if (ch > 0x7F) {
+            ch = _decodeCharForError(ch);
+        }
+        _reportMissingRootWS(ch);
+    }
+
+    /**
+     * Helper method for decoding multi-byte UTF-8 character for error reporting
+     * purposes only: caller has already detected a problem, so this method is
+     * strictly best-effort and will never fail -- lead byte is returned as-is if
+     * the full sequence is not (yet) buffered, or is not valid UTF-8. Also note
+     * that unlike blocking parsers we cannot wait for more input just to build a
+     * better error message.
+     *
+     * @param firstByte Lead byte of the character; input pointer is past it
+     *
+     * @return Decoded character (code point) if decodable; lead byte if not
+     */
+    // 21-Aug-2026, tatu: [core#1664]
+    // 19-Oct-2026, tatu: [core#1787] use shared, validating decoding (see `_decodeUTF8ForError()`)
+    private final int _decodeCharForError(int firstByte)
+    {
+        final byte[] buf = new byte[4];
+        buf[0] = (byte) firstByte;
+        final int len = 1 + Math.min(Math.max(_utf8ContinuationCount(firstByte & 0xFF), 0),
+                _inputEnd - _inputPtr);
+        for (int i = 1; i < len; ++i) {
+            buf[i] = getByteFromBuffer(_inputPtr + i - 1);
+        }
+        return _decodeUTF8ForError(buf, 0, len);
+    }
+
     /*
     /**********************************************************************
     /* Second-level decoding, Number decoding
     /**********************************************************************
      */
+
+    // 09-Oct-2026, tatu: [core#1746] Value starting with '.': float if
+    //    ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS enabled, otherwise unexpected character
+    //    (note: `_startUnexpectedValue()` does not use `leadingComma` for '.')
+    private JsonToken _startValueWithPeriod() throws JacksonException
+    {
+        if (!isEnabled(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)) {
+            return _startUnexpectedValue(false, INT_PERIOD);
+        }
+        return _startFloatThatStartsWithPeriod();
+    }
 
     // [core#611]: allow non-standard floats like ".125"
     protected JsonToken _startFloatThatStartsWithPeriod() throws JacksonException
@@ -1305,6 +1554,22 @@ public abstract class NonBlockingUtf8JsonParserBase
         _intLength = 0;
         char[] outBuf = _textBuffer.emptyAndGetCurrentSegment();
         return _startFloat(outBuf, 0, INT_PERIOD);
+    }
+
+    // Number completion, when the byte that ended number is available: all such
+    // completions (except hex numbers) go via these two methods. Numbers ended by
+    // end-of-input are instead completed in `_finishTokenWithEOF()` (no separator check needed)
+    private JsonToken _numberComplete(JsonToken t) throws JacksonException {
+        _verifyRootSpaceAfterNumber();
+        return _valueCompleteNumber(t);
+    }
+
+    // 09-Oct-2026, tatu: "-0" retains sign in text, but not in integer-part length
+    private JsonToken _numberCompleteZero(String text) throws JacksonException {
+        _verifyRootSpaceAfterNumber();
+        JsonToken t = _valueCompleteInt(0, text);
+        _intLength = 1;
+        return t;
     }
 
     protected JsonToken _startPositiveNumber(int ch) throws JacksonException
@@ -1321,7 +1586,7 @@ public abstract class NonBlockingUtf8JsonParserBase
 
         int outPtr = 1;
 
-        ch = getByteFromBuffer(_inputPtr) & 0xFF;
+        ch = getUnsignedByteFromBuffer(_inputPtr);
         while (true) {
             if (ch < INT_0) {
                 if (ch == INT_PERIOD) {
@@ -1342,6 +1607,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             if (outPtr >= outBuf.length) {
                 // NOTE: must expand to ensure contents all in a single buffer (to keep
                 // other parts of parsing simpler)
+                _streamReadConstraints.validateIntegerLength(outPtr);
                 outBuf = _textBuffer.expandCurrentSegment();
             }
             outBuf[outPtr++] = (char) ch;
@@ -1351,11 +1617,11 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _setIntLength(outPtr);
                 return _updateTokenToNA();
             }
-            ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            ch = getUnsignedByteFromBuffer(_inputPtr);
         }
         _setIntLength(outPtr);
         _textBuffer.setCurrentLength(outPtr);
-        return _valueComplete(JsonToken.VALUE_NUMBER_INT);
+        return _numberComplete(JsonToken.VALUE_NUMBER_INT);
     }
 
     protected JsonToken _startNegativeNumber() throws JacksonException
@@ -1369,6 +1635,9 @@ public abstract class NonBlockingUtf8JsonParserBase
         if (ch <= INT_0) {
             if (ch == INT_0) {
                 return _finishNumberLeadingNegZeroes();
+            }
+            if (ch == INT_PERIOD && isEnabled(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)) {
+                return _startSignedFloatThatStartsWithPeriod(true);
             }
             // One special case: if first char is 0, must not be followed by a digit
             _reportUnexpectedNumberChar(ch, "expected digit (0-9) to follow minus sign, for valid numeric value");
@@ -1387,7 +1656,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _intLength = 1;
             return _updateTokenToNA();
         }
-        ch = getByteFromBuffer(_inputPtr);
+        ch = getUnsignedByteFromBuffer(_inputPtr);
         int outPtr = 2;
 
         while (true) {
@@ -1409,6 +1678,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             }
             if (outPtr >= outBuf.length) {
                 // NOTE: must expand, to ensure contiguous buffer, outPtr is the length
+                _streamReadConstraints.validateIntegerLength(outPtr - 1);
                 outBuf = _textBuffer.expandCurrentSegment();
             }
             outBuf[outPtr++] = (char) ch;
@@ -1418,11 +1688,11 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _setIntLength(outPtr-1);
                 return _updateTokenToNA();
             }
-            ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            ch = getUnsignedByteFromBuffer(_inputPtr);
         }
         _setIntLength(outPtr-1);
         _textBuffer.setCurrentLength(outPtr);
-        return _valueComplete(JsonToken.VALUE_NUMBER_INT);
+        return _numberComplete(JsonToken.VALUE_NUMBER_INT);
     }
 
     protected JsonToken _startPositiveNumber() throws JacksonException
@@ -1436,9 +1706,12 @@ public abstract class NonBlockingUtf8JsonParserBase
         if (ch <= INT_0) {
             if (ch == INT_0) {
                 if (!isEnabled(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)) {
-                    _reportUnexpectedNumberChar('+', "JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
+                    _reportLeadingPlusSignNotAllowed();
                 }
                 return _finishNumberLeadingPosZeroes();
+            }
+            if (ch == INT_PERIOD && isEnabled(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)) {
+                return _startSignedFloatThatStartsWithPeriod(false);
             }
             // One special case: if first char is 0, must not be followed by a digit
             _reportUnexpectedNumberChar(ch, "expected digit (0-9) to follow plus sign, for valid numeric value");
@@ -1449,57 +1722,33 @@ public abstract class NonBlockingUtf8JsonParserBase
             _reportUnexpectedNumberChar(ch, "expected digit (0-9) to follow plus sign, for valid numeric value");
         }
         if (!isEnabled(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)) {
-            _reportUnexpectedNumberChar('+', "JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
+            _reportLeadingPlusSignNotAllowed();
         }
+        // [core#784]: '+' retained in text, same as with blocking parsers
         char[] outBuf = _textBuffer.emptyAndGetCurrentSegment();
         outBuf[0] = '+';
         outBuf[1] = (char) ch;
-        if (_inputPtr >= _inputEnd) {
-            _minorState = MINOR_NUMBER_INTEGER_DIGITS;
-            _textBuffer.setCurrentLength(2);
-            _intLength = 1;
-            return _updateTokenToNA();
-        }
-        ch = getByteFromBuffer(_inputPtr);
-        int outPtr = 2;
+        _intLength = 1;
+        return _finishNumberIntegralPart(outBuf, 2);
+    }
 
-        while (true) {
-            if (ch < INT_0) {
-                if (ch == INT_PERIOD) {
-                    _setIntLength(outPtr-1);
-                    ++_inputPtr;
-                    return _startFloat(outBuf, outPtr, ch);
-                }
-                break;
-            }
-            if (ch > INT_9) {
-                if ((ch | 0x20) == INT_e) { // ~ 'eE'
-                    _setIntLength(outPtr-1);
-                    ++_inputPtr;
-                    return _startFloat(outBuf, outPtr, ch);
-                }
-                break;
-            }
-            if (outPtr >= outBuf.length) {
-                // NOTE: must expand, to ensure contiguous buffer, outPtr is the length
-                outBuf = _textBuffer.expandCurrentSegment();
-            }
-            outBuf[outPtr++] = (char) ch;
-            if (++_inputPtr >= _inputEnd) {
-                _minorState = MINOR_NUMBER_INTEGER_DIGITS;
-                _textBuffer.setCurrentLength(outPtr);
-                _setIntLength(outPtr-1);
-                return _updateTokenToNA();
-            }
-            ch = getByteFromBuffer(_inputPtr) & 0xFF;
+    // 09-Oct-2026, tatu: [core#1746] signed float like "-.5"; sign and '.' already
+    //    consumed. As with blocking parsers, sign retained in text ([core#784])
+    private JsonToken _startSignedFloatThatStartsWithPeriod(boolean negative) throws JacksonException
+    {
+        if (!negative && !isEnabled(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)) {
+            _reportLeadingPlusSignNotAllowed();
         }
-        _setIntLength(outPtr-1);
-        _textBuffer.setCurrentLength(outPtr);
-        return _valueComplete(JsonToken.VALUE_NUMBER_INT);
+        _intLength = 0;
+        char[] outBuf = _textBuffer.emptyAndGetCurrentSegment();
+        outBuf[0] = negative ? '-' : '+';
+        return _startFloat(outBuf, 1, INT_PERIOD);
     }
 
     protected JsonToken _startNumberLeadingZero() throws JacksonException
     {
+        // 09-Oct-2026, tatu: must not inherit sign of preceding number
+        _numberNegative = false;
         int ptr = _inputPtr;
         if (ptr >= _inputEnd) {
             _minorState = MINOR_NUMBER_ZERO;
@@ -1510,7 +1759,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         // the very first char after first zero since the most common case is that
         // there is a separator
 
-        int ch = getByteFromBuffer(ptr++) & 0xFF;
+        int ch = getUnsignedByteFromBuffer(ptr++);
         // one early check: leading zeroes may or may not be allowed
         if (ch < INT_0) {
             if (ch == INT_PERIOD) {
@@ -1534,19 +1783,14 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _checkHexNumbersAllowed(ch);
                 return _startHexNumber(false, (char) ch);
             }
-            // Ok; unfortunately we have closing bracket/curly that are valid so need
-            // (colon not possible since this is within value, not after key)
-            //
-            if ((ch | 0x20) != INT_RCURLY) { // ~ '}]'
-                _reportUnexpectedNumberChar(ch,
-                        "expected digit (0-9), decimal point (.) or exponent indicator (e/E) to follow '0'");
-            }
+            // 09-Oct-2026, tatu: As with blocking parsers, anything else ends the number;
+            //    reported as missing separator (root) or missing comma (otherwise)
         } else { // leading zero case (zero followed by a digit)
             // leave inputPtr as is (i.e. "push back" digit)
             return _finishNumberLeadingZeroes();
         }
         // leave _inputPtr as-is, to push back byte we checked
-        return _valueCompleteInt(0, "0");
+        return _numberCompleteZero("0");
     }
 
     protected JsonToken _finishNumberMinus(int ch) throws JacksonException
@@ -1567,21 +1811,12 @@ public abstract class NonBlockingUtf8JsonParserBase
                     return _finishNumberLeadingNegZeroes();
                 } else {
                     if (!isEnabled(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)) {
-                        _reportUnexpectedNumberChar('+', "JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
+                        _reportLeadingPlusSignNotAllowed();
                     }
                     return _finishNumberLeadingPosZeroes();
                 }
             } else if (ch == INT_PERIOD && isEnabled(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)) {
-                if (negative) {
-                    _inputPtr--;
-                    return _finishNumberLeadingNegZeroes();
-                } else {
-                    if (!isEnabled(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)) {
-                        _reportUnexpectedNumberChar('+', "JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
-                    }
-                    _inputPtr--;
-                    return _finishNumberLeadingPosZeroes();
-                }
+                return _startSignedFloatThatStartsWithPeriod(negative);
             }
             final String message = negative ?
                     "expected digit (0-9) to follow minus sign, for valid numeric value" :
@@ -1598,7 +1833,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _reportUnexpectedNumberChar(ch, message);
         }
         if (!negative && !isEnabled(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)) {
-            _reportUnexpectedNumberChar('+', "JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
+            _reportLeadingPlusSignNotAllowed();
         }
         char[] outBuf = _textBuffer.emptyAndGetCurrentSegment();
         outBuf[0] = negative ? '-' : '+';
@@ -1636,13 +1871,8 @@ public abstract class NonBlockingUtf8JsonParserBase
                     _checkHexNumbersAllowed(ch);
                     return _startHexNumber(false, (char) ch);
                 }
-                // Ok; unfortunately we have closing bracket/curly that are valid so need
-                // (colon not possible since this is within value, not after key)
-                //
-                if ((ch | 0x20) != INT_RCURLY) { // ~ '}]'
-                    _reportUnexpectedNumberChar(ch,
-                            "expected digit (0-9), decimal point (.) or exponent indicator (e/E) to follow '0'");
-                }
+                // 09-Oct-2026, tatu: As with blocking parsers, anything else ends the number;
+                //    reported as missing separator (root) or missing comma (otherwise)
             } else { // Number between 0 and 9
                 // although not guaranteed, seems likely valid separator (white space,
                 // comma, end bracket/curly); next time token needed will verify
@@ -1659,7 +1889,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 return _finishNumberIntegralPart(outBuf, 1);
             }
             --_inputPtr;
-            return _valueCompleteInt(0, "0");
+            return _numberCompleteZero("0");
         }
     }
 
@@ -1704,13 +1934,8 @@ public abstract class NonBlockingUtf8JsonParserBase
                     _checkHexNumbersAllowed(ch);
                     return _startHexNumberWithSign(negative, (char) ch);
                 }
-                // Ok; unfortunately we have closing bracket/curly that are valid so need
-                // (colon not possible since this is within value, not after key)
-                //
-                if ((ch | 0x20) != INT_RCURLY) { // ~ '}]'
-                    _reportUnexpectedNumberChar(ch,
-                            "expected digit (0-9), decimal point (.) or exponent indicator (e/E) to follow '0'");
-                }
+                // 09-Oct-2026, tatu: As with blocking parsers, anything else ends the number;
+                //    reported as missing separator (root) or missing comma (otherwise)
             } else { // Number between 1 and 9; go integral
                 // although not guaranteed, seems likely valid separator (white space,
                 // comma, end bracket/curly); next time token needed will verify
@@ -1728,7 +1953,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 return _finishNumberIntegralPart(outBuf, 2);
             }
             --_inputPtr;
-            return _valueCompleteInt(0, "0");
+            return _numberCompleteZero(negative ? "-0" : "+0");
         }
     }
 
@@ -1772,9 +1997,11 @@ public abstract class NonBlockingUtf8JsonParserBase
             if (_inputPtr >= _inputEnd) {
                 _minorState = requireFirst ? MINOR_NUMBER_HEX_PREFIX : MINOR_NUMBER_HEX_DIGITS;
                 _textBuffer.setCurrentLength(outPtr);
+                // [core#1765]: validate accumulated hex digit length so far before yielding
+                _streamReadConstraints.validateIntegerLength(outPtr - prefixLen);
                 return _updateTokenToNA();
             }
-            int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            int ch = getUnsignedByteFromBuffer(_inputPtr);
             if (CharTypes.charToHex(ch) < 0) {
                 if (requireFirst) {
                     return _reportUnexpectedNumberChar(ch,
@@ -1794,13 +2021,10 @@ public abstract class NonBlockingUtf8JsonParserBase
             requireFirst = false;
         }
         _textBuffer.setCurrentLength(outPtr);
-        final int hexLen = outPtr - prefixLen;
-        // As per #105, need separating space between root values; check here.
-        // Note: _inputPtr currently points AT the terminator (we did not consume it).
-        if (_streamReadContext.inRoot()) {
-            _verifyRootSpace(getByteFromBuffer(_inputPtr) & 0xFF);
-        }
-        resetIntHex(_numberNegative, hexLen);
+        // Validate length (in `resetIntHex()`) before separator; as per #105, need
+        // separating space between root values (`_inputPtr` points AT the terminator)
+        resetIntHex(_numberNegative, outPtr - prefixLen);
+        _verifyRootSpaceAfterNumber();
         return _valueComplete(JsonToken.VALUE_NUMBER_INT);
     }
 
@@ -1810,13 +2034,13 @@ public abstract class NonBlockingUtf8JsonParserBase
         int outPtr = _textBuffer.getCurrentSegmentSize();
         final boolean hasSignChar = (outBuf[0] == '-' || outBuf[0] == '+');
         final int prefixLen = hasSignChar ? 3 : 2;
-        final int hexLen = outPtr - prefixLen;
-        resetIntHex(_numberNegative, hexLen);
+        resetIntHex(_numberNegative, outPtr - prefixLen);
         return _valueComplete(JsonToken.VALUE_NUMBER_INT);
     }
 
     protected JsonToken _finishNumberIntegralPart(char[] outBuf, int outPtr) throws JacksonException {
-        int negMod = _numberNegative ? -1 : 0;
+        // sign ('-', or '+' if retained) not part of integer length
+        final int negMod = (_numberNegative || (outBuf[0] == '+')) ? -1 : 0;
         int ch;
 
         while (true) {
@@ -1829,7 +2053,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _setIntLength(outPtr + negMod);
                 return _updateTokenToNA();
             }
-            ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            ch = getUnsignedByteFromBuffer(_inputPtr);
             if (ch < INT_0) {
                 if (ch == INT_PERIOD) {
                     _setIntLength(outPtr+negMod);
@@ -1850,17 +2074,14 @@ public abstract class NonBlockingUtf8JsonParserBase
             if (outPtr >= outBuf.length) {
                 // NOTE: must expand to ensure contents all in a single buffer (to keep
                 // other parts of parsing simpler)
+                _streamReadConstraints.validateIntegerLength(outPtr + negMod);
                 outBuf = _textBuffer.expandCurrentSegment();
             }
             outBuf[outPtr++] = (char) ch;
         }
         _setIntLength(outPtr+negMod);
         _textBuffer.setCurrentLength(outPtr);
-        // As per #105, need separating space between root values; check here
-        if (_streamReadContext.inRoot()) {
-            _verifyRootSpace(ch);
-        }
-        return _valueComplete(JsonToken.VALUE_NUMBER_INT);
+        return _numberComplete(JsonToken.VALUE_NUMBER_INT);
     }
 
     protected JsonToken _startFloat(char[] outBuf, int outPtr, int ch) throws JacksonException
@@ -1881,17 +2102,18 @@ public abstract class NonBlockingUtf8JsonParserBase
                 ch = getNextSignedByteFromBuffer(); // ok to have sign extension for now
                 if (ch < INT_0 || ch > INT_9) {
                     ch &= 0xFF; // but here we'll want to mask it to unsigned 8-bit
-                    // must be followed by sequence of ints, one minimum
-                    if (fractLen == 0) {
-                        if (!isEnabled(JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS)) {
-                            _reportUnexpectedNumberChar(ch, "Decimal point not followed by a digit");
-                        }
-                    } else if (ch == INT_PERIOD) {
+                    // must be followed by sequence of ints, one minimum. Any other
+                    // character ends the number, as with blocking parsers (and
+                    // regardless of where input chunk boundaries fall)
+                    _verifyFractionDigits(fractLen, _intLength, ch);
+                    // [core#679]: no second decimal point
+                    if ((fractLen > 0) && (ch == INT_PERIOD)) {
                         _reportUnexpectedNumberChar(ch, "Cannot parse number with more than one decimal point");
                     }
                     break;
                 }
                 if (outPtr >= outBuf.length) {
+                    _streamReadConstraints.validateFPLength(_intLength + fractLen);
                     outBuf = _textBuffer.expandCurrentSegment();
                 }
                 outBuf[outPtr++] = (char) ch;
@@ -1928,6 +2150,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             while (ch >= INT_0 && ch <= INT_9) {
                 ++expLen;
                 if (outPtr >= outBuf.length) {
+                    _streamReadConstraints.validateFPLength(_intLength + _fractLength + expLen);
                     outBuf = _textBuffer.expandCurrentSegment();
                 }
                 outBuf[outPtr++] = (char) ch;
@@ -1949,12 +2172,8 @@ public abstract class NonBlockingUtf8JsonParserBase
         --_inputPtr;
         _textBuffer.setCurrentLength(outPtr);
         // negative, int-length, fract-length already set, so...
-        // As per #105, need separating space between root values; check here
-        if (_streamReadContext.inRoot()) {
-            _verifyRootSpace(ch);
-        }
         _setExpLength(expLen);
-        return _valueComplete(JsonToken.VALUE_NUMBER_FLOAT);
+        return _numberComplete(JsonToken.VALUE_NUMBER_FLOAT);
     }
 
     protected JsonToken _finishFloatFraction() throws JacksonException
@@ -1965,41 +2184,28 @@ public abstract class NonBlockingUtf8JsonParserBase
 
         // caller guarantees at least one char; also, sign-extension not needed here
         int ch = getNextSignedByteFromBuffer();
-        boolean loop = true;
-        while (loop) {
-            if (ch >= INT_0 && ch <= INT_9) {
-                ++fractLen;
-                if (outPtr >= outBuf.length) {
-                    outBuf = _textBuffer.expandCurrentSegment();
-                }
-                outBuf[outPtr++] = (char) ch;
-                if (_inputPtr >= _inputEnd) {
-                    _textBuffer.setCurrentLength(outPtr);
-                    _setFractLength(fractLen);
-                    return JsonToken.NOT_AVAILABLE;
-                }
-                ch = getNextSignedByteFromBuffer();
-            } else if ((ch | 0x22) == 'f') { // ~ fFdD
-                // For root level, better to report missing space error
-                if (_streamReadContext.inRoot()) {
-                    ch &= 0xFF;
-                    --_inputPtr; // push back so _verifyRootSpace can handle it
-                    _reportMissingRootWS(ch);
-                }
-                _reportUnexpectedNumberChar(ch, "JSON does not support parsing numbers that have 'f' or 'd' suffixes");
-            } else if (ch == INT_PERIOD) {
-                _reportUnexpectedNumberChar(ch, "Cannot parse number with more than one decimal point");
-            } else {
-                loop = false;
+        while (ch >= INT_0 && ch <= INT_9) {
+            ++fractLen;
+            if (outPtr >= outBuf.length) {
+                _streamReadConstraints.validateFPLength(_intLength + fractLen);
+                outBuf = _textBuffer.expandCurrentSegment();
             }
+            outBuf[outPtr++] = (char) ch;
+            if (_inputPtr >= _inputEnd) {
+                _textBuffer.setCurrentLength(outPtr);
+                _setFractLength(fractLen);
+                return _updateTokenToNA();
+            }
+            ch = getNextSignedByteFromBuffer();
         }
 
         // Ok, fraction done; what have we got next?
-        // must be followed by sequence of ints, one minimum
-        if (fractLen == 0) {
-            if (!isEnabled(JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS)) {
-                _reportUnexpectedNumberChar(ch, "Decimal point not followed by a digit");
-            }
+        ch &= 0xFF; // mask to unsigned 8-bit, as with `_startFloat()`
+        // must be followed by sequence of ints, one minimum (same as `_startFloat()`)
+        _verifyFractionDigits(fractLen, _intLength, ch);
+        // [core#679]: no second decimal point (same as `_startFloat()`)
+        if ((fractLen > 0) && (ch == INT_PERIOD)) {
+            _reportUnexpectedNumberChar(ch, "Cannot parse number with more than one decimal point");
         }
         _setFractLength(fractLen);
         _textBuffer.setCurrentLength(outPtr);
@@ -2010,7 +2216,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _expLength = 0;
             if (_inputPtr >= _inputEnd) {
                 _minorState = MINOR_NUMBER_EXPONENT_MARKER;
-                return JsonToken.NOT_AVAILABLE;
+                return _updateTokenToNA();
             }
             _minorState = MINOR_NUMBER_EXPONENT_DIGITS;
             return _finishFloatExponent(true, getNextUnsignedByteFromBuffer());
@@ -2021,11 +2227,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         _textBuffer.setCurrentLength(outPtr);
         // negative, int-length, fract-length already set, so...
         _expLength = 0;
-        // As per #105, need separating space between root values; check here
-        if (_streamReadContext.inRoot()) {
-            _verifyRootSpace(ch);
-        }
-        return _valueComplete(JsonToken.VALUE_NUMBER_FLOAT);
+        return _numberComplete(JsonToken.VALUE_NUMBER_FLOAT);
     }
 
     protected JsonToken _finishFloatExponent(boolean checkSign, int ch) throws JacksonException
@@ -2037,7 +2239,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 if (_inputPtr >= _inputEnd) {
                     _minorState = MINOR_NUMBER_EXPONENT_DIGITS;
                     _expLength = 0;
-                    return JsonToken.NOT_AVAILABLE;
+                    return _updateTokenToNA();
                 }
                 ch = getNextSignedByteFromBuffer();
             }
@@ -2050,13 +2252,14 @@ public abstract class NonBlockingUtf8JsonParserBase
         while (ch >= INT_0 && ch <= INT_9) {
             ++expLen;
             if (outPtr >= outBuf.length) {
+                _streamReadConstraints.validateFPLength(_intLength + _fractLength + expLen);
                 outBuf = _textBuffer.expandCurrentSegment();
             }
             outBuf[outPtr++] = (char) ch;
             if (_inputPtr >= _inputEnd) {
                 _textBuffer.setCurrentLength(outPtr);
                 _setExpLength(expLen);
-                return JsonToken.NOT_AVAILABLE;
+                return _updateTokenToNA();
             }
             ch = getNextSignedByteFromBuffer();
         }
@@ -2069,12 +2272,8 @@ public abstract class NonBlockingUtf8JsonParserBase
         --_inputPtr;
         _textBuffer.setCurrentLength(outPtr);
         // negative, int-length, fract-length already set, so...
-        // As per #105, need separating space between root values; check here
-        if (_streamReadContext.inRoot()) {
-            _verifyRootSpace(ch);
-        }
         _setExpLength(expLen);
-        return _valueComplete(JsonToken.VALUE_NUMBER_FLOAT);
+        return _numberComplete(JsonToken.VALUE_NUMBER_FLOAT);
     }
 
     /*
@@ -2093,18 +2292,18 @@ public abstract class NonBlockingUtf8JsonParserBase
         final int[] codes = _icLatin1;
         int ptr = _inputPtr;
 
-        int q0 = getByteFromBuffer(ptr++) & 0xFF;
+        int q0 = getUnsignedByteFromBuffer(ptr++);
         if (codes[q0] == 0) {
-            int i = getByteFromBuffer(ptr++) & 0xFF;
+            int i = getUnsignedByteFromBuffer(ptr++);
             if (codes[i] == 0) {
                 int q = (q0 << 8) | i;
-                i = getByteFromBuffer(ptr++) & 0xFF;
+                i = getUnsignedByteFromBuffer(ptr++);
                 if (codes[i] == 0) {
                     q = (q << 8) | i;
-                    i = getByteFromBuffer(ptr++) & 0xFF;
+                    i = getUnsignedByteFromBuffer(ptr++);
                     if (codes[i] == 0) {
                         q = (q << 8) | i;
-                        i = getByteFromBuffer(ptr++) & 0xFF;
+                        i = getUnsignedByteFromBuffer(ptr++);
                         if (codes[i] == 0) {
                             _quad1 = q;
                             return _parseMediumName(ptr, i);
@@ -2145,16 +2344,16 @@ public abstract class NonBlockingUtf8JsonParserBase
         final int[] codes = _icLatin1;
 
         // Ok, got 5 name bytes so far
-        int i = getByteFromBuffer(ptr++) & 0xFF;
+        int i = getUnsignedByteFromBuffer(ptr++);
         if (codes[i] == 0) {
             q2 = (q2 << 8) | i;
-            i = getByteFromBuffer(ptr++) & 0xFF;
+            i = getUnsignedByteFromBuffer(ptr++);
             if (codes[i] == 0) {
                 q2 = (q2 << 8) | i;
-                i = getByteFromBuffer(ptr++) & 0xFF;
+                i = getUnsignedByteFromBuffer(ptr++);
                 if (codes[i] == 0) {
                     q2 = (q2 << 8) | i;
-                    i = getByteFromBuffer(ptr++) & 0xFF;
+                    i = getUnsignedByteFromBuffer(ptr++);
                     if (codes[i] == 0) {
                         return _parseMediumName2(ptr, i, q2);
                     }
@@ -2188,7 +2387,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         final int[] codes = _icLatin1;
 
         // Got 9 name bytes so far
-        int i = getByteFromBuffer(ptr++) & 0xFF;
+        int i = getUnsignedByteFromBuffer(ptr++);
         if (codes[i] != 0) {
             if (i == INT_QUOTE) { // 9 bytes
                 _inputPtr = ptr;
@@ -2197,7 +2396,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             return null;
         }
         q3 = (q3 << 8) | i;
-        i = getByteFromBuffer(ptr++) & 0xFF;
+        i = getUnsignedByteFromBuffer(ptr++);
         if (codes[i] != 0) {
             if (i == INT_QUOTE) { // 10 bytes
                 _inputPtr = ptr;
@@ -2206,7 +2405,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             return null;
         }
         q3 = (q3 << 8) | i;
-        i = getByteFromBuffer(ptr++) & 0xFF;
+        i = getUnsignedByteFromBuffer(ptr++);
         if (codes[i] != 0) {
             if (i == INT_QUOTE) { // 11 bytes
                 _inputPtr = ptr;
@@ -2215,7 +2414,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             return null;
         }
         q3 = (q3 << 8) | i;
-        i = getByteFromBuffer(ptr++) & 0xFF;
+        i = getUnsignedByteFromBuffer(ptr++);
         if (i == INT_QUOTE) { // 12 bytes
             _inputPtr = ptr;
             return _findName(_quad1, q2, q3, 4);
@@ -2276,38 +2475,17 @@ public abstract class NonBlockingUtf8JsonParserBase
                 // Nope, escape sequence
                 ch = _decodeCharEscape();
                 if (ch < 0) { // method has set up state about escape sequence
-                    _minorState = MINOR_PROPERTY_NAME_ESCAPE;
-                    _minorStateAfterSplit = MINOR_PROPERTY_NAME;
-                    _quadLength = qlen;
-                    _pending32 = currQuad;
-                    _pendingBytes = currQuadBytes;
-                    return _updateTokenToNA();
+                    return _suspendNameEscape(MINOR_PROPERTY_NAME, qlen, currQuad, currQuadBytes);
                 }
             }
 
             // [jackson-core#1541]: Handle JSON-escaped surrogate pairs in field names
             if (ch >= 0xD800 && ch <= 0xDBFF) { // high surrogate
-                // Fast path: if we have enough bytes, decode inline
-                int remaining = _inputEnd - _inputPtr;
-                if (remaining >= 6) { // need \\uXXXX = 6 bytes
-                    if (getByteFromBuffer(_inputPtr) != INT_BACKSLASH) {
-                        _reportError("Broken surrogate pair in property name: expected '\\' to start low surrogate, got 0x"
-                                + Integer.toHexString(getByteFromBuffer(_inputPtr) & 0xFF));
-                    }
-                    ++_inputPtr;
-                    int lo = _decodeFastCharEscape();
-                    ch = _decodeSurrogate(ch, lo);
-                } else {
-                    // Slow path: save state and return NOT_AVAILABLE
-                    _pendingSurrogateInName = ch;
-                    _minorState = MINOR_PROPERTY_NAME_ESCAPE;
-                    _minorStateAfterSplit = MINOR_PROPERTY_NAME;
-                    _quadLength = qlen;
-                    _pending32 = currQuad;
-                    _pendingBytes = currQuadBytes;
-                    _quoted32 = 0;
-                    _quotedDigits = -2; // signal: need backslash for low surrogate
-                    return _updateTokenToNA();
+                // 09-Oct-2026, tatu: [core#1742] decode low surrogate here; only resumed via
+                //   _finishToken() if input runs out (no recursion)
+                ch = _decodeLowSurrogateInName(ch);
+                if (ch < 0) {
+                    return _suspendNameEscape(MINOR_PROPERTY_NAME, qlen, currQuad, currQuadBytes);
                 }
             } else if (ch >= 0xDC00 && ch <= 0xDFFF) { // lone low surrogate
                 _reportUnexpectedLowSurrogate(ch);
@@ -2382,7 +2560,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         }
         String name = _symbols.findName(quads, qlen);
         if (name == null) {
-            name = _addName(quads, qlen, currQuadBytes);
+            name = _decodeAndAddUTF8Name(_symbols, quads, qlen, currQuadBytes);
         }
         return _fieldComplete(name);
     }
@@ -2416,10 +2594,11 @@ public abstract class NonBlockingUtf8JsonParserBase
         }
         // allow unquoted names if feature enabled:
         if ((_formatReadFeatures & FEAT_MASK_ALLOW_UNQUOTED_NAMES) == 0) {
-         // !!! TODO: Decode UTF-8 characters properly...
-//            char c = (char) _decodeCharForError(ch);
-            char c = (char) ch;
-            _reportUnexpectedChar(c, "was expecting double-quote to start field name");
+            // 09-Oct-2026, tatu: [core#1748] Decode multi-byte UTF-8 char, as blocking parsers do
+            if (ch > 0x7F) {
+                ch = _decodeCharForError(ch);
+            }
+            _reportUnexpectedChar(ch, "was expecting double-quote to start field name");
         }
         // Also: note that although we use a different table here, it does NOT handle UTF-8
         // decoding. It'll just pass those high-bit codes as acceptable for later decoding.
@@ -2453,7 +2632,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _minorState = MINOR_PROPERTY_UNQUOTED_NAME;
                 return _updateTokenToNA();
             }
-            int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+            int ch = getUnsignedByteFromBuffer(_inputPtr);
             if (codes[ch] != 0) {
                 break;
             }
@@ -2476,13 +2655,11 @@ public abstract class NonBlockingUtf8JsonParserBase
             if (qlen >= quads.length) {
                 _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
             }
-            quads[qlen++] = currQuad;
+            // 09-Oct-2026, tatu: [core#1748] must pad, as with quoted names, to avoid
+            //   [core#148] collisions
+            quads[qlen++] = _padLastQuad(currQuad, currQuadBytes);
         }
-        String name = _symbols.findName(quads, qlen);
-        if (name == null) {
-            name = _addName(quads, qlen, currQuadBytes);
-        }
-        return _fieldComplete(name);
+        return _fieldComplete(_findOrAddUnquotedUTF8Name(_symbols, quads, qlen, currQuadBytes));
     }
 
     private JsonToken _finishAposName(int qlen, int currQuad, int currQuadBytes)
@@ -2512,40 +2689,15 @@ public abstract class NonBlockingUtf8JsonParserBase
                     // Nope, escape sequence
                     ch = _decodeCharEscape();
                     if (ch < 0) { // method has set up state about escape sequence
-                        _minorState = MINOR_PROPERTY_NAME_ESCAPE;
-                        _minorStateAfterSplit = MINOR_PROPERTY_APOS_NAME;
-                        _quadLength = qlen;
-                        _pending32 = currQuad;
-                        _pendingBytes = currQuadBytes;
-                        return _updateTokenToNA();
+                        return _suspendNameEscape(MINOR_PROPERTY_APOS_NAME, qlen, currQuad, currQuadBytes);
                     }
                 }
                 // [jackson-core#1541]: Handle JSON-escaped surrogate pairs in field names
                 if (ch >= 0xD800 && ch <= 0xDBFF) { // high surrogate
-                    int remaining = _inputEnd - _inputPtr;
-                    if (remaining >= 6) { // need \\uXXXX = 6 bytes
-                        if (getByteFromBuffer(_inputPtr) != INT_BACKSLASH) {
-                            _reportError("Broken surrogate pair in property name: expected '\\' to start low surrogate, got 0x"
-                                    + Integer.toHexString(getByteFromBuffer(_inputPtr) & 0xFF));
-                        }
-                        ++_inputPtr;
-                        int lo = _decodeFastCharEscape();
-                        if (lo < 0xDC00 || lo > 0xDFFF) {
-                            _reportError(String.format(
-                                    "Broken surrogate pair in property name: expected low surrogate (DC00-DFFF), got %04X", lo));
-                        }
-                        ch = 0x10000 + ((ch - 0xD800) << 10) + (lo - 0xDC00);
-                    } else {
-                        // Slow path: save state and return NOT_AVAILABLE
-                        _pendingSurrogateInName = ch;
-                        _minorState = MINOR_PROPERTY_NAME_ESCAPE;
-                        _minorStateAfterSplit = MINOR_PROPERTY_APOS_NAME;
-                        _quadLength = qlen;
-                        _pending32 = currQuad;
-                        _pendingBytes = currQuadBytes;
-                        _quoted32 = 0;
-                        _quotedDigits = -2; // signal: need backslash for low surrogate
-                        return _updateTokenToNA();
+                    // 09-Oct-2026, tatu: [core#1742] see _parseEscapedName()
+                    ch = _decodeLowSurrogateInName(ch);
+                    if (ch < 0) {
+                        return _suspendNameEscape(MINOR_PROPERTY_APOS_NAME, qlen, currQuad, currQuadBytes);
                     }
                 } else if (ch >= 0xDC00 && ch <= 0xDFFF) { // lone low surrogate
                     _reportUnexpectedLowSurrogate(ch);
@@ -2630,53 +2782,34 @@ public abstract class NonBlockingUtf8JsonParserBase
         }
         String name = _symbols.findName(quads, qlen);
         if (name == null) {
-            name = _addName(quads, qlen, currQuadBytes);
+            name = _decodeAndAddUTF8Name(_symbols, quads, qlen, currQuadBytes);
         }
         return _fieldComplete(name);
     }
 
+    // NOTE: only called from _finishToken(), for MINOR_PROPERTY_NAME_ESCAPE
     protected final JsonToken _finishPropertyWithEscape() throws JacksonException
     {
         int ch;
 
         // [jackson-core#1541]: Check if we have a pending high surrogate
         if (_pendingSurrogateInName != 0) {
-            // We have a high surrogate saved, now need to decode the low surrogate escape
-            if (_quotedDigits == -2) {
-                // Need to read the backslash first
-                if (_inputPtr >= _inputEnd) {
-                    return JsonToken.NOT_AVAILABLE;
-                }
-                int b = getNextUnsignedByteFromBuffer();
-                if (b != INT_BACKSLASH) {
-                    _reportError("Broken surrogate pair in property name: expected '\\' to start low surrogate, got 0x"
-                            + Integer.toHexString(b));
-                }
-                // Now start decoding the escape sequence
-                _quotedDigits = -1; // signal: expecting char after backslash
-                _quoted32 = 0;
-            }
-            ch = _decodeSplitEscaped(_quoted32, _quotedDigits);
+            ch = _finishLowSurrogateInName();
             if (ch < 0) {
-                _minorState = MINOR_PROPERTY_NAME_ESCAPE;
-                return JsonToken.NOT_AVAILABLE;
+                return _updateTokenToNA();
             }
-            ch = _decodeSurrogate(_pendingSurrogateInName, ch);
-            _pendingSurrogateInName = 0;
         } else {
             // Normal path: finish decoding the escape
             ch = _decodeSplitEscaped(_quoted32, _quotedDigits);
             if (ch < 0) { // ... if possible
-                _minorState = MINOR_PROPERTY_NAME_ESCAPE;
-                return JsonToken.NOT_AVAILABLE;
+                return _updateTokenToNA();
             }
-            // [jackson-core#1541]: Check if decoded value is a high surrogate
+            // [jackson-core#1541]: high surrogate - need low surrogate as well
             if (ch >= 0xD800 && ch <= 0xDBFF) {
-                _pendingSurrogateInName = ch;
-                _quoted32 = 0;
-                _quotedDigits = -2; // signal: need backslash for low surrogate
-                _minorState = MINOR_PROPERTY_NAME_ESCAPE;
-                return _finishPropertyWithEscape(); // recurse to handle the low surrogate
+                ch = _decodeLowSurrogateInName(ch);
+                if (ch < 0) {
+                    return _updateTokenToNA();
+                }
             } else if (ch >= 0xDC00 && ch <= 0xDFFF) {
                 _reportUnexpectedLowSurrogate(ch);
             }
@@ -2741,6 +2874,62 @@ public abstract class NonBlockingUtf8JsonParserBase
         return _parseEscapedName(_quadLength, currQuad, currQuadBytes);
     }
 
+    // Called when input ends within escape sequence in a name
+    private JsonToken _suspendNameEscape(int minorStateAfterSplit,
+            int qlen, int currQuad, int currQuadBytes)
+    {
+        _minorState = MINOR_PROPERTY_NAME_ESCAPE;
+        _minorStateAfterSplit = minorStateAfterSplit;
+        _quadLength = qlen;
+        _pending32 = currQuad;
+        _pendingBytes = currQuadBytes;
+        return _updateTokenToNA();
+    }
+
+    /**
+     * Method called after decoding high surrogate escape in a name, to decode
+     * the following low surrogate escape.
+     *
+     * @return Combined code point; or -1 if input ran out (state saved to resume
+     *    via {@link #_finishLowSurrogateInName})
+     */
+    private int _decodeLowSurrogateInName(int highSurrogate) throws JacksonException
+    {
+        _pendingSurrogateInName = highSurrogate;
+        _quoted32 = 0;
+        _quotedDigits = QUOTED_BEFORE_LOW_SURROGATE;
+        return _finishLowSurrogateInName();
+    }
+
+    private int _finishLowSurrogateInName() throws JacksonException
+    {
+        // Clear up-front so failures below do not leave stale state; restored if suspending
+        final int highSurrogate = _pendingSurrogateInName;
+        _pendingSurrogateInName = 0;
+        if (_quotedDigits == QUOTED_BEFORE_LOW_SURROGATE) {
+            // Need to read the backslash that starts the low surrogate escape
+            if (_inputPtr >= _inputEnd) {
+                _pendingSurrogateInName = highSurrogate;
+                return -1;
+            }
+            int b = getNextUnsignedByteFromBuffer();
+            if (b != INT_BACKSLASH) {
+                _reportError("Broken surrogate pair in property name: expected '\\' to start low surrogate, got 0x"
+                        + Integer.toHexString(b));
+            }
+            _quotedDigits = QUOTED_AFTER_BACKSLASH;
+            _quoted32 = 0;
+        }
+        // Nothing after backslash read yet? Can use fast path if fully buffered
+        int ch = (_quotedDigits == QUOTED_AFTER_BACKSLASH) ? _decodeCharEscape()
+                : _decodeSplitEscaped(_quoted32, _quotedDigits);
+        if (ch < 0) {
+            _pendingSurrogateInName = highSurrogate;
+            return -1;
+        }
+        return _decodeSurrogate(highSurrogate, ch);
+    }
+
     private int _decodeSplitEscaped(int value, int bytesRead) throws JacksonException
     {
         if (_inputPtr >= _inputEnd) {
@@ -2748,8 +2937,15 @@ public abstract class NonBlockingUtf8JsonParserBase
             _quotedDigits = bytesRead;
             return -1;
         }
+        // within multi-byte UTF-8 character after backslash?
+        if (bytesRead == QUOTED_UTF8_LEAD) {
+            return _decodeEscapedUTF8Second(value, _utf8ContinuationCount(value));
+        }
+        if (bytesRead < QUOTED_UTF8_LEAD) {
+            return _decodeEscapedUTF8(value, QUOTED_UTF8_LEAD - bytesRead);
+        }
         int c = getNextSignedByteFromBuffer();
-        if (bytesRead == -1) { // expecting first char after backslash
+        if (bytesRead == QUOTED_AFTER_BACKSLASH) { // expecting first char after backslash
             switch (c) {
                 // First, ones that are mapped
             case 'b':
@@ -2773,12 +2969,10 @@ public abstract class NonBlockingUtf8JsonParserBase
                 break;
 
             default:
-                {
-                 // !!! TODO: Decode UTF-8 characters properly...
-    //              char ch = (char) _decodeCharForError(c);
-                    char ch = (char) c;
-                    return _handleUnrecognizedCharacterEscape(ch);
+                if (c < 0) {
+                    return _startEscapedUTF8(c & 0xFF);
                 }
+                return _handleUnrecognizedCharacterEscape((char) c);
             }
             if (_inputPtr >= _inputEnd) {
                 _quotedDigits = 0;
@@ -2792,7 +2986,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         while (true) {
             int digit = CharTypes.charToHex(c);
             if (digit < 0) {
-                _reportUnexpectedChar(c & 0xFF, "expected a hex-digit for character escape sequence");
+                _reportUnexpectedChar(_decodeCharForError(c), "expected a hex-digit for character escape sequence");
             }
             value = (value << 4) | digit;
             if (++bytesRead == 4) {
@@ -2822,7 +3016,7 @@ public abstract class NonBlockingUtf8JsonParserBase
 
         final int max = Math.min(_inputEnd, (ptr + outBuf.length));
         while (ptr < max) {
-            int c = getByteFromBuffer(ptr) & 0xFF;
+            int c = getUnsignedByteFromBuffer(ptr);
             if (codes[c] != 0) {
                 if (c == INT_QUOTE) {
                     _inputPtr = ptr+1;
@@ -2870,7 +3064,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                     _inputEnd,
                     InternalJacksonUtil.addOverflowSafe(ptr, outBuf.length - outPtr));
                 while (ptr < max) {
-                    c = getByteFromBuffer(ptr++) & 0xFF;
+                    c = getUnsignedByteFromBuffer(ptr++);
                     if (codes[c] != 0) {
                         break ascii_loop;
                     }
@@ -2904,14 +3098,15 @@ public abstract class NonBlockingUtf8JsonParserBase
                     ptr = _inputPtr;
                     break;
                 case 2: // 2-byte UTF
-                    c = _decodeUTF8_2(c, getByteFromBuffer(ptr++));
+                    // 19-Oct-2026, tatu: [core#1782] pass `ptr` (past sequence) for error location
+                    c = _decodeUTF8_2(c, getByteFromBuffer(ptr++), ptr);
                     break;
                 case 3: // 3-byte UTF
-                    c = _decodeUTF8_3(c, getByteFromBuffer(ptr++), getByteFromBuffer(ptr++));
+                    c = _decodeUTF8_3(c, getByteFromBuffer(ptr++), getByteFromBuffer(ptr++), ptr);
                     break;
                 case 4: // 4-byte UTF
                     c = _decodeUTF8_4(c, getByteFromBuffer(ptr++), getByteFromBuffer(ptr++),
-                            getByteFromBuffer(ptr++));
+                            getByteFromBuffer(ptr++), ptr);
                     // Let's add first part right away:
                     outBuf[outPtr++] = (char) (0xD800 | (c >> 10));
                     if (outPtr >= outBuf.length) {
@@ -2922,13 +3117,8 @@ public abstract class NonBlockingUtf8JsonParserBase
                     // And let the other char output down below
                     break;
                 default:
-                    if (c < INT_SPACE) {
-                        // Note: call can now actually return (to allow unquoted linefeeds)
-                        _throwUnquotedSpace(c, "string value");
-                    } else {
-                        // Is this good enough error message?
-                        _reportInvalidChar(c);
-                    }
+                    _inputPtr = ptr; // for location, row tracking
+                    _handleInvalidStringChar(c);
             }
             // Need more room?
             if (outPtr >= outBuf.length) {
@@ -2949,7 +3139,7 @@ public abstract class NonBlockingUtf8JsonParserBase
 
         final int max = Math.min(_inputEnd, (ptr + outBuf.length));
         while (ptr < max) {
-            int c = getByteFromBuffer(ptr) & 0xFF;
+            int c = getUnsignedByteFromBuffer(ptr);
             if (c == INT_APOS) {
                 _inputPtr = ptr+1;
                 _textBuffer.setCurrentLength(outPtr);
@@ -2995,7 +3185,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                     _inputEnd,
                     InternalJacksonUtil.addOverflowSafe(ptr, outBuf.length - outPtr));
                 while (ptr < max) {
-                    c = getByteFromBuffer(ptr++) & 0xFF;
+                    c = getUnsignedByteFromBuffer(ptr++);
                     if ((codes[c] != 0) && (c != INT_QUOTE)) {
                         break ascii_loop;
                     }
@@ -3029,14 +3219,15 @@ public abstract class NonBlockingUtf8JsonParserBase
                     ptr = _inputPtr;
                     break;
                 case 2: // 2-byte UTF
-                    c = _decodeUTF8_2(c, getByteFromBuffer(ptr++));
+                    // 19-Oct-2026, tatu: [core#1782] pass `ptr` (past sequence) for error location
+                    c = _decodeUTF8_2(c, getByteFromBuffer(ptr++), ptr);
                     break;
                 case 3: // 3-byte UTF
-                    c = _decodeUTF8_3(c, getByteFromBuffer(ptr++), getByteFromBuffer(ptr++));
+                    c = _decodeUTF8_3(c, getByteFromBuffer(ptr++), getByteFromBuffer(ptr++), ptr);
                     break;
                 case 4: // 4-byte UTF
                     c = _decodeUTF8_4(c, getByteFromBuffer(ptr++), getByteFromBuffer(ptr++),
-                            getByteFromBuffer(ptr++));
+                            getByteFromBuffer(ptr++), ptr);
                     // Let's add first part right away:
                     outBuf[outPtr++] = (char) (0xD800 | (c >> 10));
                     if (outPtr >= outBuf.length) {
@@ -3047,13 +3238,8 @@ public abstract class NonBlockingUtf8JsonParserBase
                     // And let the other char output down below
                     break;
                 default:
-                    if (c < INT_SPACE) {
-                        // Note: call can now actually return (to allow unquoted linefeeds)
-                        _throwUnquotedSpace(c, "string value");
-                    } else {
-                        // Is this good enough error message?
-                        _reportInvalidChar(c);
-                    }
+                    _inputPtr = ptr; // for location, row tracking
+                    _handleInvalidStringChar(c);
             }
             // Need more room?
             if (outPtr >= outBuf.length) {
@@ -3070,7 +3256,7 @@ public abstract class NonBlockingUtf8JsonParserBase
     {
         switch (type) {
         case 1:
-            c = _decodeSplitEscaped(0, -1);
+            c = _decodeSplitEscaped(0, QUOTED_AFTER_BACKSLASH);
             if (c < 0) {
                 _minorState = MINOR_VALUE_STRING_ESCAPE;
                 return false;
@@ -3079,8 +3265,8 @@ public abstract class NonBlockingUtf8JsonParserBase
             return true;
         case 2: // 2-byte UTF; easy, either got both, or just miss one
             if (gotNext) {
-                // NOTE: always succeeds, no need to check
-                c = _decodeUTF8_2(c, getNextSignedByteFromBuffer());
+                // NOTE: never needs more input (but throws if second byte is invalid)
+                c = _decodeUTF8_2(c, getNextSignedByteFromBuffer(), _inputPtr);
                 _textBuffer.append((char) c);
                 return true;
             }
@@ -3106,16 +3292,22 @@ public abstract class NonBlockingUtf8JsonParserBase
             _minorState = MINOR_VALUE_STRING_UTF8_4;
             return false;
         default:
-            if (c < INT_SPACE) {
-                // Note: call can now actually return (to allow unquoted linefeeds)
-                _throwUnquotedSpace(c, "string value");
-            } else {
-                // Is this good enough error message?
-                _reportInvalidChar(c);
-            }
+            _handleInvalidStringChar(c);
             _textBuffer.append((char) c);
             return true;
         }
+    }
+
+    @Override // @since 2.21.8
+    protected void _handleLinefeedInString(int c)
+    {
+        // Like "_skipWS()": '\r' tracked separately, to handle "\r\n"
+        if (c == INT_LF) {
+            ++_currInputRow;
+        } else {
+            ++_currInputRowAlt;
+        }
+        _currInputRowStart = _inputPtr;
     }
 
     private final boolean _decodeSplitUTF8_3(int prev, int prevCount, int next)
@@ -3138,10 +3330,7 @@ public abstract class NonBlockingUtf8JsonParserBase
             _reportInvalidOther(next & 0xFF, _inputPtr);
         }
         int c = (prev << 6) | (next & 0x3F);
-        // [jackson-core#363]: Surrogates (0xD800 - 0xDFFF) are illegal in UTF-8
-        if (c >= 0xD800 && c <= 0xDFFF) {
-            _reportInvalidUTF8Surrogate(c);
-        }
+        _verifyUTF8CodePoint3(c, _inputPtr);
         _textBuffer.append((char) c);
         return true;
     }
@@ -3156,6 +3345,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 _reportInvalidOther(next & 0xFF, _inputPtr);
             }
             prev = (prev << 6) | (next & 0x3F);
+            _verifyUtf8_4Range(prev);
             if (_inputPtr >= _inputEnd) {
                 _minorState = MINOR_VALUE_STRING_UTF8_4;
                 _pending32 = prev;
@@ -3165,6 +3355,8 @@ public abstract class NonBlockingUtf8JsonParserBase
             prevCount = 2;
             next = getNextSignedByteFromBuffer();
         }
+        // 10-Oct-2026, tatu: [core#1753] If suspended with `prevCount` of 2 or 3,
+        //   range was already verified above
         if (prevCount == 2) {
             if ((next & 0xC0) != 0x080) {
                 _reportInvalidOther(next & 0xFF, _inputPtr);
@@ -3181,7 +3373,9 @@ public abstract class NonBlockingUtf8JsonParserBase
         if ((next & 0xC0) != 0x080) {
             _reportInvalidOther(next & 0xFF, _inputPtr);
         }
-        int c = ((prev << 6) | (next & 0x3F)) - 0x10000;
+        int c = (prev << 6) | (next & 0x3F);
+        _verifyUTF8CodePoint4(c, _inputPtr);
+        c -= 0x10000;
         // Let's add first part right away:
         _textBuffer.append((char) (0xD800 | (c >> 10)));
         c = 0xDC00 | (c & 0x3FF);
@@ -3200,7 +3394,7 @@ public abstract class NonBlockingUtf8JsonParserBase
     {
         int left = _inputEnd - _inputPtr;
         if (left < 5) { // offline boundary-checking case:
-            return _decodeSplitEscaped(0, -1);
+            return _decodeSplitEscaped(0, QUOTED_AFTER_BACKSLASH);
         }
         return _decodeFastCharEscape();
     }
@@ -3231,12 +3425,15 @@ public abstract class NonBlockingUtf8JsonParserBase
             break;
 
         default:
-            {
-             // !!! TODO: Decode UTF-8 characters properly...
-//              char ch = (char) _decodeCharForError(c);
-                char ch = (char) c;
-                return _handleUnrecognizedCharacterEscape(ch);
+            if (c < 0) {
+                c = _startEscapedUTF8(c & 0xFF);
+                // callers ensure at least 4 bytes after backslash, so cannot suspend
+                if (c < 0) {
+                    _throwInternal();
+                }
+                return c;
             }
+            return _handleUnrecognizedCharacterEscape((char) c);
         }
 
         int ch = getNextSignedByteFromBuffer();
@@ -3260,7 +3457,7 @@ public abstract class NonBlockingUtf8JsonParserBase
                 }
             }
         }
-        _reportUnexpectedChar(ch & 0xFF, "expected a hex-digit for character escape sequence");
+        _reportUnexpectedChar(_decodeCharForError(ch), "expected a hex-digit for character escape sequence");
         return -1;
     }
 
@@ -3270,78 +3467,104 @@ public abstract class NonBlockingUtf8JsonParserBase
     /**********************************************************************
      */
 
-    private final int _decodeUTF8_2(int c, int d) throws JacksonException
+    // 10-Oct-2026, tatu: [core#1756] Decodes (possibly split) multi-byte UTF-8 character
+    //   after backslash, like blocking parsers do ([core#1744]). If input runs out,
+    //   suspends with `_quotedDigits` of `QUOTED_UTF8_LEAD` (before first continuation
+    //   byte, checked against lead byte for overlong encodings) or `QUOTED_UTF8_LEAD - n`
+    private int _startEscapedUTF8(int lead) throws JacksonException
+    {
+        final int needed = _utf8ContinuationCount(lead);
+        if (needed < 0) {
+            _reportInvalidInitial(lead);
+            return -1; // never gets here
+        }
+        if (_inputPtr >= _inputEnd) {
+            _quoted32 = lead;
+            _quotedDigits = QUOTED_UTF8_LEAD;
+            return -1;
+        }
+        return _decodeEscapedUTF8Second(lead, needed);
+    }
+
+    // Decodes first continuation byte (second byte) of multi-byte UTF-8 character
+    // after backslash, with valid lead byte (and `needed` continuation bytes);
+    // caller ensures it is available
+    private int _decodeEscapedUTF8Second(int lead, int needed) throws JacksonException
+    {
+        int d = getNextUnsignedByteFromBuffer();
+        if ((d & 0xC0) != 0x080) {
+            _reportInvalidOther(d, _inputPtr);
+        }
+        _verifyUTF8NotOverlong(lead, d);
+        int value = ((lead & (0x3F >> needed)) << 6) | (d & 0x3F);
+        if (needed == 1) {
+            return _handleEscapedUTF8Char(value);
+        }
+        return _decodeEscapedUTF8(value, needed - 1);
+    }
+
+    private int _decodeEscapedUTF8(int value, int remaining) throws JacksonException
+    {
+        do {
+            if (_inputPtr >= _inputEnd) {
+                _quoted32 = value;
+                _quotedDigits = QUOTED_UTF8_LEAD - remaining;
+                return -1;
+            }
+            int d = getNextUnsignedByteFromBuffer();
+            if ((d & 0xC0) != 0x080) {
+                _reportInvalidOther(d, _inputPtr);
+            }
+            value = (value << 6) | (d & 0x3F);
+        } while (--remaining > 0);
+        return _handleEscapedUTF8Char(value);
+    }
+
+    // 10-Oct-2026, tatu: [core#1753] `ptr` (end of sequence) passed separately as
+    //   fast-path callers do not sync `_inputPtr`; only set for error reporting, to
+    //   point right after offending byte (same as blocking and split-input decoding)
+    private final int _decodeUTF8_2(int c, int d, int ptr) throws JacksonException
     {
         if ((d & 0xC0) != 0x080) {
-            _reportInvalidOther(d & 0xFF, _inputPtr);
+            _reportInvalidOther(d & 0xFF, ptr);
         }
         return ((c & 0x1F) << 6) | (d & 0x3F);
     }
 
-    private final int _decodeUTF8_3(int c, int d, int e) throws JacksonException
+    private final int _decodeUTF8_3(int c, int d, int e, int ptr) throws JacksonException
     {
         c &= 0x0F;
         if ((d & 0xC0) != 0x080) {
-            _reportInvalidOther(d & 0xFF, _inputPtr);
+            _reportInvalidOther(d & 0xFF, ptr - 1);
         }
         c = (c << 6) | (d & 0x3F);
         if ((e & 0xC0) != 0x080) {
-            _reportInvalidOther(e & 0xFF, _inputPtr);
+            _reportInvalidOther(e & 0xFF, ptr);
         }
         c = (c << 6) | (e & 0x3F);
-        // [jackson-core#363]: Surrogates (0xD800 - 0xDFFF) are illegal in UTF-8
-        if (c >= 0xD800 && c <= 0xDFFF) {
-            _reportInvalidUTF8Surrogate(c);
-        }
+        _verifyUTF8CodePoint3(c, ptr);
         return c;
     }
 
     // @return Character value <b>minus 0x10000</c>; this so that caller
     //    can readily expand it to actual surrogates
-    private final int _decodeUTF8_4(int c, int d, int e, int f) throws JacksonException
+    private final int _decodeUTF8_4(int c, int d, int e, int f, int ptr) throws JacksonException
     {
         if ((d & 0xC0) != 0x080) {
-            _reportInvalidOther(d & 0xFF, _inputPtr);
+            _reportInvalidOther(d & 0xFF, ptr - 2);
         }
         c = ((c & 0x07) << 6) | (d & 0x3F);
+        _verifyUtf8_4Range(c, ptr - 2);
         if ((e & 0xC0) != 0x080) {
-            _reportInvalidOther(e & 0xFF, _inputPtr);
+            _reportInvalidOther(e & 0xFF, ptr - 1);
         }
         c = (c << 6) | (e & 0x3F);
         if ((f & 0xC0) != 0x080) {
-            _reportInvalidOther(f & 0xFF, _inputPtr);
+            _reportInvalidOther(f & 0xFF, ptr);
         }
-        return ((c << 6) | (f & 0x3F)) - 0x10000;
-    }
-
-    /**
-     * Method called to verify that a root-level value is followed by a space
-     * token (or EOF).
-     *<p>
-     * NOTE: caller MUST ensure there is at least one character available;
-     * and that input pointer is AT given char (not past)
-     *
-     * @param ch Character after number value
-     *
-     * @throws JacksonException for decoding problems (invalid white space)
-     */
-    private final void _verifyRootSpace(int ch) throws JacksonException
-    {
-        // caller had not yet advanced, so advance now
-        ++_inputPtr;
-        switch (ch) {
-        case ' ':
-        case '\t':
-            return;
-        case '\r':
-            --_inputPtr;
-            return;
-        case '\n':
-            ++_currInputRow;
-            _currInputRowStart = _inputPtr;
-            return;
-        }
-        _reportMissingRootWS(ch);
+        c = (c << 6) | (f & 0x3F);
+        _verifyUTF8CodePoint4(c, ptr);
+        return c - 0x10000;
     }
 
     /*

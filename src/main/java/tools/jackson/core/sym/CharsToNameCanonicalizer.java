@@ -111,6 +111,8 @@ public final class CharsToNameCanonicalizer
      */
     protected final AtomicReference<TableInfo> _tableInfo;
 
+    private final TableInfo _parentTableInfo;
+
     /**
      * Constraints used by {@link TokenStreamFactory} that uses
      * this canonicalizer.
@@ -223,6 +225,12 @@ public final class CharsToNameCanonicalizer
      */
     protected BitSet _overflows;
 
+    /**
+     * Flag set if any collision bucket has overflowed: unlike {@link #_overflows},
+     * not cleared on rehash. Tables with overflows are not merged into the root.
+     */
+    private boolean _hadOverflow;
+
     /*
     /**********************************************************
     /* Life-cycle: constructors
@@ -236,6 +244,7 @@ public final class CharsToNameCanonicalizer
             int seed)
     {
         _parent = null;
+        _parentTableInfo = null;
         _seed = seed;
         _streamReadConstraints = src;
 
@@ -259,6 +268,7 @@ public final class CharsToNameCanonicalizer
             TableInfo parentState)
     {
         _parent = parent;
+        _parentTableInfo = parentState;
         _streamReadConstraints = src;
         _seed = seed;
         _tableInfo = null; // not used by child tables
@@ -353,8 +363,11 @@ public final class CharsToNameCanonicalizer
         if (!maybeDirty()) { return; }
 
         // we will try to merge if child table has new entries
-        if (_parent != null && _canonicalize) { // canonicalize set to false if max size was reached
-            _parent.mergeChild(new TableInfo(this));
+        // (canonicalize set to false if max size was reached)
+        // 23-Nov-2026, tatu: [core#1835] nor if collision chain overflowed: would leave
+        //   long collision chain in root, inherited by all later tables
+        if (_parent != null && _canonicalize && !_hadOverflow) {
+            _parent.mergeChild(_parentTableInfo, new TableInfo(this));
             // Let's also mark this instance as dirty, so that just in
             // case release was too early, there's no corruption of possibly shared data.
             _hashShared = true;
@@ -368,25 +381,19 @@ public final class CharsToNameCanonicalizer
      * Note that caller has to make sure symbol table passed in is
      * really a child or sibling of this symbol table.
      */
-    private void mergeChild(TableInfo childState)
+    private void mergeChild(TableInfo parentState, TableInfo childState)
     {
-        final int childCount = childState.size;
-        TableInfo currState = _tableInfo.get();
-
-        // Should usually grow; but occasionally could also shrink if (but only if)
-        // collision list overflow ends up clearing some collision lists.
-        if (childCount == currState.size) {
-            return;
-        }
         // One caveat: let's try to avoid problems with  degenerate cases of documents with
         // generated "random" names: for these, symbol tables would bloat indefinitely.
         // One way to do this is to just purge tables if they grow
         // too large, and that's what we'll do here.
-        if (childCount > MAX_ENTRIES_FOR_REUSE) {
-            // At any rate, need to clean up the tables
+        if (childState.size > MAX_ENTRIES_FOR_REUSE) {
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);
         }
-        _tableInfo.compareAndSet(currState, childState);
+        // Only replace the exact state this child was forked from: if another child has
+        // merged in the meantime, its table is newer and ours is simply dropped rather
+        // than clobbering it (which could lose names, or shrink the table).
+        _tableInfo.compareAndSet(parentState, childState);
     }
 
     /*
@@ -425,7 +432,7 @@ public final class CharsToNameCanonicalizer
      * @since 3.2
      */
     public boolean willInternStrings() {
-        return JsonFactory.Feature.INTERN_PROPERTY_NAMES.enabledIn(_factoryFeatures);
+        return _canonicalize && JsonFactory.Feature.INTERN_PROPERTY_NAMES.enabledIn(_factoryFeatures);
     }
 
     /**
@@ -538,7 +545,6 @@ public final class CharsToNameCanonicalizer
         if (JsonFactory.Feature.INTERN_PROPERTY_NAMES.enabledIn(_factoryFeatures)) {
             newSymbol = InternCache.instance.intern(newSymbol);
         }
-        ++_size;
         // Ok; do we need to add primary entry, or a bucket?
         if (_symbols[index] == null) {
             _symbols[index] = newSymbol;
@@ -555,6 +561,9 @@ public final class CharsToNameCanonicalizer
                 _longestCollisionList = Math.max(collLen, _longestCollisionList);
             }
         }
+        // 23-Nov-2026, tatu: [core#1835] Increment only after possible failure
+        //   in `_handleSpillOverflow()`, to keep `_size` consistent
+        ++_size;
         return newSymbol;
     }
 
@@ -567,18 +576,20 @@ public final class CharsToNameCanonicalizer
      */
     private void _handleSpillOverflow(int bucketIndex, Bucket newBucket, int mainIndex)
     {
+        _hadOverflow = true;
         if (_overflows == null) {
             _overflows = new BitSet();
             _overflows.set(bucketIndex);
         } else {
             if (_overflows.get(bucketIndex)) {
                 // Has happened once already for this bucket index, so probably not coincidental...
+                // Stop canonicalizing as safety measure (so as not to cause problems with PermGen).
+                // 22-Nov-2026, tatu: [core#1835] Must be done before failing as well, so that
+                //   release() won't merge this (inconsistent) table into the root
+                _canonicalize = false;
                 if (JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW.enabledIn(_factoryFeatures)) {
                     _reportTooManyCollisions(MAX_COLL_CHAIN_LENGTH);
                 }
-                // but even if we don't fail, we will stop canonicalizing as safety measure
-                // (so as not to cause problems with PermGen)
-                _canonicalize = false;
             } else {
                 _overflows.set(bucketIndex);
             }

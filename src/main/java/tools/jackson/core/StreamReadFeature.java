@@ -87,7 +87,8 @@ public enum StreamReadFeature
      * with reference to source or not. If source reference is included, its type and contents
      * are included when `toString()` method is called (most notably when printing out parse
      * exception with that location information). If feature is disabled, no source reference
-     * is passed and source is only indicated as "REDACTED".
+     * is passed and source is only indicated as "REDACTED", unless
+     * {@link #INCLUDE_REDACTION_NOTE_IN_LOCATION} is also disabled.
      *<p>
      * Most common reason for disabling this feature is to avoid leaking
      * internal information; this may be done for security reasons.
@@ -109,6 +110,11 @@ public enum StreamReadFeature
      *<p>
      * This setting is enabled by default (since 3.0) so that {@code FastDoubleParser}
      * implementation is used.
+     *<p>
+     * NOTE: disabling this feature does not fully avoid {@code FastDoubleParser} for
+     * {@code BigDecimal}: values of 200 characters or longer (500 before Jackson 3.3)
+     * are always decoded with it, since the JDK parser is much slower for such values.
+     * {@code BigInteger} decoding has no such exception.
      */
     USE_FAST_BIG_NUMBER_PARSER(true),
 
@@ -121,6 +127,21 @@ public enum StreamReadFeature
      * implementation is used.
      */
     USE_FAST_DOUBLE_PARSER(true),
+
+    /**
+     * Feature that determines whether textual representation of a location
+     * includes a "Source: REDACTED" note when {@link #INCLUDE_SOURCE_IN_LOCATION}
+     * is disabled. If this feature is also disabled, the "Source" part is omitted
+     * altogether and only line/column/offset information is shown
+     * (for example {@code [line: 4, column: 18]}).
+     *<p>
+     * Has no effect if {@link #INCLUDE_SOURCE_IN_LOCATION} is enabled.
+     *<p>
+     * Feature is enabled by default.
+     *
+     * @since 3.4
+     */
+    INCLUDE_REDACTION_NOTE_IN_LOCATION(true),
     ;
 
     /**

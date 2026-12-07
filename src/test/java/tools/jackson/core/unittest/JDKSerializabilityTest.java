@@ -20,6 +20,7 @@ import tools.jackson.core.exc.StreamWriteException;
 import tools.jackson.core.io.ContentReference;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.util.DefaultPrettyPrinter;
+import tools.jackson.core.util.BufferRecycler;
 import tools.jackson.core.util.JsonRecyclerPools;
 import tools.jackson.core.util.RecyclerPool;
 
@@ -117,6 +118,10 @@ class JDKSerializabilityTest
 
         assertEquals(loc.getLineNr(), loc2.getLineNr());
         assertEquals(loc.getColumnNr(), loc2.getColumnNr());
+        // [core#1833]: textual redacted reference retained
+        assertSame(loc.contentReference(), loc2.contentReference());
+        assertEquals(loc.offsetDescription(), loc2.offsetDescription());
+        assertEquals(loc.sourceDescription(), loc2.sourceDescription());
         jp.close();
     }
 
@@ -129,7 +134,28 @@ class JDKSerializabilityTest
         byte[] stuff = jdkSerialize(ref);
         ContentReference ref2 = jdkDeserialize(stuff);
         assertNotNull(ref2);
-        assertSame(ref2, ContentReference.unknown());
+        // Raw content not serialized, but textual-ness is retained
+        assertTrue(ref2.hasTextualContent());
+        assertNull(ref2.getRawContent());
+        assertEquals("UNKNOWN", ref2.buildSourceDescription());
+
+        ref = ContentReference.construct(false, new byte[1],
+                ErrorReportConfiguration.defaults());
+        assertSame(ContentReference.unknown(), jdkDeserialize(jdkSerialize(ref)));
+        assertSame(ContentReference.unknown(),
+                jdkDeserialize(jdkSerialize(ContentReference.unknown())));
+    }
+
+    // [core#1833]
+    @Test
+    void redactedSourceReference() throws Exception
+    {
+        for (boolean textual : new boolean[] { true, false }) {
+            ContentReference ref = ContentReference.redacted(textual);
+            assertSame(ref, jdkDeserialize(jdkSerialize(ref)));
+            ref = ContentReference.redactedWithoutNote(textual);
+            assertSame(ref, jdkDeserialize(jdkSerialize(ref)));
+        }
     }
 
     /*
@@ -150,11 +176,42 @@ class JDKSerializabilityTest
         JsonRecyclerPools.BoundedPool bounded = (JsonRecyclerPools.BoundedPool)
                 _testRecyclerPoolGlobal(JsonRecyclerPools.sharedBoundedPool());
         assertEquals(RecyclerPool.BoundedPoolBase.DEFAULT_CAPACITY, bounded.capacity());
+        JsonRecyclerPools.StripedArrayPool striped = (JsonRecyclerPools.StripedArrayPool)
+                _testRecyclerPoolGlobal(JsonRecyclerPools.sharedStripedArrayPool());
+        assertEquals(RecyclerPool.StripedArrayPoolBase.DEFAULT_CAPACITY, striped.capacity());
+        _testRecyclerPoolUsable(striped);
+        JsonRecyclerPools.HybridPool hybrid = (JsonRecyclerPools.HybridPool)
+                _testRecyclerPoolGlobal(JsonRecyclerPools.sharedHybridPool());
+        assertEquals(RecyclerPool.StripedArrayPoolBase.DEFAULT_CAPACITY, hybrid.capacity());
+        _testRecyclerPoolUsable(hybrid);
 
         _testRecyclerPoolNonShared(JsonRecyclerPools.newConcurrentDequePool());
         bounded = (JsonRecyclerPools.BoundedPool)
                 _testRecyclerPoolNonShared(JsonRecyclerPools.newBoundedPool(250));
         assertEquals(250, bounded.capacity());
+        striped = (JsonRecyclerPools.StripedArrayPool)
+                _testRecyclerPoolNonShared(JsonRecyclerPools.newStripedArrayPool(32));
+        assertEquals(32, striped.capacity());
+        _testRecyclerPoolUsable(striped);
+        _testRecyclerPoolRetains(striped);
+        hybrid = (JsonRecyclerPools.HybridPool)
+                _testRecyclerPoolNonShared(JsonRecyclerPools.newHybridPool(32));
+        assertEquals(32, hybrid.capacity());
+        _testRecyclerPoolUsable(hybrid);
+        _testRecyclerPoolRetains(hybrid);
+    }
+
+    // Transient state (slots, per-thread holder) must be rebuilt on deserialization
+    private void _testRecyclerPoolUsable(RecyclerPool<BufferRecycler> pool) {
+        BufferRecycler br = pool.acquireAndLinkPooled();
+        assertNotNull(br);
+        br.releaseToPool();
+    }
+
+    // Shared slots of a non-shared copy must start empty and retain a release
+    private void _testRecyclerPoolRetains(RecyclerPool<BufferRecycler> pool) {
+        pool.releasePooled(pool.acquirePooled());
+        assertEquals(1, pool.pooledCount());
     }
 
     private <T extends RecyclerPool<?>> T _testRecyclerPoolGlobal(T pool) throws Exception {
@@ -197,6 +254,10 @@ class JDKSerializabilityTest
         byte[] stuff = jdkSerialize(exc);
         StreamReadException result = jdkDeserialize(stuff);
         assertNotNull(result);
+        // [core#1833]: line/column retained for (redacted) textual content
+        assertEquals(exc.getLocation().offsetDescription(),
+                result.getLocation().offsetDescription());
+        assertEquals(exc.getMessage(), result.getMessage());
     }
 
     @Test

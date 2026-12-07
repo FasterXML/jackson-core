@@ -238,12 +238,34 @@ public abstract class ParserMinimalBase extends JsonParser
      * @param readCtxt Context for databinding
      */
     protected ParserMinimalBase(ObjectReadContext readCtxt) {
+        this(readCtxt, readCtxt.streamReadConstraints());
+    }
+
+    /**
+     * Alternate constructor for cases where there is no real {@link IOContext}
+     * in use (see {@link #ParserMinimalBase(ObjectReadContext)}) AND constraints
+     * to apply come from a source other than the {@link ObjectReadContext} given.
+     * This is the case for content buffered from another parser -- such as
+     * jackson-databind {@code TokenBuffer} -- where constraints of the parser
+     * content was read from need to be retained for replay.
+     *<p>
+     * Note that constraints given are used both by {@link #streamReadConstraints()}
+     * and by token count validation, so passing
+     * {@code readCtxt.streamReadConstraints()} is equivalent to calling
+     * {@link #ParserMinimalBase(ObjectReadContext)}.
+     *
+     * @param readCtxt Context for databinding
+     * @param src Constraints to apply
+     *
+     * @since 3.3
+     */
+    protected ParserMinimalBase(ObjectReadContext readCtxt, StreamReadConstraints src) {
         super();
         _objectReadContext = readCtxt;
         _ioContext = null;
         _streamReadFeatures = readCtxt.getStreamReadFeatures(STREAM_READ_FEATURE_DEFAULTS);
-        _streamReadConstraints = readCtxt.streamReadConstraints();
-        _trackMaxTokenCount = _streamReadConstraints.hasMaxTokenCount();
+        _streamReadConstraints = src;
+        _trackMaxTokenCount = src.hasMaxTokenCount();
     }
     
     /*
@@ -1090,14 +1112,16 @@ public abstract class ParserMinimalBase extends JsonParser
 
     protected final static String _getCharDesc(int ch)
     {
-        char c = (char) ch;
-        if (Character.isISOControl(c)) {
+        if (Character.isISOControl(ch)) {
             return "(CTRL-CHAR, code "+ch+")";
         }
+        // 29-Sep-2026, burak: [core#1728] do not truncate supplementary code points to 16 bits
+        final String str = Character.isValidCodePoint(ch)
+                ? new String(Character.toChars(ch)) : String.valueOf((char) ch);
         if (ch > 255) {
-            return "'"+c+"' (code "+ch+" / 0x"+Integer.toHexString(ch)+")";
+            return "'"+str+"' (code "+ch+" / 0x"+Integer.toHexString(ch)+")";
         }
-        return "'"+c+"' (code "+ch+")";
+        return "'"+str+"' (code "+ch+")";
     }
 
     /*

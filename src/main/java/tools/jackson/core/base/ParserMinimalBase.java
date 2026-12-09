@@ -500,8 +500,17 @@ public abstract class ParserMinimalBase extends JsonParser
         return (nextToken() == JsonToken.PROPERTY_NAME) && str.getValue().equals(currentName());
     }
 
-    // Base implementation that should work well for most implementations but that
-    // is typically overridden for performance optimization purposes
+    /**
+     * Base implementation that should work well for most blocking implementations
+     * but that is typically overridden for performance optimization purposes.
+     *<p>
+     * NOTE: not suitable for non-blocking (async) parsers: when input runs out between
+     * tokens, {@link #nextToken()} returns {@link JsonToken#NOT_AVAILABLE} without
+     * changing {@code _currToken}, so a preceding {@link JsonToken#END_OBJECT} (of
+     * a nested Object) would be reported as {@link PropertyNameMatcher#MATCH_END_OBJECT}.
+     * Non-blocking parsers must override this method to check the token returned
+     * by {@link #nextToken()} instead (see [core#1866]).
+     */
     @Override
     public int nextNameMatch(PropertyNameMatcher matcher) throws JacksonException {
         String str = nextName();

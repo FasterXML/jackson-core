@@ -1,11 +1,14 @@
 package tools.jackson.core.unittest.constraints;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import tools.jackson.core.StreamWriteConstraints;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+// Overrides JVM-wide defaults: must not run concurrently with other tests
+@Isolated
 class StreamWriteConstraintsDefaultsTest {
     @Test
     void override() {

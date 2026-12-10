@@ -106,6 +106,7 @@ class FloatToDecimalTest {
 
     @Test
     void randomNumberTests() {
-        FloatToDecimalChecker.randomNumberTests(1_000_000, new Random());
+        // 09-Dec-2026, tatu: Reduced from 1M for faster test runs
+        FloatToDecimalChecker.randomNumberTests(250_000, new Random());
     }
 }

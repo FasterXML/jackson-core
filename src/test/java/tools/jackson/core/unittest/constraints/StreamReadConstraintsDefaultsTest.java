@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest.constraints;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.exc.StreamConstraintsException;
@@ -9,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+// Overrides JVM-wide defaults: must not run concurrently with other tests
+@Isolated
 class StreamReadConstraintsDefaultsTest
 {
     @Test

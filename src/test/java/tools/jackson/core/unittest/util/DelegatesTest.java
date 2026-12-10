@@ -16,6 +16,7 @@ import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.StreamReadFeature;
+import tools.jackson.core.StreamWriteConstraints;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.TreeNode;
 import tools.jackson.core.JsonParser.NumberType;
@@ -23,6 +24,7 @@ import tools.jackson.core.JsonParser.NumberTypeFP;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.JsonGeneratorDelegate;
+import tools.jackson.core.util.JsonpCharacterEscapes;
 import tools.jackson.core.util.JsonParserDelegate;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -674,6 +676,45 @@ class DelegatesTest extends JacksonCoreTestBase
         assertEquals(g0.getCharacterEscapes(), del.getCharacterEscapes());
         assertEquals(g0.getPrettyPrinter(), del.getPrettyPrinter());
         assertEquals(g0.streamWriteFeatures(), del.streamWriteFeatures());
+
+        del.close();
+        g0.close();
+    }
+
+    @Test
+    void generatorDelegateSetCharacterEscapes() throws IOException
+    {
+        // Built at runtime since javac decodes "\\u" escapes before lexing
+        final String value = "a" + ((char) 0x2028) + "b";
+
+        StringWriter sw = new StringWriter();
+        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
+
+        assertSame(del, del.setCharacterEscapes(JsonpCharacterEscapes.instance()));
+        assertSame(JsonpCharacterEscapes.instance(), del.getCharacterEscapes());
+
+        del.writeStartArray();
+        del.writeString(value);
+        del.writeEndArray();
+        del.close();
+
+        assertEquals("[\"a\\u2028b\"]", sw.toString());
+        g0.close();
+    }
+
+    @Test
+    void generatorDelegateStreamWriteConstraints() throws IOException
+    {
+        JsonFactory f = JsonFactory.builder()
+                .streamWriteConstraints(StreamWriteConstraints.builder()
+                        .maxNestingDepth(7).build())
+                .build();
+        StringWriter sw = new StringWriter();
+        JsonGenerator g0 = f.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
+
+        assertEquals(7, del.streamWriteConstraints().getMaxNestingDepth());
 
         del.close();
         g0.close();

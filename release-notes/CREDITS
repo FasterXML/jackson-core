@@ -142,6 +142,8 @@ Ubeddulla Khan (@ubeddulla)
   (3.1.10)
  * Contributed #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
   (3.1.10)
+ * Contributed #1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
+  (3.1.10)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for

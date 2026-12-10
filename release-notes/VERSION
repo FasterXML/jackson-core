@@ -27,6 +27,8 @@ JSON library.
  (contributed by @pjfanning, w/ Claude code)
 #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
  (contributed by @ubeddulla)
+#1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
+ (contributed by @ubeddulla)
 
 3.1.9 (24-Nov-2026)
 

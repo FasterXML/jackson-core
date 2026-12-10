@@ -7,7 +7,6 @@ import java.math.BigInteger;
 
 import tools.jackson.core.*;
 import tools.jackson.core.io.CharacterEscapes;
-import tools.jackson.core.type.WritableTypeId;
 
 public class JsonGeneratorDelegate extends JsonGenerator
 {
@@ -21,7 +20,6 @@ public class JsonGeneratorDelegate extends JsonGenerator
      * ({@link #copyCurrentEvent}, {@link #copyCurrentStructure},
      * {@link #copyCurrentEventExact}, {@link #copyCurrentStructureExact},
      * {@link #writeTree} and {@link #writePOJO})
-     * as well as type id methods ({@link #writeTypePrefix}, {@link #writeTypeSuffix})
      * are to be called (true), or handled by this object (false).
      */
     protected boolean delegateCopyMethods;
@@ -485,22 +483,6 @@ public class JsonGeneratorDelegate extends JsonGenerator
     public JsonGenerator writeTypeId(Object id) throws JacksonException {
         delegate.writeTypeId(id);
         return this;
-    }
-
-    @Override
-    public WritableTypeId writeTypePrefix(WritableTypeId typeIdDef) throws JacksonException {
-        if (delegateCopyMethods) {
-            return delegate.writeTypePrefix(typeIdDef);
-        }
-        return super.writeTypePrefix(typeIdDef);
-    }
-
-    @Override
-    public WritableTypeId writeTypeSuffix(WritableTypeId typeIdDef) throws JacksonException {
-        if (delegateCopyMethods) {
-            return delegate.writeTypeSuffix(typeIdDef);
-        }
-        return super.writeTypeSuffix(typeIdDef);
     }
 
     @Override

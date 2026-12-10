@@ -20,7 +20,6 @@ import tools.jackson.core.filter.TokenFilter;
 import tools.jackson.core.filter.TokenFilter.Inclusion;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.json.JsonFactory;
-import tools.jackson.core.type.WritableTypeId;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.JsonGeneratorDelegate;
 
@@ -167,26 +166,6 @@ class GeneratorFilteringValueWritesTest
             gen.writeEndArray();
         }
         assertEquals(q("c2Vj"), w.toString());
-    }
-
-    // [core#1867]: type id writes go through filtering (handled locally, not delegated)
-    @Test
-    void typeIdWritesFiltered() throws Exception
-    {
-        StringWriter w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/1/b"))) {
-            gen.writeStartArray();
-            gen.writeString("x");
-            WritableTypeId typeId = new WritableTypeId("value", JsonToken.START_OBJECT, "type");
-            typeId.include = WritableTypeId.Inclusion.METADATA_PROPERTY;
-            typeId.asProperty = "@type";
-            gen.writeTypePrefix(typeId);
-            gen.writeNumberProperty("a", 1);
-            gen.writeNumberProperty("b", 2);
-            gen.writeTypeSuffix(typeId);
-            gen.writeEndArray();
-        }
-        assertEquals("2", w.toString());
     }
 
     // Object property path: raw/binary/embedded values filtered by property name
@@ -337,8 +316,7 @@ class GeneratorFilteringValueWritesTest
         final Set<String> handledLocally = new HashSet<>(Arrays.asList(
                 "writeObject", "writePOJO", "writeTree",
                 "copyCurrentEvent", "copyCurrentStructure",
-                "copyCurrentEventExact", "copyCurrentStructureExact",
-                "writeTypePrefix", "writeTypeSuffix"));
+                "copyCurrentEventExact", "copyCurrentStructureExact"));
         List<String> missing = new ArrayList<>();
         for (Method m : JsonGeneratorDelegate.class.getDeclaredMethods()) {
             final String name = m.getName();

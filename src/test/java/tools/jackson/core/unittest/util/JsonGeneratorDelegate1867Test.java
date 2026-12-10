@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.*;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.json.JsonFactory;
-import tools.jackson.core.type.WritableTypeId;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
 import tools.jackson.core.util.JsonGeneratorDelegate;
 
@@ -54,18 +53,6 @@ class JsonGeneratorDelegate1867Test extends JacksonCoreTestBase
         }
 
         @Override
-        public WritableTypeId writeTypePrefix(WritableTypeId typeIdDef) {
-            calls.add("writeTypePrefix");
-            return super.writeTypePrefix(typeIdDef);
-        }
-
-        @Override
-        public WritableTypeId writeTypeSuffix(WritableTypeId typeIdDef) {
-            calls.add("writeTypeSuffix");
-            return super.writeTypeSuffix(typeIdDef);
-        }
-
-        @Override
         public void copyCurrentEventExact(JsonParser p) {
             calls.add("copyCurrentEventExact");
             super.copyCurrentEventExact(p);
@@ -93,16 +80,14 @@ class JsonGeneratorDelegate1867Test extends JacksonCoreTestBase
                 "writeBinary(byte[])",
                 "writeBinary(byte[],int,int)",
                 "writeBinary(InputStream,int)",
-                "writeTypePrefix",
-                "writeTypeSuffix",
                 "copyCurrentEventExact",
                 "copyCurrentStructureExact"),
                 rec.calls);
         assertEquals(_expectedOutput(), sw.toString());
     }
 
-    // With "delegateCopyMethods" disabled, copy and type id methods are
-    // handled locally; the rest still delegated
+    // With "delegateCopyMethods" disabled, copy methods are handled locally;
+    // the rest still delegated
     @Test
     void notDelegateCopyMethods() throws Exception
     {
@@ -129,12 +114,6 @@ class JsonGeneratorDelegate1867Test extends JacksonCoreTestBase
         g.writeBinary(bytes, 1, 1);
         g.writeBinary(new ByteArrayInputStream(bytes), bytes.length);
 
-        WritableTypeId typeId = new WritableTypeId("value", JsonToken.VALUE_STRING, "type");
-        typeId.include = WritableTypeId.Inclusion.WRAPPER_ARRAY;
-        g.writeTypePrefix(typeId);
-        g.writeString("value");
-        g.writeTypeSuffix(typeId);
-
         try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), "[1.25,{\"a\":2.50}]")) {
             assertToken(JsonToken.START_ARRAY, p.nextToken());
             assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
@@ -147,6 +126,6 @@ class JsonGeneratorDelegate1867Test extends JacksonCoreTestBase
     }
 
     private String _expectedOutput() {
-        return a2q("[true,'AQID','Ag==','AQID',['type','value'],1.25,{'a':2.50}]");
+        return a2q("[true,'AQID','Ag==','AQID',1.25,{'a':2.50}]");
     }
 }

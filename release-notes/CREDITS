@@ -229,6 +229,15 @@ Ubeddulla Khan (@ubeddulla)
   (3.1.10, 3.3.1)
  * Contributed #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
   (3.1.10, 3.3.1)
+ * Reported, contributed fix for #1861: Non-blocking parser returns `NOT_AVAILABLE`
+   after `endOfInput()` for content ending mid-token
+  (3.4.0)
+ * Contributed #1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space
+   positions (within Arrays/Objects, in/after comments, past input buffer boundary)
+  (3.4.0)
+ * Contributed #1866: Non-blocking `nextNameMatch()` returns `MATCH_END_OBJECT` on
+   `NOT_AVAILABLE` after nested Object end
+  (3.3.1)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for
@@ -255,4 +264,14 @@ Kayokoi (@wozhenbang2004)
 Nathan (@barthollomew)
  * Contributed #1833: With `StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled (default),
    3.x error locations lose line/column for textual input
+  (3.4.0)
+
+@yppp
+ * Reported #1849: Non-blocking parser rejects keyword literal immediately followed
+   by `[` or `{`
+  (3.4.0)
+
+@akasakariko
+ * Contributed #1849: Non-blocking parser rejects keyword literal immediately followed
+   by `[` or `{`
   (3.4.0)

@@ -1939,6 +1939,10 @@ public class ReaderBasedJsonParser
             _currInputRowStart = _inputPtr;
             return;
         }
+        // 05-Dec-2026, tatu: [core#1862] RS is white space (like TAB), if enabled
+        if (_isAllowedCtrlCharRS(ch)) {
+            return;
+        }
         _reportMissingRootWS(ch);
     }
 
@@ -2653,7 +2657,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2732,7 +2736,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2762,7 +2766,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2847,7 +2851,7 @@ public class ReaderBasedJsonParser
                     _currInputRowStart = _inputPtr;
                 } else if (i == INT_CR) {
                     _skipCR();
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }
@@ -2895,7 +2899,7 @@ public class ReaderBasedJsonParser
                         _currInputRowStart = _inputPtr;
                     } else if (i == INT_CR) {
                         _skipCR();
-                    } else if (i != INT_TAB) {
+                    } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                         _reportInvalidSpace(i);
                     }
                 }
@@ -2926,7 +2930,7 @@ public class ReaderBasedJsonParser
                 } else if (i == INT_CR) {
                     _skipCR();
                     break;
-                } else if (i != INT_TAB) {
+                } else if (i != INT_TAB && !_isAllowedCtrlCharRS(i)) {
                     _reportInvalidSpace(i);
                 }
             }

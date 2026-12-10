@@ -194,13 +194,15 @@ public class JsonParserSequence extends JsonParserDelegate
 
     @Override
     public int nextNameMatch(PropertyNameMatcher matcher) throws JacksonException {
-        // NOTE: call `nextToken()` to handle delegation
-        String str = nextName();
-        if (str != null) {
+        // NOTE: call `nextToken()` to handle delegation; and decide from the token it
+        // returns, since a non-blocking delegate may report `NOT_AVAILABLE` while the
+        // current token is still the one returned before that
+        final JsonToken t = nextToken();
+        if (t == JsonToken.PROPERTY_NAME) {
             // 15-Nov-2017, tatu: Cannot assume intern()ing aspects when delegating...
-            return matcher.matchName(str);
+            return matcher.matchName(currentName());
         }
-        if (hasToken(JsonToken.END_OBJECT)) {
+        if (t == JsonToken.END_OBJECT) {
             return PropertyNameMatcher.MATCH_END_OBJECT;
         }
         return PropertyNameMatcher.MATCH_ODD_TOKEN;

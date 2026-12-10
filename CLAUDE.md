@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository
-on branches of the 3.x line (`3.1`, `3.2`, `3.x`).
+on branches of the 3.x line (`3.1`, `3.2`, `3.3`, `3.x`).
 
 ## Project
 
@@ -55,18 +55,18 @@ This repo maintains many live branches. Fixes go to the **oldest branch that sho
 then get merged forward:
 
 ```
-2.21 → 2.22 → 2.x → 3.1 → 3.2 → 3.x
+2.21 → 2.22 → 2.23 → 2.x → 3.1 → 3.2 → 3.3 → 3.x
 ```
 
-`2.x` merges into `3.1`, so 2.x fixes flow into the 3.x line. `3.1` is the current patch branch
-(3.1.7-SNAPSHOT), `3.2` the current minor branch (3.2.3-SNAPSHOT), `3.x` the dev branch
-(3.3.0-SNAPSHOT). The `3.0` branch still exists (3.0.5-SNAPSHOT) but is dormant — fully merged into
-`3.1`, no commits since 3.0.4 shipped, and no unreleased section in `release-notes/VERSION`. Start
-from `3.1`, not `3.0`, unless told otherwise.
+`2.x` merges into `3.1`, so 2.x fixes flow into the 3.x line. `3.1` (3.1.10-SNAPSHOT), `3.2`
+(3.2.5-SNAPSHOT) and `3.3` (3.3.1-SNAPSHOT) are patch branches, `3.3` being the latest minor;
+`3.x` is the dev branch (3.4.0-SNAPSHOT). The `3.0` branch still exists (3.0.5-SNAPSHOT) but is
+dormant — fully merged into `3.1`, no commits since 3.0.4 shipped, and no unreleased section in
+`release-notes/VERSION`. Start from `3.1`, not `3.0`, unless told otherwise.
 
 Don't commit a fix only to `3.x` if it belongs in a patch branch. Propagate with forward merges
-(`git merge 3.1` into `3.2`, then `3.2` into `3.x`) rather than cherry-picks — that is the pattern
-throughout the history.
+(`git merge 3.1` into `3.2`, then `3.2` into `3.3`, then `3.3` into `3.x`) rather than
+cherry-picks — that is the pattern throughout the history.
 
 Every user-visible change gets an entry in `release-notes/VERSION` under the unreleased version,
 formatted as `#<issue>: <summary>` with `(reported by @user)` / `(contributed by @user)` lines, and

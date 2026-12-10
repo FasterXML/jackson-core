@@ -743,6 +743,12 @@ public class FilteringGeneratorDelegate extends JsonGeneratorDelegate
         return this;
     }
 
+    /**
+     * {@inheritDoc}
+     *<p>
+     * NOTE: if value is excluded by filter, returns {@code -1} without reading
+     * from {@code data}.
+     */
     @Override
     public int writeBinary(Base64Variant b64variant, InputStream data, int dataLength) throws JacksonException
     {
@@ -770,6 +776,12 @@ public class FilteringGeneratorDelegate extends JsonGeneratorDelegate
         return this;
     }
 
+    /**
+     * {@inheritDoc}
+     *<p>
+     * NOTE: if value is excluded by filter, returns {@code -1} without reading
+     * from {@code data}.
+     */
     @Override
     public int writeBinary(InputStream data, int dataLength) throws JacksonException
     {

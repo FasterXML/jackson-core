@@ -8,6 +8,16 @@ import java.math.BigInteger;
 import tools.jackson.core.*;
 import tools.jackson.core.io.CharacterEscapes;
 
+/**
+ * {@link JsonGenerator} implementation that forwards calls to a wrapped generator.
+ *<p>
+ * NOTE: overloaded write methods (like {@code writeRawValue()} and {@code writeBinary()}
+ * variants) are forwarded individually, not via a "primary" overload: subclasses that
+ * need to intercept such writes must override all overloads.
+ * Copy methods, {@link #writePOJO} and {@link #writeTree} are forwarded only if
+ * {@link #delegateCopyMethods} is enabled; type id methods
+ * ({@link #writeTypePrefix}, {@link #writeTypeSuffix}) are always handled locally.
+ */
 public class JsonGeneratorDelegate extends JsonGenerator
 {
     /**

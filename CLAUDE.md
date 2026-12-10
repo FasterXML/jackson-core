@@ -25,7 +25,7 @@ across the whole ecosystem** — treat `JsonParser`, `JsonGenerator`, `TokenStre
 Use the Maven wrapper (`./mvnw`), not a system `mvn`.
 
 ```bash
-./mvnw verify                       # full build: compile, test, JaCoCo agent + enforcer checks
+./mvnw verify                       # full build: compile, test, JaCoCo agent + report, enforcer checks
 ./mvnw test                         # tests only
 ./mvnw -B -ff -ntp verify           # exactly what CI runs (batch, fail-fast, no transfer log)
 
@@ -33,13 +33,14 @@ Use the Maven wrapper (`./mvnw`), not a system `mvn`.
 ./mvnw test -Dtest=UTF8StreamJsonParserTest#testFoo      # single test method
 ./mvnw test -Dtest='*Filtering*'                         # pattern
 
-./mvnw test jacoco:report                   # coverage report (separate goal; not part of `verify`)
+./mvnw test jacoco:report                   # coverage report without the rest of `verify`
 ./mvnw clean package animal-sniffer:check   # verify Android SDK API compatibility (34; 26 on `3.1`)
 ```
 
-Note `verify` binds the JaCoCo *agent* and an enforcer rule that requires `jacoco.exec` to exist —
-it does not produce the coverage report. CI generates that in a separate `test jacoco:report` step,
-and runs `animal-sniffer:check` only on the release-build matrix entry.
+Note `verify` binds the JaCoCo agent, its `report` goal (writes `target/site/jacoco/`) and an
+enforcer rule that requires `jacoco.exec` to exist — all inherited from the `jackson-base` parent
+pom. CI's coverage step therefore runs only `jacoco:report` (no second test run), and CI runs
+`animal-sniffer:check` only on the release-build matrix entry.
 
 Baseline is **JDK 17** (source/target); CI builds on 17, 21, and 25 (plus 17 on Windows). Normal
 development works on JDK 17, but *releases* must be built with **JDK 21+** — the enforcer plugin

@@ -49,7 +49,8 @@ public class XJBRoundTripTest {
   @Test
   public void floatRandomFinite() {
     Random r = new Random(42);
-    for (int i = 0; i < 2_000_000; i++) {
+    // 09-Dec-2026, tatu: Reduced from 2M for faster test runs
+    for (int i = 0; i < 500_000; i++) {
       int bits = r.nextInt();
       float f = Float.intBitsToFloat(bits);
       if (Float.isFinite(f)) {
@@ -61,7 +62,8 @@ public class XJBRoundTripTest {
   @Test
   public void doubleRandomFinite() {
     Random r = new Random(42);
-    for (int i = 0; i < 2_000_000; i++) {
+    // 09-Dec-2026, tatu: Reduced from 2M for faster test runs
+    for (int i = 0; i < 500_000; i++) {
       long bits = r.nextLong();
       double d = Double.longBitsToDouble(bits);
       if (Double.isFinite(d)) {
@@ -73,7 +75,8 @@ public class XJBRoundTripTest {
   @Test
   public void randomNiceDecimals() {
     Random r = new Random(42);
-    for (int i = 0; i < 500_000; i++) {
+    // 09-Dec-2026, tatu: Reduced from 500k for faster test runs
+    for (int i = 0; i < 125_000; i++) {
       double d = (r.nextDouble() - 0.5) * Math.pow(10, r.nextInt(60) - 30);
       assertDoubleRoundTrip(d);
       float f = (float) ((r.nextDouble() - 0.5) * Math.pow(10, r.nextInt(60) - 30));

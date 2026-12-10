@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import tools.jackson.core.ErrorReportConfiguration;
 import tools.jackson.core.JsonParser;
@@ -18,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 /**
  * Unit tests for class {@link ErrorReportConfiguration}.
  */
+// Overrides JVM-wide defaults: must not run concurrently with other tests
+@Isolated
 class ErrorReportConfigurationTest
         extends JacksonCoreTestBase
 {

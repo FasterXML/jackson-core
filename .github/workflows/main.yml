@@ -52,8 +52,13 @@ jobs:
     # started from an empty repository. `restore-keys` falls back to the newest entry
     # (other branches may read the default branch's). The month in the key starts a
     # fresh entry monthly, so artifacts no longer used do not pile up.
-    - name: Cache Maven repository
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # Restore here; save at the end, only from the release leg (and Windows, which has
+    # its own key). Linux legs share one key, and the first leg to finish saves it: a
+    # test-only leg would leave out plugins needed only by the release leg (deploy,
+    # animal-sniffer), which then came from Central (and its 429s) on every run.
+    - name: Restore Maven repository
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.m2/repository
@@ -83,9 +88,15 @@ jobs:
       run: ./mvnw -B -ff -ntp verify
     - name: Extract project Maven version
       id: projectVersion
-      # for some reason fails on Windows; we don't need it so skip:
-      if: ${{ !matrix.is_windows }}
-      run: echo "version=$(./mvnw org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -DforceStdout -Dexpression=project.version -q)" >>$GITHUB_OUTPUT
+      # Only needed by the release leg (run for its PR builds too, to test it).
+      # Read straight from the pom (`yq` is preinstalled on runners): `maven-help-plugin`
+      # meant another Maven start and another plugin to download.
+      if: ${{ matrix.release_build }}
+      run: |
+        version=$(yq -p xml '.project.version' pom.xml)
+        echo "Project version: '$version'"
+        test -n "$version" && test "$version" != "null"
+        echo "version=$version" >>"$GITHUB_OUTPUT"
     - name: Verify Android SDK Compatibility
       if: ${{ matrix.release_build }}
       run: ./mvnw -B -q -ff -ntp -DskipTests animal-sniffer:check
@@ -223,6 +234,20 @@ jobs:
         name: pr-comment
         path: pr-comment/
         retention-days: 1
+    # Jackson snapshots (including the one just built and deployed) are left out, as above
+    - name: Remove Jackson snapshots before saving cache
+      if: ${{ (matrix.release_build || matrix.is_windows) && github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: find ~/.m2/repository/tools/jackson ~/.m2/repository/com/fasterxml/jackson -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} + 2>/dev/null || true
+    # Entries are immutable, so only save when the exact key was not restored
+    - name: Save Maven repository
+      if: ${{ (matrix.release_build || matrix.is_windows) && github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.m2/repository
+          ~/.m2/wrapper
+        key: ${{ steps.cache.outputs.cache-primary-key }}
 
   trigger-dep-builds-v2:
     name: Trigger downstream builds for v2

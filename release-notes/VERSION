@@ -41,6 +41,8 @@ JSON library.
  (contributed by @ubeddulla)
 #1851: Make `BinaryNameMatcher` long-name hash consistent with `ByteQuadsCanonicalizer`
  (contributed by @pjfanning)
+#1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
+ (contributed by @ubeddulla)
 #1866: Non-blocking `nextNameMatch()` returns `MATCH_END_OBJECT` on `NOT_AVAILABLE`
   after nested Object end
  (contributed by @ubeddulla)

@@ -217,6 +217,10 @@ START_OBJECT been emitted yet?" bookkeeping that makes this work.
   loop over `ALL_MODES` (or a relevant subset like `ALL_BINARY_MODES` / `ALL_TEXT_MODES`) so every
   input backend gets exercised — this is how the parallel-implementation problem above is caught.
   Async tests use `AsyncTestBase` (`asyncForBytes(factory, bytesPerRead, data, padding)`).
+- Test classes run **concurrently** (JUnit parallel execution, configured in surefire in `pom.xml`;
+  methods within a class run sequentially). A test that changes JVM-wide state — e.g.
+  `StreamReadConstraints.overrideDefaultStreamReadConstraints()` or other `override*Default*()`
+  calls — must be annotated `@Isolated`, or it will cause flaky failures in unrelated tests.
 - `src/test/.../unittest/testutil/` holds fakes (`ThrottledInputStream`, `ThrottledReader`,
   `MockDataInput`) that force buffer-boundary splits; use them when a fix concerns content spanning a
   buffer edge.

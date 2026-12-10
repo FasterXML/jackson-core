@@ -18,7 +18,9 @@ import tools.jackson.core.filter.FilteringGeneratorDelegate;
 import tools.jackson.core.filter.JsonPointerBasedFilter;
 import tools.jackson.core.filter.TokenFilter;
 import tools.jackson.core.filter.TokenFilter.Inclusion;
+import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.type.WritableTypeId;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.JsonGeneratorDelegate;
 
@@ -128,6 +130,63 @@ class GeneratorFilteringValueWritesTest
             gen.writeEndArray();
         }
         assertEquals(q("c2VjcmV0"), w.toString());
+    }
+
+    // [core#1867]: methods JsonGeneratorDelegate now forwards as-is must still be filtered
+    @Test
+    void forwardedValueWritesFiltered() throws Exception
+    {
+        final byte[] bytes = "secret".getBytes(StandardCharsets.UTF_8);
+
+        StringWriter w = new StringWriter();
+        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/4"))) {
+            gen.writeStartArray();
+            gen.writeRawValue(new SerializedString("true"));
+            gen.writeBinary(bytes, 0, 3);
+            gen.writeBinary(bytes);
+            assertEquals(-1, gen.writeBinary(new ByteArrayInputStream(bytes), bytes.length));
+            gen.writeString("a");
+            gen.writeEndArray();
+        }
+        assertEquals(q("a"), w.toString());
+
+        w = new StringWriter();
+        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/1"))) {
+            gen.writeStartArray();
+            gen.writeString("a");
+            gen.writeRawValue(new SerializedString("true"));
+            gen.writeEndArray();
+        }
+        assertEquals("true", w.toString());
+
+        w = new StringWriter();
+        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/1"))) {
+            gen.writeStartArray();
+            gen.writeString("a");
+            gen.writeBinary(bytes, 0, 3);
+            gen.writeEndArray();
+        }
+        assertEquals(q("c2Vj"), w.toString());
+    }
+
+    // [core#1867]: type id writes go through filtering (handled locally, not delegated)
+    @Test
+    void typeIdWritesFiltered() throws Exception
+    {
+        StringWriter w = new StringWriter();
+        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/1/b"))) {
+            gen.writeStartArray();
+            gen.writeString("x");
+            WritableTypeId typeId = new WritableTypeId("value", JsonToken.START_OBJECT, "type");
+            typeId.include = WritableTypeId.Inclusion.METADATA_PROPERTY;
+            typeId.asProperty = "@type";
+            gen.writeTypePrefix(typeId);
+            gen.writeNumberProperty("a", 1);
+            gen.writeNumberProperty("b", 2);
+            gen.writeTypeSuffix(typeId);
+            gen.writeEndArray();
+        }
+        assertEquals("2", w.toString());
     }
 
     // Object property path: raw/binary/embedded values filtered by property name
@@ -277,7 +336,9 @@ class GeneratorFilteringValueWritesTest
         // FilteringGeneratorDelegate disables "delegateCopyMethods"
         final Set<String> handledLocally = new HashSet<>(Arrays.asList(
                 "writeObject", "writePOJO", "writeTree",
-                "copyCurrentEvent", "copyCurrentStructure"));
+                "copyCurrentEvent", "copyCurrentStructure",
+                "copyCurrentEventExact", "copyCurrentStructureExact",
+                "writeTypePrefix", "writeTypeSuffix"));
         List<String> missing = new ArrayList<>();
         for (Method m : JsonGeneratorDelegate.class.getDeclaredMethods()) {
             final String name = m.getName();

@@ -7,6 +7,7 @@ import java.math.BigInteger;
 
 import tools.jackson.core.*;
 import tools.jackson.core.io.CharacterEscapes;
+import tools.jackson.core.type.WritableTypeId;
 
 public class JsonGeneratorDelegate extends JsonGenerator
 {
@@ -18,7 +19,9 @@ public class JsonGeneratorDelegate extends JsonGenerator
     /**
      * Whether copy methods
      * ({@link #copyCurrentEvent}, {@link #copyCurrentStructure},
+     * {@link #copyCurrentEventExact}, {@link #copyCurrentStructureExact},
      * {@link #writeTree} and {@link #writePOJO})
+     * as well as type id methods ({@link #writeTypePrefix}, {@link #writeTypeSuffix})
      * are to be called (true), or handled by this object (false).
      */
     protected boolean delegateCopyMethods;
@@ -328,6 +331,12 @@ public class JsonGeneratorDelegate extends JsonGenerator
     }
 
     @Override
+    public JsonGenerator writeRawValue(SerializableString text) throws JacksonException {
+        delegate.writeRawValue(text);
+        return this;
+    }
+
+    @Override
     public JsonGenerator writeBinary(Base64Variant b64variant, byte[] data, int offset, int len) throws JacksonException {
         delegate.writeBinary(b64variant, data, offset, len);
         return this;
@@ -336,6 +345,23 @@ public class JsonGeneratorDelegate extends JsonGenerator
     @Override
     public int writeBinary(Base64Variant b64variant, InputStream data, int dataLength) throws JacksonException {
         return delegate.writeBinary(b64variant, data, dataLength);
+    }
+
+    @Override
+    public JsonGenerator writeBinary(byte[] data, int offset, int len) throws JacksonException {
+        delegate.writeBinary(data, offset, len);
+        return this;
+    }
+
+    @Override
+    public JsonGenerator writeBinary(byte[] data) throws JacksonException {
+        delegate.writeBinary(data);
+        return this;
+    }
+
+    @Override
+    public int writeBinary(InputStream data, int dataLength) throws JacksonException {
+        return delegate.writeBinary(data, dataLength);
     }
 
     /*
@@ -462,6 +488,22 @@ public class JsonGeneratorDelegate extends JsonGenerator
     }
 
     @Override
+    public WritableTypeId writeTypePrefix(WritableTypeId typeIdDef) throws JacksonException {
+        if (delegateCopyMethods) {
+            return delegate.writeTypePrefix(typeIdDef);
+        }
+        return super.writeTypePrefix(typeIdDef);
+    }
+
+    @Override
+    public WritableTypeId writeTypeSuffix(WritableTypeId typeIdDef) throws JacksonException {
+        if (delegateCopyMethods) {
+            return delegate.writeTypeSuffix(typeIdDef);
+        }
+        return super.writeTypeSuffix(typeIdDef);
+    }
+
+    @Override
     public JsonGenerator writeEmbeddedObject(Object object) throws JacksonException {
         delegate.writeEmbeddedObject(object);
         return this;
@@ -532,6 +574,18 @@ public class JsonGeneratorDelegate extends JsonGenerator
     public void copyCurrentStructure(JsonParser p) throws JacksonException {
         if (delegateCopyMethods) delegate.copyCurrentStructure(p);
         else super.copyCurrentStructure(p);
+    }
+
+    @Override
+    public void copyCurrentEventExact(JsonParser p) throws JacksonException {
+        if (delegateCopyMethods) delegate.copyCurrentEventExact(p);
+        else super.copyCurrentEventExact(p);
+    }
+
+    @Override
+    public void copyCurrentStructureExact(JsonParser p) throws JacksonException {
+        if (delegateCopyMethods) delegate.copyCurrentStructureExact(p);
+        else super.copyCurrentStructureExact(p);
     }
 
     /*

@@ -726,6 +726,15 @@ public class FilteringGeneratorDelegate extends JsonGeneratorDelegate
     }
 
     @Override
+    public JsonGenerator writeRawValue(SerializableString text) throws JacksonException
+    {
+        if (_checkRawValueWriteAsValue()) {
+            delegate.writeRawValue(text);
+        }
+        return this;
+    }
+
+    @Override
     public JsonGenerator writeBinary(Base64Variant b64variant, byte[] data, int offset, int len) throws JacksonException
     {
         if (_checkBinaryWrite()) {
@@ -739,6 +748,33 @@ public class FilteringGeneratorDelegate extends JsonGeneratorDelegate
     {
         if (_checkBinaryWrite()) {
             return delegate.writeBinary(b64variant, data, dataLength);
+        }
+        return -1;
+    }
+
+    @Override
+    public JsonGenerator writeBinary(byte[] data, int offset, int len) throws JacksonException
+    {
+        if (_checkBinaryWrite()) {
+            delegate.writeBinary(data, offset, len);
+        }
+        return this;
+    }
+
+    @Override
+    public JsonGenerator writeBinary(byte[] data) throws JacksonException
+    {
+        if (_checkBinaryWrite()) {
+            delegate.writeBinary(data);
+        }
+        return this;
+    }
+
+    @Override
+    public int writeBinary(InputStream data, int dataLength) throws JacksonException
+    {
+        if (_checkBinaryWrite()) {
+            return delegate.writeBinary(data, dataLength);
         }
         return -1;
     }

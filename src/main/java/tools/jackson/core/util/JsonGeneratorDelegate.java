@@ -109,6 +109,11 @@ public class JsonGeneratorDelegate extends JsonGenerator
         return this;
     }
 
+    @Override
+    public StreamWriteConstraints streamWriteConstraints() {
+        return delegate.streamWriteConstraints();
+    }
+
     /*
     /**********************************************************************
     /* Configuring generator
@@ -120,6 +125,12 @@ public class JsonGeneratorDelegate extends JsonGenerator
 
     @Override
     public CharacterEscapes getCharacterEscapes() {  return delegate.getCharacterEscapes(); }
+
+    @Override
+    public JsonGenerator setCharacterEscapes(CharacterEscapes esc) {
+        delegate.setCharacterEscapes(esc);
+        return this;
+    }
 
     @Override
     public PrettyPrinter getPrettyPrinter() { return delegate.getPrettyPrinter(); }

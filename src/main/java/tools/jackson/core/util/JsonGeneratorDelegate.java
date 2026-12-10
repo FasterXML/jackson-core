@@ -36,7 +36,7 @@ public class JsonGeneratorDelegate extends JsonGenerator
 
     /**
      * @param d Underlying generator to delegate calls to
-     * @param delegateCopyMethods Flag assigned to <code>delagateCopyMethod</code>
+     * @param delegateCopyMethods Flag assigned to <code>delegateCopyMethods</code>
      *   and which defines whether copy methods are handled locally (false), or
      *   delegated to configured
      */

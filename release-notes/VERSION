@@ -58,6 +58,8 @@ JSON library.
   (also: subclasses overriding only `writeRawValue(String)` or `writeBinary(Base64Variant, ...)`
   no longer see calls to `writeRawValue(SerializableString)` or `writeBinary()` without variant)
  (fix by @cowtowncoder, w/ Claude code)
+#1869: `JsonParserDelegate` does not delegate `releaseBuffered()`
+ (fix by @cowtowncoder, w/ Claude code)
 
 3.3.1 (not yet released)
 

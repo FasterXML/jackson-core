@@ -3,6 +3,7 @@ package tools.jackson.core.unittest.util;
 import java.io.*;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,8 @@ import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.StreamWriteConstraints;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.TreeNode;
+import tools.jackson.core.filter.FilteringParserDelegate;
+import tools.jackson.core.filter.TokenFilter;
 import tools.jackson.core.JsonParser.NumberType;
 import tools.jackson.core.JsonParser.NumberTypeFP;
 import tools.jackson.core.json.JsonFactory;
@@ -242,6 +245,49 @@ class DelegatesTest extends JacksonCoreTestBase
         assertTrue(parser.isClosed());
 
         parser.close();
+    }
+
+    // [core#1869]: releaseBuffered() must be delegated
+    @Test
+    void parserDelegateReleaseBuffered() throws IOException
+    {
+        final String DOC = "[1]  {\"a\":2}";
+        final String TRAILING = "  {\"a\":2}";
+
+        for (boolean filtering : new boolean[] { false, true }) {
+            // byte-based input
+            try (JsonParser p = _wrapParser(JSON_F.createParser(ObjectReadContext.empty(),
+                    new ByteArrayInputStream(utf8Bytes(DOC))), filtering)) {
+                _readOneElementArray(p);
+                assertEquals(-1, p.releaseBuffered(new StringWriter()));
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                assertEquals(TRAILING.length(), p.releaseBuffered(bytes));
+                assertEquals(TRAILING, bytes.toString(StandardCharsets.UTF_8));
+            }
+            // char-based input
+            try (JsonParser p = _wrapParser(JSON_F.createParser(ObjectReadContext.empty(),
+                    new StringReader(DOC)), filtering)) {
+                _readOneElementArray(p);
+                assertEquals(-1, p.releaseBuffered(new ByteArrayOutputStream()));
+                StringWriter sw = new StringWriter();
+                assertEquals(TRAILING.length(), p.releaseBuffered(sw));
+                assertEquals(TRAILING, sw.toString());
+            }
+        }
+    }
+
+    private JsonParser _wrapParser(JsonParser p, boolean filtering) {
+        if (filtering) {
+            return new FilteringParserDelegate(p, TokenFilter.INCLUDE_ALL,
+                    TokenFilter.Inclusion.INCLUDE_ALL_AND_PATH, false);
+        }
+        return new JsonParserDelegate(p);
+    }
+
+    private void _readOneElementArray(JsonParser p) {
+        assertToken(JsonToken.START_ARRAY, p.nextToken());
+        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        assertToken(JsonToken.END_ARRAY, p.nextToken());
     }
 
     /**

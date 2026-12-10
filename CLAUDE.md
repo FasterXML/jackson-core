@@ -41,15 +41,18 @@ This repo maintains many live branches. Fixes go to the **oldest branch that sho
 then get merged forward:
 
 ```
-2.21  →  2.22  →  2.x  →  3.x        (2.x is the current 2.x dev branch, version 2.23.0-SNAPSHOT)
+2.21  →  2.22  →  2.23  →  2.x  →  3.1  →  3.2  →  3.3  →  3.x
 ```
 
-The chain does not stop at `2.x`: the history shows `Merge branch '2.x' into 3.x`, so fixes flow all
-the way into the 3.x (breaking-change) line.
+`2.21` (2.21.10-SNAPSHOT), `2.22` (2.22.5-SNAPSHOT) and `2.23` (2.23.1-SNAPSHOT) are patch
+branches; `2.x` is the 2.x dev branch (2.24.0-SNAPSHOT).
+
+The chain does not stop at `2.x`: it merges into `3.1` (`Merge branch '2.x' into 3.1`), so fixes
+flow all the way into the 3.x (breaking-change) line.
 
 Don't commit a fix only to `2.x` if it belongs in a patch branch. Propagate with forward merges
-(`git merge 2.21` into `2.22`, then `2.22` into `2.x`) rather than cherry-picks — that is the
-pattern throughout the history.
+(`git merge 2.21` into `2.22`, then `2.22` into `2.23`, then `2.23` into `2.x`) rather than
+cherry-picks — that is the pattern throughout the history.
 
 Every user-visible change gets an entry in `release-notes/VERSION-2.x` under the unreleased version,
 formatted as `#<issue>: <summary>` with `(reported by @user)` / `(contributed by @user)` lines, and

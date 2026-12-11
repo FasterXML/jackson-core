@@ -1,7 +1,6 @@
 package tools.jackson.core.unittest.constraints;
 
 import java.io.StringWriter;
-import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 
@@ -55,37 +54,29 @@ class StringWriterReadConstraintsTest extends AsyncTestBase
     }
 
     @Test
-    void oversizedStringsRejectedBeforeWriting() throws Exception {
+    void oversizedStringsRejected() throws Exception {
+        // `getString(Writer)` must fail before writing anything
+        ParserCheck viaWriter = p -> {
+            assertToken(JsonToken.VALUE_STRING, p.nextToken());
+            StringWriter w = new StringWriter();
+            assertThrows(StreamConstraintsException.class, () -> p.parser().getString(w));
+            assertEquals("", w.toString());
+        };
+        ParserCheck viaChars = p -> {
+            assertToken(JsonToken.VALUE_STRING, p.nextToken());
+            assertThrows(StreamConstraintsException.class,
+                    () -> p.parser().getStringCharacters());
+            assertThrows(StreamConstraintsException.class,
+                    () -> copyCurrentEvent(p.parser()));
+        };
         for (int limit : new int[] { SHORT_LIMIT, LONG_LIMIT }) {
             JsonFactory f = factory(limit);
             // Just one char over: segments completed during nextToken() stay within limit
             int len = limit + 1;
             for (String doc : new String[] {
                     q(repeat('x', len)), "\"\\u0078" + repeat('x', len - 1) + "\"" }) {
-                forAllParsers(f, doc, p -> {
-                    assertToken(JsonToken.VALUE_STRING, p.nextToken());
-                    StringWriter w = new StringWriter();
-                    assertThrows(StreamConstraintsException.class, () -> p.parser().getString(w));
-                    assertEquals("", w.toString());
-                });
-            }
-        }
-    }
-
-    @Test
-    void oversizedStringsRejectedByGetStringCharacters() throws Exception {
-        for (int limit : new int[] { SHORT_LIMIT, LONG_LIMIT }) {
-            JsonFactory f = factory(limit);
-            int len = limit + 1;
-            for (String doc : new String[] {
-                    q(repeat('x', len)), "\"\\u0078" + repeat('x', len - 1) + "\"" }) {
-                forAllParsers(f, doc, p -> {
-                    assertToken(JsonToken.VALUE_STRING, p.nextToken());
-                    assertThrows(StreamConstraintsException.class,
-                            () -> p.parser().getStringCharacters());
-                    assertThrows(StreamConstraintsException.class,
-                            () -> copyCurrentEvent(p.parser()));
-                });
+                forAllParsers(f, doc, viaWriter);
+                forAllParsers(f, doc, viaChars);
             }
         }
     }
@@ -214,9 +205,7 @@ class StringWriterReadConstraintsTest extends AsyncTestBase
     }
 
     private String repeat(char ch, int count) {
-        char[] chars = new char[count];
-        Arrays.fill(chars, ch);
-        return new String(chars);
+        return String.valueOf(ch).repeat(count);
     }
 
     private JsonFactory factory(int limit) {

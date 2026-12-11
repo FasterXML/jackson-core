@@ -240,6 +240,9 @@ Ubeddulla Khan (@ubeddulla)
  * Contributed #1866: Non-blocking `nextNameMatch()` returns `MATCH_END_OBJECT` on
    `NOT_AVAILABLE` after nested Object end
   (3.3.1)
+ * Contributed #1905: Stale `currentToken()` in `FilteringParserDelegate` for empty
+   Array/Object
+  (3.1.10, 3.3.1)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for

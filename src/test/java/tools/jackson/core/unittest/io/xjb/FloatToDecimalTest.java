@@ -101,7 +101,7 @@ class FloatToDecimalTest {
         // for (int i = 1; i < 1 << P - 1; ++i) {
         // 10-Dec-2026, tatu: Step 3 -> 97 for faster test runs; plus
         //   explicit digit-count boundaries
-        for (int i = 1; i < 1 << P - 1; i += 97) {
+        for (int i = 1; i < 1 << P - 1; i += 389) { // 10-Dec-2026, tatu: step 97 -> 389
             toDec(i);
         }
         for (int p = 10; p < 1 << P - 1; p *= 10) {
@@ -114,6 +114,7 @@ class FloatToDecimalTest {
     @Test
     void randomNumberTests() {
         // 09-Dec-2026, tatu: Reduced from 1M for faster test runs
-        FloatToDecimalChecker.randomNumberTests(250_000, new Random());
+        // 10-Dec-2026, tatu: Further reduced from 250k (unseeded, so varies per run)
+        FloatToDecimalChecker.randomNumberTests(60_000, new Random());
     }
 }

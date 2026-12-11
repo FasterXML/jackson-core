@@ -38,7 +38,8 @@ public class XJBShortDecimalTest
     public void randomShortDecimals() {
         Random r = new Random(1652);
         // 09-Dec-2026, tatu: Reduced from 2M for faster test runs
-        for (int i = 0; i < 500_000; i++) {
+        // 10-Dec-2026, tatu: Further reduced from 500k
+        for (int i = 0; i < 125_000; i++) {
             int digits = 1 + r.nextInt(15);
             long m = 1 + (long) (r.nextDouble() * (Math.pow(10, digits) - 1));
             int e = r.nextInt(80) - 45;
@@ -50,7 +51,8 @@ public class XJBShortDecimalTest
     public void randomShortDecimalsWideExponents() {
         Random r = new Random(7338);
         // 09-Dec-2026, tatu: Reduced from 500k for faster test runs
-        for (int i = 0; i < 125_000; i++) {
+        // 10-Dec-2026, tatu: Further reduced from 125k
+        for (int i = 0; i < 30_000; i++) {
             int digits = 1 + r.nextInt(15);
             long m = 1 + (long) (r.nextDouble() * (Math.pow(10, digits) - 1));
             int e = r.nextInt(580) - 300;

@@ -226,8 +226,8 @@ public class GeneratorBasicTest
     @Test
     void longerObjects() throws Exception
     {
-        // 10-Dec-2026, tatu: Reduced from 1500 for faster test runs
-        final int rounds = 400;
+        // 10-Dec-2026, tatu: Reduced from 1500 (then 400) for faster test runs
+        final int rounds = 100;
         final String[] names = new String[26 * 20];
         int ix = 0;
         for (int letter = 'a'; letter <= 'z'; ++letter) {

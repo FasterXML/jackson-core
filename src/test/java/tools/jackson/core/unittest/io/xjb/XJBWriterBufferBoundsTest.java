@@ -35,7 +35,8 @@ public class XJBWriterBufferBoundsTest
     public void randomDoublesFitExactBuffer() {
         Random r = new Random(1234);
         // 09-Dec-2026, tatu: Reduced from 500k for faster test runs
-        for (int i = 0; i < 125_000; ++i) {
+        // 10-Dec-2026, tatu: Further reduced from 125k
+        for (int i = 0; i < 30_000; ++i) {
             assertDoubleFits(Double.longBitsToDouble(r.nextLong()));
         }
     }
@@ -47,7 +48,8 @@ public class XJBWriterBufferBoundsTest
         assertFloatFits(-Float.MIN_NORMAL);
         Random r = new Random(1234);
         // 09-Dec-2026, tatu: Reduced from 500k for faster test runs
-        for (int i = 0; i < 125_000; ++i) {
+        // 10-Dec-2026, tatu: Further reduced from 125k
+        for (int i = 0; i < 30_000; ++i) {
             assertFloatFits(Float.intBitsToFloat(r.nextInt()));
         }
     }

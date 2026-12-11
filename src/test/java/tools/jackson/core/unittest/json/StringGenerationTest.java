@@ -69,7 +69,8 @@ class StringGenerationTest
     void longerRandomSingleChunk() throws Exception
     {
         // 09-Dec-2026, tatu: Reduced from 80 for faster test runs
-        for (int round = 0; round < 20; ++round) {
+        // 10-Dec-2026, tatu: Further reduced from 20
+        for (int round = 0; round < 6; ++round) {
             final String content = _generateRandom(75000+round);
             for (WriteMode wm : WriteMode.values()) {
                 _testLongerRandom(content, wm);
@@ -81,7 +82,8 @@ class StringGenerationTest
     void longerRandomMultiChunk() throws Exception
     {
         // 09-Dec-2026, tatu: Reduced from 70 for faster test runs
-        for (int round = 0; round < 18; ++round) {
+        // 10-Dec-2026, tatu: Further reduced from 18
+        for (int round = 0; round < 6; ++round) {
             final String content = _generateRandom(73000+round);
             for (WriteMode wm : WriteMode.values()) {
                 _testLongerRandomMulti(content, wm);

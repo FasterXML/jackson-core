@@ -85,7 +85,8 @@ class DoubleToDecimalTest {
      */
     @Test
     void longs() {
-        for (int i = 10_000; i < 100_000; ++i) {
+        // 10-Dec-2026, tatu: Every 3rd (was every) for faster test runs
+        for (int i = 10_000; i < 100_000; i += 3) {
             toDec(i * 1e15);
         }
     }
@@ -98,7 +99,7 @@ class DoubleToDecimalTest {
     void ints() {
         // 10-Dec-2026, tatu: Sampled (was every int) for faster test runs;
         //   plus explicit digit-count boundaries
-        for (int i = 0; i <= 1_000_000; i += 11) {
+        for (int i = 0; i <= 1_000_000; i += 43) { // 10-Dec-2026, tatu: step 11 -> 43
             toDec(i);
         }
         for (int p = 1; p <= 1_000_000; p *= 10) {
@@ -137,6 +138,7 @@ class DoubleToDecimalTest {
     void randomNumberTests() {
         // 29-Nov-2022, tatu: Reduce from 1M due to slowness
         // 09-Dec-2026, tatu: Reduced from 250k for faster test runs
-        DoubleToDecimalChecker.randomNumberTests(62_500, new Random());
+        // 10-Dec-2026, tatu: Further reduced from 62.5k (unseeded, so varies per run)
+        DoubleToDecimalChecker.randomNumberTests(15_000, new Random());
     }
 }

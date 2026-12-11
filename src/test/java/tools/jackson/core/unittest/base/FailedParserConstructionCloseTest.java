@@ -197,6 +197,12 @@ class FailedParserConstructionCloseTest extends JacksonCoreTestBase
 
         private InputStream _track(InputStream in) {
             if (_failure == Failure.ON_READ) {
+                // Close the real stream: leaking it prevents `@TempDir` cleanup on Windows
+                try {
+                    in.close();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
                 in = new UnreadableInputStream();
             }
             CloseTrackingInputStream wrapped = new CloseTrackingInputStream(in);

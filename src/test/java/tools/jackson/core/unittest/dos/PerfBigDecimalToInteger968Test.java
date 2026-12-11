@@ -9,55 +9,27 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.exc.StreamConstraintsException;
-import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.unittest.JacksonCoreTestBase;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
-// For [core#968]]
-class PerfBigDecimalToInteger968Test
+// For [core#968]: shouldn't take multiple seconds
+class PerfBigDecimalToInteger968Test extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
-
-    // For [core#968]: shouldn't take multiple seconds
     @Test
     @Timeout(value = 2000, unit = TimeUnit.MILLISECONDS)
-    void bigIntegerViaBigDecimal() throws Exception {
-        final String DOC = "1e25000000";
-
-        try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), DOC)) {
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            try {
-                p.getBigIntegerValue();
-                fail("Should not pass");
-            } catch (StreamConstraintsException e) {
+    void bigAndTinyIntegerViaBigDecimal() throws Exception {
+        for (String exp : new String[] { "25000000", "-25000000" }) {
+            try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), "1e" + exp)) {
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
+                        () -> p.getBigIntegerValue());
+                // scale is negated exponent
+                final String scale = exp.startsWith("-") ? exp.substring(1) : "-" + exp;
                 assertThat(e.getMessage())
-                    .startsWith("BigDecimal scale (-25000000) magnitude exceeds the maximum allowed (100000, from `StreamReadConstraints.getMaxBigIntegerScale()`)");
+                    .startsWith("BigDecimal scale ("+scale+") magnitude exceeds the maximum allowed (100000, from `StreamReadConstraints.getMaxBigIntegerScale()`)");
             }
-        }
-    }
-
-    @Test
-    @Timeout(value = 2000, unit = TimeUnit.MILLISECONDS)
-    void tinyIntegerViaBigDecimal() throws Exception {
-        final String DOC = "1e-25000000";
-
-        try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), DOC)) {
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            try {
-                p.getBigIntegerValue();
-                fail("Should not pass");
-            } catch (StreamConstraintsException e) {
-                assertThat(e.getMessage())
-                    .startsWith("BigDecimal scale (25000000) magnitude exceeds the maximum allowed (100000, from `StreamReadConstraints.getMaxBigIntegerScale()`)");
-            }
-        }
-    }
-    
-    protected void assertToken(JsonToken expToken, JsonToken actToken)
-    {
-        if (actToken != expToken) {
-            fail("Expected token "+expToken+", current token "+actToken);
         }
     }
 }

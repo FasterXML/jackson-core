@@ -21,17 +21,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class GeneratorCopyTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = sharedStreamFactory();
+    private final static JsonFactory JSON_F = sharedStreamFactory();
 
     @Test
     void copyRootTokens()
             throws IOException
     {
-        JsonFactory jf = JSON_F;
         final String DOC = "\"text\\non two lines\" true false 2.0 null 1234567890123 ";
-        JsonParser jp = jf.createParser(ObjectReadContext.empty(), new StringReader(DOC));
+        JsonParser jp = JSON_F.createParser(ObjectReadContext.empty(), new StringReader(DOC));
         StringWriter sw = new StringWriter();
-        JsonGenerator gen = jf.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
 
         JsonToken t;
 
@@ -50,11 +49,10 @@ class GeneratorCopyTest
     void copyArrayTokens()
             throws IOException
     {
-        JsonFactory jf = JSON_F;
         final String DOC = "123 [ 1, null, [ false, 1234567890124 ] ]";
-        JsonParser jp = jf.createParser(ObjectReadContext.empty(), new StringReader(DOC));
+        JsonParser jp = JSON_F.createParser(ObjectReadContext.empty(), new StringReader(DOC));
         StringWriter sw = new StringWriter();
-        JsonGenerator gen = jf.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
 
         assertToken(JsonToken.VALUE_NUMBER_INT, jp.nextToken());
         gen.copyCurrentEvent(jp);
@@ -77,11 +75,10 @@ class GeneratorCopyTest
     void copyObjectTokens()
             throws IOException
     {
-        JsonFactory jf = JSON_F;
         final String DOC = "{ \"a\":1, \"b\":[{ \"c\" : null, \"d\" : 0.25 }] }";
-        JsonParser jp = jf.createParser(ObjectReadContext.empty(), new StringReader(DOC));
+        JsonParser jp = JSON_F.createParser(ObjectReadContext.empty(), new StringReader(DOC));
         StringWriter sw = new StringWriter();
-        JsonGenerator gen = jf.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
 
         assertToken(JsonToken.START_OBJECT, jp.nextToken());
         gen.copyCurrentStructure(jp);
@@ -92,9 +89,9 @@ class GeneratorCopyTest
         assertEquals("{\"a\":1,\"b\":[{\"c\":null,\"d\":0.25}]}", sw.toString());
 
         // but also sort of special case of field name plus value
-        jp = jf.createParser(ObjectReadContext.empty(), new StringReader("{\"a\":1,\"b\":null}"));
+        jp = JSON_F.createParser(ObjectReadContext.empty(), new StringReader("{\"a\":1,\"b\":null}"));
         sw = new StringWriter();
-        gen = jf.createGenerator(ObjectWriteContext.empty(), sw);
+        gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
         gen.writeStartObject();
         assertToken(JsonToken.START_OBJECT, jp.nextToken());
         assertToken(JsonToken.PROPERTY_NAME, jp.nextToken());
@@ -109,12 +106,11 @@ class GeneratorCopyTest
     @Test
     void copyNumericTokensExactly() throws Exception
     {
-        JsonFactory jf = JSON_F;
         final String DOC = """
                 { "a":0.123456789123456789123456789, "b":[{ "c" : null, "d" : 0.123456789123456789123456789 }] }""";
-        try (JsonParser p = jf.createParser(ObjectReadContext.empty(), new StringReader(DOC))) {
+        try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), new StringReader(DOC))) {
             StringWriter sw = new StringWriter();
-            try (JsonGenerator gen = jf.createGenerator(ObjectWriteContext.empty(), sw)) {
+            try (JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw)) {
                 assertToken(JsonToken.START_OBJECT, p.nextToken());
                 gen.copyCurrentStructureExact(p);
                 // which will advance parser to matching end Object
@@ -128,9 +124,9 @@ class GeneratorCopyTest
             );
         }
 
-        try (JsonParser p = jf.createParser(ObjectReadContext.empty(), new StringReader("0.123456789123456789123456789"))) {
+        try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), new StringReader("0.123456789123456789123456789"))) {
             StringWriter sw = new StringWriter();
-            try (JsonGenerator gen = jf.createGenerator(ObjectWriteContext.empty(), sw)) {
+            try (JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw)) {
                 assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
                 gen.copyCurrentStructureExact(p);
                 assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.currentToken());

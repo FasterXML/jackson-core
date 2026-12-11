@@ -16,126 +16,109 @@ import static org.junit.jupiter.api.Assertions.*;
 class NextXxxAccessTest
     extends JacksonCoreTestBase
 {
-    /*
-    /********************************************************
-    /* Wrappers to test InputStream vs Reader
-    /********************************************************
-     */
-
     @Test
     void isNextTokenName() throws Exception
     {
-        _testIsNextTokenName1(MODE_INPUT_STREAM);
-        _testIsNextTokenName1(MODE_INPUT_STREAM_THROTTLED);
-        _testIsNextTokenName1(MODE_DATA_INPUT);
-        _testIsNextTokenName1(MODE_READER);
-    }
-
-    @Test
-    void isNextTokenName2() throws Exception {
-        _testIsNextTokenName2(MODE_INPUT_STREAM);
-        _testIsNextTokenName2(MODE_INPUT_STREAM_THROTTLED);
-        _testIsNextTokenName2(MODE_DATA_INPUT);
-        _testIsNextTokenName2(MODE_READER);
-    }
-
-    @Test
-    void isNextTokenName3() throws Exception {
-        _testIsNextTokenName3(MODE_INPUT_STREAM);
-        _testIsNextTokenName3(MODE_INPUT_STREAM_THROTTLED);
-        _testIsNextTokenName3(MODE_DATA_INPUT);
-        _testIsNextTokenName3(MODE_READER);
-    }
-
-    @Test
-    void isNextTokenName4() throws Exception {
-        _testIsNextTokenName4(MODE_INPUT_STREAM);
-        _testIsNextTokenName4(MODE_INPUT_STREAM_THROTTLED);
-        _testIsNextTokenName4(MODE_DATA_INPUT);
-        _testIsNextTokenName4(MODE_READER);
-    }
-
-    @Test
-    void isNextTokenName5() throws Exception {
-        _testIsNextTokenName5(MODE_INPUT_STREAM);
-        _testIsNextTokenName5(MODE_INPUT_STREAM_THROTTLED);
-        _testIsNextTokenName5(MODE_DATA_INPUT);
-        _testIsNextTokenName5(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _testIsNextTokenName1(mode);
+            _testIsNextTokenName3(mode);
+            _testIsNextTokenName4(mode);
+            _testIsNextTokenName5(mode);
+        }
     }
 
     // [jackson-core#34]
     @Test
     void issue34() throws Exception
     {
-        _testIssue34(MODE_INPUT_STREAM);
-        _testIssue34(MODE_INPUT_STREAM_THROTTLED);
-        _testIssue34(MODE_DATA_INPUT);
-        _testIssue34(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _testIssue34(mode);
+        }
     }
 
     // [jackson-core#38] with nextFieldName
     @Test
     void issue38() throws Exception
     {
-        _testIssue38(MODE_INPUT_STREAM);
-        _testIssue38(MODE_INPUT_STREAM_THROTTLED);
-        _testIssue38(MODE_DATA_INPUT);
-        _testIssue38(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _testIssue38(mode);
+        }
     }
 
     @Test
     void nextNameWithLongContent() throws Exception
     {
-        _testNextNameWithLong(MODE_INPUT_STREAM);
-        _testNextNameWithLong(MODE_INPUT_STREAM_THROTTLED);
-        _testNextNameWithLong(MODE_DATA_INPUT);
-        _testNextNameWithLong(MODE_READER);
+        // 10-Dec-2026, tatu: Reduced from 5 megs for faster test runs; still has
+        //   enough (~60k) unique names to exceed maximum symbol table sizes
+        final int SIZE = 1_250_000;
+        StringBuilder sb = new StringBuilder(SIZE + 20);
+
+        sb.append("{");
+        Random rnd = new Random(1);
+        int count = 0;
+        while (sb.length() < SIZE) {
+            ++count;
+            if (sb.length() > 1) {
+                sb.append(", ");
+            }
+            int val = rnd.nextInt();
+            sb.append("\"f").append(val).append("\":").append(val % 1000);
+        }
+        sb.append("}");
+        final String DOC = sb.toString();
+
+        for (int mode : ALL_MODES) {
+            _testNextNameWithLong(mode, DOC, count);
+        }
     }
 
     // for [core#220]: problem with `nextFieldName(str)`, indented content
     @Test
     void nextNameWithIndentation() throws Exception
     {
-        _testNextFieldNameIndent(MODE_INPUT_STREAM);
-        _testNextFieldNameIndent(MODE_INPUT_STREAM_THROTTLED);
-        _testNextFieldNameIndent(MODE_DATA_INPUT);
-        _testNextFieldNameIndent(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _testNextFieldNameIndent(mode);
+        }
+    }
+
+    @Test
+    void basicNextName() throws Exception
+    {
+        for (int mode : ALL_MODES) {
+            _testBasicNextName(mode);
+        }
     }
 
     @Test
     void nextTextValue() throws Exception
     {
-        _textNextText(MODE_INPUT_STREAM);
-        _textNextText(MODE_INPUT_STREAM_THROTTLED);
-        _textNextText(MODE_DATA_INPUT);
-        _textNextText(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _textNextText(mode);
+        }
     }
 
     @Test
     void nextIntValue() throws Exception
     {
-        _textNextInt(MODE_INPUT_STREAM);
-        _textNextInt(MODE_INPUT_STREAM_THROTTLED);
-        _textNextInt(MODE_DATA_INPUT);
-        _textNextInt(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _textNextInt(mode);
+        }
     }
 
     @Test
     void nextLongValue() throws Exception
     {
-        _textNextLong(MODE_INPUT_STREAM);
-        _textNextLong(MODE_INPUT_STREAM_THROTTLED);
-        _textNextLong(MODE_DATA_INPUT);
-        _textNextLong(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _textNextLong(mode);
+        }
     }
 
     @Test
     void nextBooleanValue() throws Exception
     {
-        _textNextBoolean(MODE_INPUT_STREAM);
-        _textNextBoolean(MODE_INPUT_STREAM_THROTTLED);
-        _textNextBoolean(MODE_DATA_INPUT);
-        _textNextBoolean(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _textNextBoolean(mode);
+        }
     }
 
     /*
@@ -186,42 +169,6 @@ class NextXxxAccessTest
         p = createParser(mode, DOC);
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         assertFalse(p.nextName(new SerializedString("Nam")));
-        assertToken(JsonToken.PROPERTY_NAME, p.currentToken());
-        assertEquals(NAME.getValue(), p.currentName());
-        assertEquals(NAME.getValue(), p.getString());
-        assertFalse(p.nextName(NAME));
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.currentToken());
-        assertEquals(123, p.getIntValue());
-
-        assertFalse(p.nextName(NAME));
-        assertToken(JsonToken.PROPERTY_NAME, p.currentToken());
-        assertEquals("name2", p.currentName());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-
-        assertFalse(p.nextName(NAME));
-        assertToken(JsonToken.PROPERTY_NAME, p.currentToken());
-        assertEquals("x", p.currentName());
-
-        assertFalse(p.nextName(NAME));
-        assertToken(JsonToken.VALUE_STRING, p.currentToken());
-
-        assertFalse(p.nextName(NAME));
-        assertToken(JsonToken.END_OBJECT, p.currentToken());
-        if (mode != MODE_DATA_INPUT) {
-            assertFalse(p.nextName(NAME));
-            assertNull(p.currentToken());
-        }
-        p.close();
-    }
-
-    private void _testIsNextTokenName2(int mode) throws Exception
-    {
-        final String DOC = "{\"name\":123,\"name2\":14,\"x\":\"name\"}";
-        JsonParser p = createParser(mode, DOC);
-        SerializableString NAME = new SerializedString("name");
-        assertFalse(p.nextName(NAME));
-        assertToken(JsonToken.START_OBJECT, p.currentToken());
-        assertTrue(p.nextName(NAME));
         assertToken(JsonToken.PROPERTY_NAME, p.currentToken());
         assertEquals(NAME.getValue(), p.currentName());
         assertEquals(NAME.getValue(), p.getString());
@@ -492,14 +439,8 @@ class NextXxxAccessTest
     private void _testIssue34(int mode) throws Exception
     {
         final int TESTROUNDS = 223;
-        final String DOC_PART = "{ \"fieldName\": 1 }";
-
         // build the big document to trigger issue
-        StringBuilder sb = new StringBuilder(2000);
-        for (int i = 0; i < TESTROUNDS; ++i) {
-            sb.append(DOC_PART);
-        }
-        final String DOC = sb.toString();
+        final String DOC = "{ \"fieldName\": 1 }".repeat(TESTROUNDS);
 
         SerializableString fieldName = new SerializedString("fieldName");
         JsonParser parser = createParser(mode, DOC);
@@ -537,32 +478,11 @@ class NextXxxAccessTest
         parser.close();
     }
 
-    private void _testNextNameWithLong(int mode) throws Exception
+    private void _testNextNameWithLong(int mode, String DOC, int count) throws Exception
     {
-        // do 5 meg thingy
-        final int SIZE = 5 * 1024 * 1024;
-        StringBuilder sb = new StringBuilder(SIZE + 20);
-
-        sb.append("{");
-        Random rnd = new Random(1);
-        int count = 0;
-        while (sb.length() < SIZE) {
-            ++count;
-            if (sb.length() > 1) {
-                sb.append(", ");
-            }
-            int val = rnd.nextInt();
-            sb.append('"');
-            sb.append("f"+val);
-            sb.append("\":");
-            sb.append(String.valueOf(val % 1000));
-        }
-        sb.append("}");
-        final String DOC = sb.toString();
-
         JsonParser parser = createParser(mode, DOC);
         assertToken(JsonToken.START_OBJECT, parser.nextToken());
-        rnd = new Random(1);
+        Random rnd = new Random(1);
         for (int i = 0; i < count; ++i) {
             int exp = rnd.nextInt();
             SerializableString expName = new SerializedString("f"+exp);
@@ -572,5 +492,73 @@ class NextXxxAccessTest
         }
         assertToken(JsonToken.END_OBJECT, parser.nextToken());
         parser.close();
+    }
+
+    private void _testBasicNextName(int mode) throws Exception
+    {
+        final String DOC = """
+                { "data" : { "primary" : -15, "vector" : [ "yes", false ], "misc" : null, "name" : "Bob"  },\n  "array" : [ true,   {"message":"hello", "value" : 42, "misc" : [1, 2] }, null, 0.25 ]\n}""";
+
+        JsonParser p = createParser(mode, DOC);
+
+        assertToken(JsonToken.START_OBJECT, p.nextToken());
+
+        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+        assertEquals("data", p.currentName());
+        assertToken(JsonToken.START_OBJECT, p.nextToken());
+
+        assertEquals("primary", p.nextName());
+        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        assertEquals(-15, p.getIntValue());
+
+        assertEquals("vector", p.nextName());
+        assertToken(JsonToken.START_ARRAY, p.nextToken());
+        assertToken(JsonToken.VALUE_STRING, p.nextToken());
+        assertEquals("yes", p.getString());
+        assertToken(JsonToken.VALUE_FALSE, p.nextToken());
+        assertToken(JsonToken.END_ARRAY, p.nextToken());
+
+        assertEquals("misc", p.nextName());
+        assertToken(JsonToken.VALUE_NULL, p.nextToken());
+
+        assertEquals("name", p.nextName());
+        assertToken(JsonToken.VALUE_STRING, p.nextToken());
+        assertEquals("Bob", p.getString());
+
+        assertNull(p.nextName());
+        assertToken(JsonToken.END_OBJECT, p.currentToken());
+
+        assertEquals("array", p.nextName());
+        assertToken(JsonToken.START_ARRAY, p.nextToken());
+        assertToken(JsonToken.VALUE_TRUE, p.nextToken());
+
+        assertToken(JsonToken.START_OBJECT, p.nextToken());
+        assertEquals("message", p.nextName());
+        assertToken(JsonToken.VALUE_STRING, p.nextToken());
+        assertEquals("hello", p.getString());
+        assertEquals("value", p.nextName());
+        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        assertEquals(42, p.getIntValue());
+        assertEquals("misc", p.nextName());
+
+        assertToken(JsonToken.START_ARRAY, p.nextToken());
+        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        assertEquals(1, p.getIntValue());
+        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        assertEquals(2, p.getIntValue());
+
+        assertNull(p.nextName());
+        assertToken(JsonToken.END_ARRAY, p.currentToken());
+
+        assertToken(JsonToken.END_OBJECT, p.nextToken());
+
+        assertToken(JsonToken.VALUE_NULL, p.nextToken());
+        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+
+        assertToken(JsonToken.END_ARRAY, p.nextToken());
+
+        assertToken(JsonToken.END_OBJECT, p.nextToken());
+
+        p.close();
     }
 }

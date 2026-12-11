@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest.read;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.List;
 
 import org.junit.jupiter.api.MethodOrderer.MethodName;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.json.JsonFactory;
@@ -19,58 +21,59 @@ import tools.jackson.core.util.Named;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for non-standard number representations: failures with default settings,
+ * and handling when allowed via {@link JsonReadFeature}s (with and without
+ * "fast" number parsers, enabled by default).
+ */
 // easier to read on IDE
 @TestMethodOrder(MethodName.class)
 class NonStandardNumberParsingTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = JsonFactory.builder()
+    private final static JsonFactory NONSTD_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
             .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
             .enable(JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS)
             .build();
 
-    protected JsonFactory jsonFactory() {
-        return JSON_F;
-    }
+    private final static JsonFactory NONSTD_JDK_F = NONSTD_F.rebuild()
+            .disable(StreamReadFeature.USE_FAST_DOUBLE_PARSER)
+            .disable(StreamReadFeature.USE_FAST_BIG_NUMBER_PARSER)
+            .build();
 
-    /**
-     * The format "0xc0ffee" is not valid JSON, so this should fail
+    private final static JsonFactory[] NONSTD_FACTORIES = { NONSTD_F, NONSTD_JDK_F };
+
+    private final static JsonToken[] AT_ROOT = {};
+
+    private final static String PLUS_SIGN_FAIL = "Unexpected character ('+' (code 43)) in numeric value: JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow";
+
+    /*
+    /**********************************************************************
+    /* Failing cases, default settings
+    /**********************************************************************
      */
-    @Test
-    void hexadecimal() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, " 0xc0ffee ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('x'");
-            }
-        }
-    }
 
     @Test
-    void hexadecimalBigX() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, " 0XC0FFEE ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('x'");
-            }
-        }
-    }
-
-    @Test
-    void negativeHexadecimal() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, " -0xc0ffee ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('x'");
-            }
-        }
+    void invalidNumbersWithDefaults() throws Exception {
+        // The format "0xc0ffee" is not valid JSON, so this should fail
+        _assertFails(JSON_FACTORY, " 0xc0ffee ", AT_ROOT, "Unexpected character ('x'");
+        _assertFails(JSON_FACTORY, " 0XC0FFEE ", AT_ROOT, "Unexpected character ('x'");
+        _assertFails(JSON_FACTORY, " -0xc0ffee ", AT_ROOT, "Unexpected character ('x'");
+        // JSON does not allow numbers to have f or d suffixes
+        _assertFails(JSON_FACTORY, " -0.123f ", AT_ROOT, "Unexpected character ('f'");
+        _assertFails(JSON_FACTORY, " -0.123d ", AT_ROOT, "Unexpected character ('d'");
+        _assertFails(JSON_FACTORY, " -0.123.456 ", AT_ROOT, "Unexpected character ('.'");
+        // [core#679]: second decimal point must be caught inside containers too
+        _assertFails(JSON_FACTORY, "[ 1.5.00 ]", new JsonToken[] { JsonToken.START_ARRAY },
+                "Unexpected character ('.'", "more than one decimal point");
+        // The format ".NNN" (as opposed to "0.NNN") is not valid JSON, so this should fail
+        _assertFails(JSON_FACTORY, " .123 ", AT_ROOT, "Unexpected character ('.'");
+        // The format "+NNN" (as opposed to "NNN") is not valid JSON, so this should fail
+        _assertFails(JSON_FACTORY, " +123 ", AT_ROOT, PLUS_SIGN_FAIL);
+        _assertFails(JSON_FACTORY, " +0.123 ", AT_ROOT, PLUS_SIGN_FAIL);
+        // The format "NNN." (as opposed to "NNN") is not valid JSON, so this should fail
+        _assertFails(JSON_FACTORY, " 123. ", AT_ROOT, "Decimal point not followed by a digit");
     }
 
     /**
@@ -92,275 +95,211 @@ class NonStandardNumberParsingTest
         }
     }
 
-    // JSON does not allow numbers to have f or d suffixes
-    @Test
-    void floatMarker() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, " -0.123f ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('f'");
-            }
-        }
-    }
-
-    //JSON does not allow numbers to have f or d suffixes
-    @Test
-    void doubleMarker() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, " -0.123d ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('d'");
-            }
-        }
-    }
-
-    @Test
-    void test2DecimalPoints() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, " -0.123.456 ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('.'");
-            }
-        }
-    }
-
-    // [core#679]: second decimal point must be caught inside containers too
-    @Test
-    void test2DecimalPointsInArray() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, "[ 1.5.00 ]")) {
-                assertEquals(JsonToken.START_ARRAY, p.nextToken());
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('.'");
-                verifyException(e, "more than one decimal point");
-            }
-        }
-    }
-
-    /**
-     * The format ".NNN" (as opposed to "0.NNN") is not valid JSON, so this should fail
-     */
-    @Test
-    void leadingDotInDecimal() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, " .123 ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('.'");
-            }
-        }
-    }
-
     /*
-     * The format "+NNN" (as opposed to "NNN") is not valid JSON, so this should fail
+    /**********************************************************************
+    /* Allowed via features
+    /**********************************************************************
      */
+
     @Test
-    void leadingPlusSignInDecimalDefaultFail() throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, " +123 ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('+' (code 43)) in numeric value: JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
-            }
-            try (JsonParser p = createParser(mode, " +0.123 ")) {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('+' (code 43)) in numeric value: JSON spec does not allow numbers to have plus signs: enable `JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS` to allow");
+    void leadingDotInDecimalAllowed() throws Exception {
+        for (JsonFactory f : NONSTD_FACTORIES) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(f, mode, " .125 ")) {
+                    assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(0.125, p.getValueAsDouble());
+                    assertEquals("0.125", p.getDecimalValue().toString());
+                    assertEquals(".125", p.getString());
+                }
+                try (JsonParser p = createParser(f, mode, " -.125 ")) {
+                    assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(-0.125, p.getValueAsDouble());
+                    assertEquals("-0.125", p.getDecimalValue().toString());
+                    assertEquals("-.125", p.getString());
+                }
             }
         }
     }
 
-    /**
-     * The format "NNN." (as opposed to "NNN") is not valid JSON, so this should fail
-     */
     @Test
-    void trailingDotInDecimal() throws Exception {
-        for (int mode : ALL_MODES) {
-            JsonParser p = createParser(mode, " 123. ");
-            try {
-                p.nextToken();
-                fail("Should not pass");
-            } catch (StreamReadException e) {
-                verifyException(e, "Decimal point not followed by a digit");
+    void trailingDotInDecimalAllowed() throws Exception {
+        for (JsonFactory f : NONSTD_FACTORIES) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(f, mode, " 125. ")) {
+                    assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(125.0, p.getValueAsDouble());
+                    assertEquals("125", p.getDecimalValue().toString());
+                    assertEquals("125.", p.getString());
+                }
             }
-            p.close();
         }
     }
 
     @Test
-    public void testLeadingDotInDecimalAllowedDataInput() {
-        _testLeadingDotInDecimalAllowed(jsonFactory(), MODE_DATA_INPUT);
+    void leadingPlusSignInDecimalAllowed() throws Exception {
+        for (JsonFactory f : NONSTD_FACTORIES) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(f, mode, " +125 ")) {
+                    assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                    assertEquals(125.0, p.getValueAsDouble());
+                    assertEquals("125", p.getDecimalValue().toString());
+                    // [core#784]: Leading plus sign should be included in textual representation
+                    assertEquals("+125", p.getString());
+                }
+                try (JsonParser p = createParser(f, mode, " +0.125 ")) {
+                    assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(0.125, p.getValueAsDouble());
+                    assertEquals("0.125", p.getDecimalValue().toString());
+                    assertEquals("+0.125", p.getString());
+                }
+                try (JsonParser p = createParser(f, mode, " +.125 ")) {
+                    assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(0.125, p.getValueAsDouble());
+                    assertEquals("0.125", p.getDecimalValue().toString());
+                    assertEquals("+.125", p.getString());
+                }
+            }
+        }
     }
 
+    // [core#784]: All should consistently INCLUDE the '+' sign in getString()
     @Test
-    public void testLeadingDotInDecimalAllowedBytes() {
-        _testLeadingDotInDecimalAllowed(JSON_F, MODE_INPUT_STREAM);
-        _testLeadingDotInDecimalAllowed(JSON_F, MODE_INPUT_STREAM_THROTTLED);
+    void leadingPlusSignConsistency784() throws Exception {
+        final String[] INTS = { "+125", "+0", "+1" };
+        final String[] FLOATS = { "+0.125", "+1.25e2", "+125.0",
+                // Special case: numbers starting with decimal point
+                "+.125", "+.5", "+.0",
+                // With exponents
+                "+1e2", "+1e+2", "+1e-2" };
+        for (JsonFactory f : NONSTD_FACTORIES) {
+            for (int mode : ALL_MODES) {
+                for (String value : INTS) {
+                    _verifyNumberText(f, mode, value, JsonToken.VALUE_NUMBER_INT);
+                }
+                for (String value : FLOATS) {
+                    _verifyNumberText(f, mode, value, JsonToken.VALUE_NUMBER_FLOAT);
+                }
+            }
+        }
     }
 
+    // [core#784]: With '+' retained in text, values must still be decoded correctly;
+    // 19-digit values use a separate decoding path
     @Test
-    public void testLeadingDotInDecimalAllowedReader() {
-        _testLeadingDotInDecimalAllowed(JSON_F, MODE_READER);
-        _testLeadingDotInDecimalAllowed(jsonFactory(), MODE_READER_THROTTLED);
-    }
-
-    @Test
-    public void testTrailingDotInDecimalAllowedDataInput() {
-        _testTrailingDotInDecimalAllowed(jsonFactory(), MODE_DATA_INPUT);
-    }
-
-    @Test
-    public void testTrailingDotInDecimalAllowedBytes() {
-        _testTrailingDotInDecimalAllowed(jsonFactory(), MODE_INPUT_STREAM);
-        _testTrailingDotInDecimalAllowed(jsonFactory(), MODE_INPUT_STREAM_THROTTLED);
-    }
-
-    @Test
-    void trailingDotInDecimalAllowedReader() {
-        _testTrailingDotInDecimalAllowed(jsonFactory(), MODE_READER);
-        _testTrailingDotInDecimalAllowed(jsonFactory(), MODE_READER_THROTTLED);
-    }
-
-    @Test
-    void leadingPlusSignInDecimalAllowedDataInput() throws Exception {
-        _testLeadingPlusSignInDecimalAllowed(jsonFactory(), MODE_DATA_INPUT);
-    }
-
-    @Test
-    void leadingPlusSignInDecimalAllowedBytes() throws Exception {
-        _testLeadingPlusSignInDecimalAllowed(jsonFactory(), MODE_INPUT_STREAM);
-        _testLeadingPlusSignInDecimalAllowed(jsonFactory(), MODE_INPUT_STREAM_THROTTLED);
-    }
-
-    @Test
-    void leadingPlusSignInDecimalAllowedReader() throws Exception {
-        _testLeadingPlusSignInDecimalAllowed(jsonFactory(), MODE_READER);
-        _testLeadingPlusSignInDecimalAllowed(jsonFactory(), MODE_READER_THROTTLED);
+    void leadingPlusSignLongValues784() throws Exception {
+        final String[] TEXTS = { "+999999999999999999", "+1000000000000000000",
+                "+9223372036854775807", "+2147483648", "+1234567890" };
+        final long[] VALUES = { 999999999999999999L, 1000000000000000000L,
+                Long.MAX_VALUE, 2147483648L, 1234567890L };
+        for (JsonFactory f : NONSTD_FACTORIES) {
+            for (int mode : ALL_MODES) {
+                for (int i = 0; i < TEXTS.length; ++i) {
+                    try (JsonParser p = createParser(f, mode, " " + TEXTS[i] + " ")) {
+                        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                        assertEquals(TEXTS[i], p.getString());
+                        assertEquals(VALUES[i], p.getLongValue(), "wrong value for " + TEXTS[i]);
+                    }
+                }
+                try (JsonParser p = createParser(f, mode, " +9223372036854775808 ")) {
+                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                    assertEquals(JsonParser.NumberType.BIG_INTEGER, p.getNumberType());
+                    assertEquals(new BigInteger("9223372036854775808"), p.getBigIntegerValue());
+                }
+            }
+        }
     }
 
     // [core#1630]: nextName() value-peeking must also honor
     // ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS (as nextToken() does)
     @Test
-    void leadingDotAsFieldValueBytes() throws Exception {
-        _testLeadingDotAsFieldValue(jsonFactory(), MODE_INPUT_STREAM);
-        _testLeadingDotAsFieldValue(jsonFactory(), MODE_INPUT_STREAM_THROTTLED);
+    void leadingDotAsFieldValue() throws Exception {
+        for (JsonFactory f : NONSTD_FACTORIES) {
+            for (int mode : ALL_MODES) {
+                _testLeadingDotAsFieldValue(f, mode);
+                _testSignedLeadingDotAsFieldValue(f, mode);
+            }
+        }
     }
 
+    // [core#1630]: with feature disabled, nextName() must still report the same
+    // failure that nextToken() does -- the peek path must not silently allow it
     @Test
-    void leadingDotAsFieldValueReader() throws Exception {
-        _testLeadingDotAsFieldValue(jsonFactory(), MODE_READER);
-        _testLeadingDotAsFieldValue(jsonFactory(), MODE_READER_THROTTLED);
+    void leadingDotAsFieldValueFailsWhenDisabled() throws Exception {
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, "{\"a\": .125}")) {
+                p.nextToken();
+                p.nextName();
+                fail("Should not pass");
+            } catch (StreamReadException e) {
+                verifyException(e, "Unexpected character ('.'");
+            }
+        }
     }
 
+    // A number must have at least one digit, even with both
+    // leading and trailing decimal point allowed
     @Test
-    void leadingDotAsFieldValueDataInput() throws Exception {
-        _testLeadingDotAsFieldValue(jsonFactory(), MODE_DATA_INPUT);
-    }
-
-    @Test
-    void signedLeadingDotAsFieldValueBytes() throws Exception {
-        _testSignedLeadingDotAsFieldValue(jsonFactory(), MODE_INPUT_STREAM);
-        _testSignedLeadingDotAsFieldValue(jsonFactory(), MODE_INPUT_STREAM_THROTTLED);
-    }
-
-    @Test
-    void signedLeadingDotAsFieldValueReader() throws Exception {
-        _testSignedLeadingDotAsFieldValue(jsonFactory(), MODE_READER);
-        _testSignedLeadingDotAsFieldValue(jsonFactory(), MODE_READER_THROTTLED);
-    }
-
-    @Test
-    void signedLeadingDotAsFieldValueDataInput() throws Exception {
-        _testSignedLeadingDotAsFieldValue(jsonFactory(), MODE_DATA_INPUT);
-    }
-
-    @Test
-    void leadingDotAsFieldValueFailsWhenDisabledBytes() throws Exception {
-        _testLeadingDotAsFieldValueFails(newStreamFactory(), MODE_INPUT_STREAM);
-        _testLeadingDotAsFieldValueFails(newStreamFactory(), MODE_INPUT_STREAM_THROTTLED);
-    }
-
-    @Test
-    void leadingDotAsFieldValueFailsWhenDisabledReader() throws Exception {
-        _testLeadingDotAsFieldValueFails(newStreamFactory(), MODE_READER);
-        _testLeadingDotAsFieldValueFails(newStreamFactory(), MODE_READER_THROTTLED);
-    }
-
-    @Test
-    void leadingDotAsFieldValueFailsWhenDisabledDataInput() throws Exception {
-        _testLeadingDotAsFieldValueFails(newStreamFactory(), MODE_DATA_INPUT);
-    }
-
-    @Test
-    void leadingDotInNegativeDecimalAllowedAsync() throws Exception {
-        _testLeadingDotInNegativeDecimalAllowed(jsonFactory(), MODE_DATA_INPUT);
-    }
-
-    @Test
-    void leadingDotInNegativeDecimalAllowedBytes() throws Exception {
-        _testLeadingDotInNegativeDecimalAllowed(jsonFactory(), MODE_INPUT_STREAM);
-        _testLeadingDotInNegativeDecimalAllowed(jsonFactory(), MODE_INPUT_STREAM_THROTTLED);
-    }
-
-    @Test
-    void leadingDotInNegativeDecimalAllowedReader() throws Exception {
-        _testLeadingDotInNegativeDecimalAllowed(jsonFactory(), MODE_READER);
-        _testLeadingDotInNegativeDecimalAllowed(jsonFactory(), MODE_READER_THROTTLED);
-    }
-
-    private void _testLeadingDotInDecimalAllowed(JsonFactory f, int mode)
+    void dotWithoutDigits() throws Exception
     {
-        try (JsonParser p = createParser(f, mode, " .125 ")) {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.125, p.getValueAsDouble());
-            assertEquals("0.125", p.getDecimalValue().toString());
-            assertEquals(".125", p.getString());
+        final String MSG = "Decimal point not followed by a digit";
+        for (String value : new String[] { ".", ".e5", "-.", "+.", "-.e5" }) {
+            _assertFails(NONSTD_F, "[1," + value + "]",
+                    new JsonToken[] { JsonToken.START_ARRAY, JsonToken.VALUE_NUMBER_INT }, MSG);
+        }
+        _assertFails(NONSTD_F, "{\"a\":.}",
+                new JsonToken[] { JsonToken.START_OBJECT, JsonToken.PROPERTY_NAME }, MSG);
+        _assertFails(NONSTD_F, ". ", AT_ROOT, MSG);
+    }
+
+    // Single digit on either side of decimal point still fine
+    @Test
+    void dotWithSingleDigitAllowed() throws Exception
+    {
+        for (JsonFactory f : NONSTD_FACTORIES) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(f, mode, "[1.,.5,-.5,-1.,1.e2]")) {
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    for (double exp : new double[] { 1.0, 0.5, -0.5, -1.0, 100.0 }) {
+                        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                        assertEquals(exp, p.getDoubleValue());
+                    }
+                    assertToken(JsonToken.END_ARRAY, p.nextToken());
+                }
+            }
         }
     }
 
-    private void _testLeadingPlusSignInDecimalAllowed(JsonFactory f, int mode)
+    /*
+    /**********************************************************************
+    /* Helper methods
+    /**********************************************************************
+     */
+
+    private void _assertFails(JsonFactory f, String doc, JsonToken[] tokensBefore,
+            String... expMsgs)
     {
-        try (JsonParser p = createParser(f, mode, " +125 ")) {
-            assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(125.0, p.getValueAsDouble());
-            assertEquals("125", p.getDecimalValue().toString());
-            // [core#784]: Leading plus sign should be included in textual representation
-            assertEquals("+125", p.getString());
-        }
-        try (JsonParser p = createParser(f, mode, " +0.125 ")) {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.125, p.getValueAsDouble());
-            assertEquals("0.125", p.getDecimalValue().toString());
-            // [core#784]: Leading plus sign should be included in textual representation
-            assertEquals("+0.125", p.getString());
-        }
-        try (JsonParser p = createParser(f, mode, " +.125 ")) {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.125, p.getValueAsDouble());
-            assertEquals("0.125", p.getDecimalValue().toString());
-            // [core#784]: Leading plus sign should be included in textual representation
-            assertEquals("+.125", p.getString());
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(f, mode, doc)) {
+                for (JsonToken t : tokensBefore) {
+                    assertToken(t, p.nextToken());
+                }
+                p.nextToken();
+                fail("Should not pass for: " + doc + " (mode " + mode + ")");
+            } catch (StreamReadException e) {
+                for (String msg : expMsgs) {
+                    verifyException(e, msg);
+                }
+            }
         }
     }
 
-    private void _testTrailingDotInDecimalAllowed(JsonFactory f, int mode)
+    private void _verifyNumberText(JsonFactory f, int mode, String numberString,
+            JsonToken expectedToken)
     {
-        try (JsonParser p = createParser(f, mode, " 125. ")) {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(125.0, p.getValueAsDouble());
-            assertEquals("125", p.getDecimalValue().toString());
-            assertEquals("125.", p.getString());
+        try (JsonParser p = createParser(f, mode, " " + numberString + " ")) {
+            assertToken(expectedToken, p.nextToken());
+            assertEquals(numberString, p.getString(),
+                    "getString() returned wrong value for number: " + numberString);
         }
     }
 
@@ -373,20 +312,14 @@ class NonStandardNumberParsingTest
         try (JsonParser p = createParser(f, mode, DOC)) {
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             assertEquals("a", p.nextName());
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.125, p.getValueAsDouble());
-            assertEquals(".125", p.getString());
-            assertToken(JsonToken.END_OBJECT, p.nextToken());
+            _verifyLeadingDotValue(p);
         }
 
         // 2) nextName(SerializableString), matching name (the "Yes" fast path)
         try (JsonParser p = createParser(f, mode, DOC)) {
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             assertTrue(p.nextName(new SerializedString("a")));
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.125, p.getValueAsDouble());
-            assertEquals(".125", p.getString());
-            assertToken(JsonToken.END_OBJECT, p.nextToken());
+            _verifyLeadingDotValue(p);
         }
 
         // 3) nextName(SerializableString), non-matching name (the "Maybe" path)
@@ -394,10 +327,7 @@ class NonStandardNumberParsingTest
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             assertFalse(p.nextName(new SerializedString("b")));
             assertEquals("a", p.currentName());
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.125, p.getValueAsDouble());
-            assertEquals(".125", p.getString());
-            assertToken(JsonToken.END_OBJECT, p.nextToken());
+            _verifyLeadingDotValue(p);
         }
 
         // 4) nextNameMatch(), which peeks the value too
@@ -405,11 +335,16 @@ class NonStandardNumberParsingTest
         try (JsonParser p = createParser(f, mode, DOC)) {
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             assertEquals(0, p.nextNameMatch(matcher));
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.125, p.getValueAsDouble());
-            assertEquals(".125", p.getString());
-            assertToken(JsonToken.END_OBJECT, p.nextToken());
+            _verifyLeadingDotValue(p);
         }
+    }
+
+    private void _verifyLeadingDotValue(JsonParser p)
+    {
+        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+        assertEquals(0.125, p.getValueAsDouble());
+        assertEquals(".125", p.getString());
+        assertToken(JsonToken.END_OBJECT, p.nextToken());
     }
 
     // [core#1630]: signed variants of leading decimal point, as peeked property value
@@ -430,29 +365,6 @@ class NonStandardNumberParsingTest
             assertEquals(0.125, p.getValueAsDouble());
             assertEquals("+.125", p.getString());
             assertToken(JsonToken.END_OBJECT, p.nextToken());
-        }
-    }
-
-    // [core#1630]: with feature disabled, nextName() must still report the same
-    // failure that nextToken() does -- the peek path must not silently allow it
-    private void _testLeadingDotAsFieldValueFails(JsonFactory f, int mode)
-    {
-        try (JsonParser p = createParser(f, mode, "{\"a\": .125}")) {
-            p.nextToken();
-            p.nextName();
-            fail("Should not pass");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('.'");
-        }
-    }
-
-    private void _testLeadingDotInNegativeDecimalAllowed(JsonFactory f, int mode)
-    {
-        try (JsonParser p = createParser(f, mode, " -.125 ")) {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(-0.125, p.getValueAsDouble());
-            assertEquals("-0.125", p.getDecimalValue().toString());
-            assertEquals("-.125", p.getString());
         }
     }
 }

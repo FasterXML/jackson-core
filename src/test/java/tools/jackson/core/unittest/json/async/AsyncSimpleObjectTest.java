@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AsyncSimpleObjectTest extends AsyncTestBase
 {
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
 
     /*
     /**********************************************************************
@@ -34,25 +34,19 @@ class AsyncSimpleObjectTest extends AsyncTestBase
     @Test
     void booleans()
     {
-        final JsonFactory f = JSON_F;
         byte[] data = _jsonDoc("""
             { "a":true, "b":false, "acdc":true, "%s":true, "a1234567":false, "%s":   true }""".formatted(
                     UNICODE_SHORT_NAME, UNICODE_LONG_NAME));
-        // first, no offsets
-        _testBooleans(f, data, 0, 100);
-        _testBooleans(f, data, 0, 3);
-        _testBooleans(f, data, 0, 1);
-
-        // then with some
-        _testBooleans(f, data, 1, 100);
-        _testBooleans(f, data, 1, 3);
-        _testBooleans(f, data, 1, 1);
+        for (int offset : new int[] { 0, 1 }) {
+            for (int readSize : new int[] { 100, 3, 1 }) {
+                _testBooleans(data, offset, readSize);
+            }
+        }
     }
 
-    private void _testBooleans(JsonFactory f,
-            byte[] data, int offset, int readSize)
+    private void _testBooleans(byte[] data, int offset, int readSize)
     {
-        AsyncReaderWrapper r = asyncForBytes(f, readSize, data, offset);
+        AsyncReaderWrapper r = asyncForBytes(JSON_F, readSize, data, offset);
         // start with "no token"
         assertNull(r.currentToken());
         assertToken(JsonToken.START_OBJECT, r.nextToken());
@@ -112,16 +106,15 @@ class AsyncSimpleObjectTest extends AsyncTestBase
         assertTrue(r.isClosed());
     }
 
-    private final int NUMBER_EXP_I = -123456789;
-    private final double NUMBER_EXP_D = 1024798.125;
-    private final BigDecimal NUMBER_EXP_BD = new BigDecimal("1243565768679065.1247305834");
+    private final static int NUMBER_EXP_I = -123456789;
+    private final static double NUMBER_EXP_D = 1024798.125;
+    private final static BigDecimal NUMBER_EXP_BD = new BigDecimal("1243565768679065.1247305834");
 
     @Test
     void numbers()
     {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(100);
-        JsonFactory f = JSON_F;
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), bytes);
+        JsonGenerator g = JSON_F.createGenerator(ObjectWriteContext.empty(), bytes);
         g.writeStartObject();
         g.writeNumberProperty("i1", NUMBER_EXP_I);
         g.writeNumberProperty("doubley", NUMBER_EXP_D);
@@ -131,23 +124,15 @@ class AsyncSimpleObjectTest extends AsyncTestBase
         g.close();
         byte[] data = bytes.toByteArray();
 
-        // first, no offsets
-        _testNumbers(f, data, 0, 100);
-        _testNumbers(f, data, 0, 5);
-        _testNumbers(f, data, 0, 3);
-        _testNumbers(f, data, 0, 2);
-        _testNumbers(f, data, 0, 1);
-
-        // then with some
-        _testNumbers(f, data, 1, 100);
-        _testNumbers(f, data, 1, 3);
-        _testNumbers(f, data, 1, 1);
+        for (int[] mode : new int[][] { { 0, 100 }, { 0, 5 }, { 0, 3 }, { 0, 2 }, { 0, 1 },
+                { 1, 100 }, { 1, 3 }, { 1, 1 } }) {
+            _testNumbers(data, mode[0], mode[1]);
+        }
     }
 
-    private void _testNumbers(JsonFactory f,
-            byte[] data, int offset, int readSize)
+    private void _testNumbers(byte[] data, int offset, int readSize)
     {
-        AsyncReaderWrapper r = asyncForBytes(f, readSize, data, offset);
+        AsyncReaderWrapper r = asyncForBytes(JSON_F, readSize, data, offset);
         // start with "no token"
         assertNull(r.currentToken());
         assertToken(JsonToken.START_OBJECT, r.nextToken());

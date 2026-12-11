@@ -11,7 +11,6 @@ import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.exc.JacksonIOException;
 import tools.jackson.core.io.UTF32Reader;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.unittest.testutil.ThrottledInputStream;
 
@@ -26,9 +25,7 @@ class Fuzz32208UTF32ParseTest extends JacksonCoreTestBase
     @Test
     void fuzz32208ViaParser() throws Exception
     {
-        final JsonFactory f = newStreamFactory();
-
-        JsonParser p = f.createParser(ObjectReadContext.empty(), DOC);
+        JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), DOC);
         try {
             assertToken(JsonToken.VALUE_STRING, p.nextToken());
             String text = p.getString();
@@ -39,23 +36,9 @@ class Fuzz32208UTF32ParseTest extends JacksonCoreTestBase
         p.close();
     }
 
-    // How about through UTF32Reader itself?
+    // How about through UTF32Reader itself? Both single-char and chunked reads
     @Test
     void fuzz32208Direct() throws Exception
-    {
-        _testFuzz32208Direct(1);
-        _testFuzz32208Direct(2);
-        _testFuzz32208Direct(3);
-        _testFuzz32208Direct(7);
-        _testFuzz32208Direct(13);
-        _testFuzz32208Direct(67);
-        _testFuzz32208Direct(111);
-        _testFuzz32208Direct(337);
-        _testFuzz32208Direct(991);
-    }
-
-    @Test
-    void fuzz32208DirectSingleByte() throws Exception
     {
         UTF32Reader r = new UTF32Reader(null, new ByteArrayInputStream(DOC), true,
                 new byte[500], 0, 0, false);
@@ -71,6 +54,10 @@ class Fuzz32208UTF32ParseTest extends JacksonCoreTestBase
             verifyException(e, "Invalid UTF-32 character ");
         }
         r.close();
+
+        for (int readSize : new int[] { 1, 2, 3, 7, 13, 67, 111, 337, 991 }) {
+            _testFuzz32208Direct(readSize);
+        }
     }
 
     private void _testFuzz32208Direct(int readSize) throws Exception

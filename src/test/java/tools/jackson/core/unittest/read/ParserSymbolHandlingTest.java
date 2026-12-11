@@ -16,19 +16,14 @@ class ParserSymbolHandlingTest
 {
     // For [core#148]
     @Test
-    void symbolsWithNullBytes() throws Exception {
-        JsonFactory f = new JsonFactory();
-        _testSymbolsWithNull(f, true);
-        // and repeat with same factory, just for fun, and to ensure symbol table is fine
-        _testSymbolsWithNull(f, true);
-    }
-
-    // For [core#148]
-    @Test
-    void symbolsWithNullChars() throws Exception {
-        JsonFactory f = new JsonFactory();
-        _testSymbolsWithNull(f, false);
-        _testSymbolsWithNull(f, false);
+    void symbolsWithNull() throws Exception {
+        for (boolean useBytes : new boolean[] { true, false }) {
+            // fresh factory to start with empty symbol table
+            JsonFactory f = new JsonFactory();
+            _testSymbolsWithNull(f, useBytes);
+            // and repeat with same factory, just for fun, and to ensure symbol table is fine
+            _testSymbolsWithNull(f, useBytes);
+        }
     }
 
     private void _testSymbolsWithNull(JsonFactory f, boolean useBytes) throws Exception
@@ -69,21 +64,16 @@ class ParserSymbolHandlingTest
     // // affect JSON backend but wanted to ensure
 
     @Test
-    void symbolsWithNullOnlyNameBytes() throws Exception {
-        JsonFactory f = new JsonFactory();
-        _testSymbolsWithNullOnlyNameBytes(f, true);
-        // and repeat with same factory, just for fun, and to ensure symbol table is fine
-        _testSymbolsWithNullOnlyNameBytes(f, true);
+    void symbolsWithNullOnlyName() throws Exception {
+        for (boolean useBytes : new boolean[] { true, false }) {
+            JsonFactory f = new JsonFactory();
+            _testSymbolsWithNullOnlyName(f, useBytes);
+            // and repeat with same factory, just for fun, and to ensure symbol table is fine
+            _testSymbolsWithNullOnlyName(f, useBytes);
+        }
     }
 
-    @Test
-    void symbolsWithNullOnlyNameChars() throws Exception {
-        JsonFactory f = new JsonFactory();
-        _testSymbolsWithNullOnlyNameBytes(f, false);
-        _testSymbolsWithNullOnlyNameBytes(f, false);
-    }
-
-    private void _testSymbolsWithNullOnlyNameBytes(JsonFactory f, boolean useBytes) throws Exception
+    private void _testSymbolsWithNullOnlyName(JsonFactory f, boolean useBytes) throws Exception
     {
         final String NAME_1 = "\u0000";
         final String NAME_2 = NAME_1 + NAME_1;

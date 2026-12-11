@@ -17,11 +17,11 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class AposUnescapedControlChars1750Test extends JacksonCoreTestBase
 {
-    private final JsonFactory APOS_F = JsonFactory.builder()
+    private final static JsonFactory APOS_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .build();
 
-    private final JsonFactory APOS_CTRL_F = APOS_F.rebuild()
+    private final static JsonFactory APOS_CTRL_F = APOS_F.rebuild()
             .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
             .build();
 

@@ -1,13 +1,11 @@
 package tools.jackson.core.unittest.json;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.*;
 import tools.jackson.core.exc.StreamReadException;
-import tools.jackson.core.json.JsonFactory;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -81,14 +79,12 @@ class TestRootValues
     /**********************************************************
      */
 
-    private final JsonFactory JSON_F = sharedStreamFactory();
-
     @Test
     void simpleNumbers() throws Exception {
         // DataInput cannot detect EOF so:
-        _testSimpleNumbers(MODE_INPUT_STREAM);
-        _testSimpleNumbers(MODE_INPUT_STREAM_THROTTLED);
-        _testSimpleNumbers(MODE_READER);
+        for (int mode : ALL_STREAMING_MODES) {
+            _testSimpleNumbers(mode);
+        }
     }
 
     private void _testSimpleNumbers(int mode)
@@ -106,9 +102,9 @@ class TestRootValues
     @Test
     void brokenNumber() throws Exception
     {
-        _testBrokenNumber(MODE_INPUT_STREAM);
-        _testBrokenNumber(MODE_INPUT_STREAM_THROTTLED);
-        _testBrokenNumber(MODE_READER);
+        for (int mode : ALL_STREAMING_MODES) {
+            _testBrokenNumber(mode);
+        }
         // I think DataInput _SHOULD_ be able to detect, fail, but for now...
 //        _testBrokenNumber(MODE_DATA_INPUT);
     }
@@ -157,9 +153,9 @@ class TestRootValues
     @Test
     void simpleBooleans() throws Exception {
         // can't do DataInput so
-        _testSimpleBooleans(MODE_INPUT_STREAM);
-        _testSimpleBooleans(MODE_INPUT_STREAM_THROTTLED);
-        _testSimpleBooleans(MODE_READER);
+        for (int mode : ALL_STREAMING_MODES) {
+            _testSimpleBooleans(mode);
+        }
     }
 
     private void _testSimpleBooleans(int mode)
@@ -178,20 +174,15 @@ class TestRootValues
     @Test
     void invalidToken() throws Exception
     {
-        _testInvalidToken(MODE_INPUT_STREAM, '\u00c4');
-        _testInvalidToken(MODE_INPUT_STREAM_THROTTLED, '\u00c4');
-        _testInvalidToken(MODE_READER, '\u00c4');
-        _testInvalidToken(MODE_DATA_INPUT, '\u00c4');
-
-        _testInvalidToken(MODE_INPUT_STREAM, '\u3456');
-        _testInvalidToken(MODE_INPUT_STREAM_THROTTLED, '\u3456');
-        _testInvalidToken(MODE_READER, '\u3456');
-        _testInvalidToken(MODE_DATA_INPUT, '\u3456');
+        for (int mode : ALL_MODES) {
+            _testInvalidToken(mode, '\u00c4');
+            _testInvalidToken(mode, '\u3456');
+        }
     }
 
     private void _testInvalidToken(int mode, char weirdChar)
     {
-        final String DOC = " A\u3456C ";
+        final String DOC = " A"+weirdChar+"C ";
         JsonParser p = createParser(mode, DOC);
         // Should fail, right away
         try {
@@ -223,9 +214,9 @@ class TestRootValues
         JsonGenerator gen;
 
         if (useStream) {
-            gen = JSON_F.createGenerator(ObjectWriteContext.empty(), out, JsonEncoding.UTF8);
+            gen = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), out, JsonEncoding.UTF8);
         } else {
-            gen = JSON_F.createGenerator(ObjectWriteContext.empty(), w);
+            gen = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), w);
         }
         gen.writeNumber(123);
         gen.writeString("abc");
@@ -248,40 +239,25 @@ class TestRootValues
 
     // [core#516]: Off-by-one read problem
     @Test
-    void rootOffsetIssue516Bytes() throws Exception
+    void rootOffsetIssue516() throws Exception
     {
-        // InputStream that forces _parseNumber2 to be invoked.
+        // InputStream/Reader that forces _parseNumber2 to be invoked.
         final InputStream in = new Issue516InputStream(new byte[][] {
-            "1234".getBytes(StandardCharsets.UTF_8),
-            "5 true".getBytes(StandardCharsets.UTF_8)
+            utf8Bytes("1234"), utf8Bytes("5 true")
         });
-
-        JsonParser parser = JSON_F.createParser(ObjectReadContext.empty(), in);
-        assertEquals(12345, parser.nextIntValue(0));
-
-        // Fails with com.fasterxml.jackson.core.StreamReadException: Unrecognized token 'rue': was expecting ('true', 'false' or 'null')
-        assertTrue(parser.nextBooleanValue());
-
-        parser.close();
-        in.close();
-    }
-
-    // [core#516]: Off-by-one read problem
-    @Test
-    void rootOffsetIssue516Chars() throws Exception
-    {
-        // InputStream that forces _parseNumber2 to be invoked.
-        final Reader in = new Issue516Reader(new char[][] {
+        final Reader r = new Issue516Reader(new char[][] {
             "1234".toCharArray(), "5 true".toCharArray()
         });
 
-        JsonParser parser = JSON_F.createParser(ObjectReadContext.empty(), in);
-        assertEquals(12345, parser.nextIntValue(0));
-
-        // Fails with com.fasterxml.jackson.core.StreamReadException: Unrecognized token 'rue': was expecting ('true', 'false' or 'null')
-        assertTrue(parser.nextBooleanValue());
-
-        parser.close();
+        for (JsonParser p : new JsonParser[] {
+                JSON_FACTORY.createParser(ObjectReadContext.empty(), in),
+                JSON_FACTORY.createParser(ObjectReadContext.empty(), r)
+        }) {
+            assertEquals(12345, p.nextIntValue(0));
+            // Fails with StreamReadException: Unrecognized token 'rue': was expecting ('true', 'false' or 'null')
+            assertTrue(p.nextBooleanValue());
+            p.close();
+        }
         in.close();
     }
 }

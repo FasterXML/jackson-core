@@ -9,9 +9,6 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.ObjectWriteContext;
-import tools.jackson.core.StreamWriteConstraints;
-import tools.jackson.core.TokenStreamFactory;
-import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.filter.FilteringGeneratorDelegate;
 import tools.jackson.core.filter.JsonPointerBasedFilter;
 import tools.jackson.core.filter.TokenFilter.Inclusion;
@@ -20,16 +17,11 @@ import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.UTF8JsonGenerator;
 import tools.jackson.core.unittest.*;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UTF8GeneratorTest extends JacksonCoreTestBase
 {
-    private final TokenStreamFactory JSON_F = newStreamFactory();
-
-    private final JsonFactory JSON_MAX_NESTING_1 = JsonFactory.builder()
-            .streamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(1).build())
-            .build();
+    private final static JsonFactory JSON_F = sharedStreamFactory();
 
     @Test
     void utf8Issue462() throws Exception
@@ -59,36 +51,6 @@ class UTF8GeneratorTest extends JacksonCoreTestBase
         assertEquals(str, p.getString());
         assertNull(p.nextToken());
         p.close();
-    }
-
-    @Test
-    void nestingDepthWithSmallLimit() throws Exception
-    {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JsonGenerator gen = JSON_MAX_NESTING_1.createGenerator(ObjectWriteContext.empty(), bytes)) {
-            gen.writeStartObject();
-            gen.writeName("array");
-            gen.writeStartArray();
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            assertThat(e.getMessage())
-                .startsWith("Document nesting depth (2) exceeds the maximum allowed (1, from `StreamWriteConstraints.getMaxNestingDepth()`)");
-        }
-    }
-
-    @Test
-    void nestingDepthWithSmallLimitNestedObject() throws Exception
-    {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JsonGenerator gen = JSON_MAX_NESTING_1.createGenerator(ObjectWriteContext.empty(), bytes)) {
-            gen.writeStartObject();
-            gen.writeName("object");
-            gen.writeStartObject();
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            assertThat(e.getMessage())
-                .startsWith("Document nesting depth (2) exceeds the maximum allowed (1, from `StreamWriteConstraints.getMaxNestingDepth()`)");
-        }
     }
 
     // for [core#115]
@@ -156,7 +118,7 @@ class UTF8GeneratorTest extends JacksonCoreTestBase
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
             assertEquals("escapes", p.currentName());
-    
+
             assertToken(JsonToken.VALUE_STRING, p.nextToken());
             assertEquals(SAMPLE_WITH_QUOTES, p.getString());
             assertToken(JsonToken.END_OBJECT, p.nextToken());

@@ -41,19 +41,11 @@ class NumberInputTest
     @Test
     void parseLongBigInteger()
     {
-        StringBuilder stringBuilder = new StringBuilder();
-        for (int i = 0; i < 1000; i++) {
-            stringBuilder.append(7);
+        for (int len : new int[] { 1000, 2000 }) {
+            String num = "7".repeat(len);
+            assertEquals(new BigInteger(num), NumberInput.parseBigInteger(num, false));
+            assertEquals(new BigInteger(num), NumberInput.parseBigInteger(num, true));
         }
-        String test1000 = stringBuilder.toString();
-        assertEquals(new BigInteger(test1000), NumberInput.parseBigInteger(test1000, false));
-        assertEquals(new BigInteger(test1000), NumberInput.parseBigInteger(test1000, true));
-        for (int i = 0; i < 1000; i++) {
-            stringBuilder.append(7);
-        }
-        String test2000 = stringBuilder.toString();
-        assertEquals(new BigInteger(test2000), NumberInput.parseBigInteger(test2000, false));
-        assertEquals(new BigInteger(test2000), NumberInput.parseBigInteger(test2000, true));
     }
 
     @Test
@@ -70,44 +62,23 @@ class NumberInputTest
     void bigIntegerWithRadixFromCharArray()
     {
         final int radix = 16;
-        final BigInteger expected = new BigInteger("1ABCDEF", radix);
+        for (String num : new String[] { "1ABCDEF", "-1ABCDEF" }) {
+            final BigInteger expected = new BigInteger(num, radix);
+            final int len = num.length();
 
-        // 1) offset=0, length spans the entire array.
-        char[] exact = "1ABCDEF".toCharArray();
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(exact, 0, exact.length, radix, true));
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(exact, 0, exact.length, radix, false));
-
-        // 2) offset=0, length deliberately shorter than the array (ignore trailing chars).
-        char[] trailing = "1ABCDEFzz".toCharArray();
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(trailing, 0, 7, radix, true));
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(trailing, 0, 7, radix, false));
-
-        // 3) offset>0, length skips both leading and trailing chars.
-        char[] padded = ("xx" + "1ABCDEF" + "yy").toCharArray();
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(padded, 2, 7, radix, true));
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(padded, 2, 7, radix, false));
+            // 1) offset=0, length spans the entire array.
+            _verifyBigIntegerWithRadix(expected, num.toCharArray(), 0, len, radix);
+            // 2) offset=0, length deliberately shorter than the array (ignore trailing chars).
+            _verifyBigIntegerWithRadix(expected, (num + "zz").toCharArray(), 0, len, radix);
+            // 3) offset>0, length skips both leading and trailing chars.
+            _verifyBigIntegerWithRadix(expected, ("xx" + num + "yy").toCharArray(), 2, len, radix);
+        }
     }
 
-    @Test
-    void bigIntegerWithRadixFromCharArrayNegative()
+    private void _verifyBigIntegerWithRadix(BigInteger expected, char[] ch, int offset, int len, int radix)
     {
-        final int radix = 16;
-        final BigInteger expected = new BigInteger("-1ABCDEF", radix);
-
-        // offset=0, full array.
-        char[] exact = "-1ABCDEF".toCharArray();
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(exact, 0, exact.length, radix, true));
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(exact, 0, exact.length, radix, false));
-
-        // offset=0, length truncates trailing chars.
-        char[] trailing = "-1ABCDEFzz".toCharArray();
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(trailing, 0, 8, radix, true));
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(trailing, 0, 8, radix, false));
-
-        // offset>0, slice in the middle of a larger buffer.
-        char[] padded = ("xx" + "-1ABCDEF" + "yy").toCharArray();
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(padded, 2, 8, radix, true));
-        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(padded, 2, 8, radix, false));
+        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(ch, offset, len, radix, true));
+        assertEquals(expected, NumberInput.parseBigIntegerWithRadix(ch, offset, len, radix, false));
     }
 
     @Test
@@ -124,67 +95,29 @@ class NumberInputTest
     @Test
     void parseBigIntegerFailsWithENotation()
     {
-        try {
-            NumberInput.parseBigInteger("1e10", false);
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException e) {
-            verifyException(e, "1e10");
-        }
+        verifyException(assertThrows(NumberFormatException.class,
+                () -> NumberInput.parseBigInteger("1e10", false)), "1e10");
     }
 
     @Test
     void looksLikeValidNumberTrue()
     {
-        assertTrue(NumberInput.looksLikeValidNumber("0"));
-        assertTrue(NumberInput.looksLikeValidNumber("1"));
-        assertTrue(NumberInput.looksLikeValidNumber("-1"));
-        assertTrue(NumberInput.looksLikeValidNumber("+1")); // non-JSON
-        assertTrue(NumberInput.looksLikeValidNumber("0001")); // non-JSON
-
-        // https://github.com/FasterXML/jackson-databind/issues/4435
-        assertTrue(NumberInput.looksLikeValidNumber(".0"));
-        assertTrue(NumberInput.looksLikeValidNumber("-.0"));
-        assertTrue(NumberInput.looksLikeValidNumber("+.0"));
-        assertTrue(NumberInput.looksLikeValidNumber(".01"));
-        assertTrue(NumberInput.looksLikeValidNumber("-.01"));
-        assertTrue(NumberInput.looksLikeValidNumber("+.01"));
-
-        assertTrue(NumberInput.looksLikeValidNumber("0.01"));
-        assertTrue(NumberInput.looksLikeValidNumber("-0.10"));
-        assertTrue(NumberInput.looksLikeValidNumber("+0.25")); // non-JSON
-
-        assertTrue(NumberInput.looksLikeValidNumber("10.33"));
-        assertTrue(NumberInput.looksLikeValidNumber("-1.39"));
-        assertTrue(NumberInput.looksLikeValidNumber("+125.0")); // non-JSON
-        
-        assertTrue(NumberInput.looksLikeValidNumber("1E10"));
-        assertTrue(NumberInput.looksLikeValidNumber("-1E10"));
-        assertTrue(NumberInput.looksLikeValidNumber("1e-10"));
-        assertTrue(NumberInput.looksLikeValidNumber("1e+10"));
-        assertTrue(NumberInput.looksLikeValidNumber("+1e+10"));
-        assertTrue(NumberInput.looksLikeValidNumber("1.4E-45"));
-        assertTrue(NumberInput.looksLikeValidNumber("1.4e+45"));
-
-        // Fully populated form: sign, integer part, fraction, signed exponent
-        assertTrue(NumberInput.looksLikeValidNumber("+1.2e+3"));
-        assertTrue(NumberInput.looksLikeValidNumber("-12.34E-56"));
-
-        // https://github.com/FasterXML/jackson-core/issues/1308
-        assertTrue(NumberInput.looksLikeValidNumber("0."));
-        assertTrue(NumberInput.looksLikeValidNumber("6."));
-        assertTrue(NumberInput.looksLikeValidNumber("65."));
-        assertTrue(NumberInput.looksLikeValidNumber("654."));
-        assertTrue(NumberInput.looksLikeValidNumber("65432."));
-        assertTrue(NumberInput.looksLikeValidNumber("-0."));
-        assertTrue(NumberInput.looksLikeValidNumber("-6."));
-        assertTrue(NumberInput.looksLikeValidNumber("-65."));
-        assertTrue(NumberInput.looksLikeValidNumber("-654."));
-        assertTrue(NumberInput.looksLikeValidNumber("-65432."));
-        assertTrue(NumberInput.looksLikeValidNumber("+0."));
-        assertTrue(NumberInput.looksLikeValidNumber("+6."));
-        assertTrue(NumberInput.looksLikeValidNumber("+65."));
-        assertTrue(NumberInput.looksLikeValidNumber("+654."));
-        assertTrue(NumberInput.looksLikeValidNumber("+65432."));
+        for (String value : new String[] {
+                "0", "1", "-1", "+1", "0001", // last 2 non-JSON
+                // https://github.com/FasterXML/jackson-databind/issues/4435
+                ".0", "-.0", "+.0", ".01", "-.01", "+.01",
+                "0.01", "-0.10", "+0.25", // last non-JSON
+                "10.33", "-1.39", "+125.0", // last non-JSON
+                "1E10", "-1E10", "1e-10", "1e+10", "+1e+10", "1.4E-45", "1.4e+45",
+                // Fully populated form: sign, integer part, fraction, signed exponent
+                "+1.2e+3", "-12.34E-56",
+                // https://github.com/FasterXML/jackson-core/issues/1308
+                "0.", "6.", "65.", "654.", "65432.",
+                "-0.", "-6.", "-65.", "-654.", "-65432.",
+                "+0.", "+6.", "+65.", "+654.", "+65432."
+        }) {
+            assertTrue(NumberInput.looksLikeValidNumber(value), "Should be valid: '"+value+"'");
+        }
     }
 
     @Test
@@ -192,28 +125,12 @@ class NumberInputTest
     {
         // https://github.com/FasterXML/jackson-databind/issues/4435 and
         // https://github.com/FasterXML/jackson-core/issues/1308
-        assertFalse(NumberInput.looksLikeValidNumber(""));
-        assertFalse(NumberInput.looksLikeValidNumber(" "));
-        assertFalse(NumberInput.looksLikeValidNumber("   "));
-        assertFalse(NumberInput.looksLikeValidNumber("."));
-        assertFalse(NumberInput.looksLikeValidNumber("10_000"));
-        assertFalse(NumberInput.looksLikeValidNumber("-"));
-        assertFalse(NumberInput.looksLikeValidNumber("+"));
-        assertFalse(NumberInput.looksLikeValidNumber("-."));
-        assertFalse(NumberInput.looksLikeValidNumber("+."));
-        assertFalse(NumberInput.looksLikeValidNumber("-E"));
-        assertFalse(NumberInput.looksLikeValidNumber("+E"));
-
-        assertFalse(NumberInput.looksLikeValidNumber("1.2.3"));
-        assertFalse(NumberInput.looksLikeValidNumber("1.e5"));
-        assertFalse(NumberInput.looksLikeValidNumber("1e"));
-        assertFalse(NumberInput.looksLikeValidNumber("1e+"));
-        assertFalse(NumberInput.looksLikeValidNumber("1e5x"));
-        assertFalse(NumberInput.looksLikeValidNumber("1e5.0"));
-        assertFalse(NumberInput.looksLikeValidNumber("--1"));
-        assertFalse(NumberInput.looksLikeValidNumber("1 "));
-        assertFalse(NumberInput.looksLikeValidNumber(" 1"));
-        assertFalse(NumberInput.looksLikeValidNumber("0x1F"));
+        for (String value : new String[] {
+                "", " ", "   ", ".", "10_000", "-", "+", "-.", "+.", "-E", "+E",
+                "1.2.3", "1.e5", "1e", "1e+", "1e5x", "1e5.0", "--1", "1 ", " 1", "0x1F"
+        }) {
+            assertFalse(NumberInput.looksLikeValidNumber(value), "Should not be valid: '"+value+"'");
+        }
     }
 
     // [core#1649]: hand-rolled implementation must accept exactly what the
@@ -294,50 +211,17 @@ class NumberInputTest
     @Test
     void parseIntFromCharArray()
     {
-        // Test parsing integers from char arrays with various lengths
-        // Single digit
-        char[] ch1 = "5".toCharArray();
-        assertEquals(5, NumberInput.parseInt(ch1, 0, 1));
-
-        // Two digits
-        char[] ch2 = "42".toCharArray();
-        assertEquals(42, NumberInput.parseInt(ch2, 0, 2));
-
-        // Three digits
-        char[] ch3 = "123".toCharArray();
-        assertEquals(123, NumberInput.parseInt(ch3, 0, 3));
-
-        // Four digits
-        char[] ch4 = "1234".toCharArray();
-        assertEquals(1234, NumberInput.parseInt(ch4, 0, 4));
-
-        // Five digits
-        char[] ch5 = "12345".toCharArray();
-        assertEquals(12345, NumberInput.parseInt(ch5, 0, 5));
-
-        // Six digits
-        char[] ch6 = "123456".toCharArray();
-        assertEquals(123456, NumberInput.parseInt(ch6, 0, 6));
-
-        // Seven digits
-        char[] ch7 = "1234567".toCharArray();
-        assertEquals(1234567, NumberInput.parseInt(ch7, 0, 7));
-
-        // Eight digits
-        char[] ch8 = "12345678".toCharArray();
-        assertEquals(12345678, NumberInput.parseInt(ch8, 0, 8));
-
-        // Nine digits (max for fast path)
-        char[] ch9 = "123456789".toCharArray();
-        assertEquals(123456789, NumberInput.parseInt(ch9, 0, 9));
+        // Test parsing integers from char arrays with lengths 1 to 9 (max for fast path)
+        for (String num : new String[] { "5", "42", "123", "1234", "12345", "123456",
+                "1234567", "12345678", "123456789" }) {
+            assertEquals(Integer.parseInt(num), NumberInput.parseInt(num.toCharArray(), 0, num.length()));
+        }
 
         // Test with offset
-        char[] chOffset = "abc123def".toCharArray();
-        assertEquals(123, NumberInput.parseInt(chOffset, 3, 3));
+        assertEquals(123, NumberInput.parseInt("abc123def".toCharArray(), 3, 3));
 
         // Test with leading plus sign
-        char[] chPlus = "+42".toCharArray();
-        assertEquals(42, NumberInput.parseInt(chPlus, 0, 3));
+        assertEquals(42, NumberInput.parseInt("+42".toCharArray(), 0, 3));
     }
 
     @Test
@@ -364,17 +248,10 @@ class NumberInputTest
     @Test
     void parseLongFromCharArray()
     {
-        // Test 10 digit number
-        char[] ch10 = "1234567890".toCharArray();
-        assertEquals(1234567890L, NumberInput.parseLong(ch10, 0, 10));
-
-        // Test 15 digit number
-        char[] ch15 = "123456789012345".toCharArray();
-        assertEquals(123456789012345L, NumberInput.parseLong(ch15, 0, 15));
-
-        // Test 18 digit number
-        char[] ch18 = "123456789012345678".toCharArray();
-        assertEquals(123456789012345678L, NumberInput.parseLong(ch18, 0, 18));
+        // Test 10, 15 and 18 digit numbers
+        for (String num : new String[] { "1234567890", "123456789012345", "123456789012345678" }) {
+            assertEquals(Long.parseLong(num), NumberInput.parseLong(num.toCharArray(), 0, num.length()));
+        }
     }
 
     @Test
@@ -407,50 +284,33 @@ class NumberInputTest
         assertEquals(Long.MIN_VALUE, NumberInput.parseLong(String.valueOf(Long.MIN_VALUE)));
     }
 
+    // Checks both char[] and String variants
     @Test
-    void inLongRangeFromCharArray()
+    void inLongRange()
     {
         // Values clearly in range
-        char[] small = "12345".toCharArray();
-        assertTrue(NumberInput.inLongRange(small, 0, 5, false));
-        assertTrue(NumberInput.inLongRange(small, 0, 5, true));
+        _verifyInLongRange(true, "12345", false);
+        _verifyInLongRange(true, "12345", true);
 
         // Boundary testing - Long.MAX_VALUE = 9223372036854775807 (19 digits)
-        char[] maxLong = "9223372036854775807".toCharArray();
-        assertTrue(NumberInput.inLongRange(maxLong, 0, 19, false));
-
+        _verifyInLongRange(true, "9223372036854775807", false);
         // Just above Long.MAX_VALUE
-        char[] aboveMax = "9223372036854775808".toCharArray();
-        assertFalse(NumberInput.inLongRange(aboveMax, 0, 19, false));
+        _verifyInLongRange(false, "9223372036854775808", false);
 
         // Long.MIN_VALUE = -9223372036854775808 (19 digits without sign)
-        char[] minLong = "9223372036854775808".toCharArray();
-        assertTrue(NumberInput.inLongRange(minLong, 0, 19, true));
-
+        _verifyInLongRange(true, "9223372036854775808", true);
         // Just above Long.MIN_VALUE magnitude
-        char[] aboveMin = "9223372036854775809".toCharArray();
-        assertFalse(NumberInput.inLongRange(aboveMin, 0, 19, true));
+        _verifyInLongRange(false, "9223372036854775809", true);
 
         // 20 digits - always too large
-        char[] tooLong = "12345678901234567890".toCharArray();
-        assertFalse(NumberInput.inLongRange(tooLong, 0, 20, false));
+        _verifyInLongRange(false, "12345678901234567890", false);
     }
 
-    @Test
-    void inLongRangeFromString()
+    private void _verifyInLongRange(boolean expected, String num, boolean negative)
     {
-        // Values clearly in range
-        assertTrue(NumberInput.inLongRange("12345", false));
-        assertTrue(NumberInput.inLongRange("12345", true));
-
-        // Boundary testing
-        assertTrue(NumberInput.inLongRange("9223372036854775807", false));
-        assertFalse(NumberInput.inLongRange("9223372036854775808", false));
-
-        assertTrue(NumberInput.inLongRange("9223372036854775808", true));
-        assertFalse(NumberInput.inLongRange("9223372036854775809", true));
-
-        // Too many digits
-        assertFalse(NumberInput.inLongRange("12345678901234567890", false));
+        assertEquals(expected, NumberInput.inLongRange(num.toCharArray(), 0, num.length(), negative),
+                "char[] '"+num+"', negative="+negative);
+        assertEquals(expected, NumberInput.inLongRange(num, negative),
+                "String '"+num+"', negative="+negative);
     }
 }

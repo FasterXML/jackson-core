@@ -15,37 +15,18 @@ import static org.junit.jupiter.api.Assertions.fail;
 class NonStandardAposQuotedNamesTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory STD_F = sharedStreamFactory();
-
-    private final JsonFactory APOS_F = JsonFactory.builder()
+    private final static JsonFactory APOS_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .build();
 
     @Test
-    void singleQuotesDefault() throws Exception
+    void singleQuotes() throws Exception
     {
-        _testSingleQuotesDefault(MODE_INPUT_STREAM);
-        _testSingleQuotesDefault(MODE_INPUT_STREAM_THROTTLED);
-        _testSingleQuotesDefault(MODE_DATA_INPUT);
-        _testSingleQuotesDefault(MODE_READER);
-    }
-
-    @Test
-    void singleQuotesEnabled() throws Exception
-    {
-        _testSingleQuotesEnabled(MODE_INPUT_STREAM);
-        _testSingleQuotesEnabled(MODE_INPUT_STREAM_THROTTLED);
-        _testSingleQuotesEnabled(MODE_DATA_INPUT);
-        _testSingleQuotesEnabled(MODE_READER);
-    }
-
-    @Test
-    void singleQuotesEscaped() throws Exception
-    {
-        _testSingleQuotesEscaped(MODE_INPUT_STREAM);
-        _testSingleQuotesEscaped(MODE_INPUT_STREAM_THROTTLED);
-        _testSingleQuotesEscaped(MODE_DATA_INPUT);
-        _testSingleQuotesEscaped(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _testSingleQuotesDefault(mode);
+            _testSingleQuotesEnabled(mode);
+            _testSingleQuotesEscaped(mode);
+        }
     }
 
     /*
@@ -63,7 +44,7 @@ class NonStandardAposQuotedNamesTest
     {
         // First, let's see that by default they are not allowed
         String JSON = "[ 'text' ]";
-        try (JsonParser p = createParser(STD_F, mode, JSON)) {
+        try (JsonParser p = createParser(JSON_FACTORY, mode, JSON)) {
             assertToken(JsonToken.START_ARRAY, p.nextToken());
             p.nextToken();
             fail("Expected exception");
@@ -72,7 +53,7 @@ class NonStandardAposQuotedNamesTest
         }
 
         JSON = "{ 'a':1 }";
-        try (JsonParser p = createParser(STD_F, mode, JSON)) {
+        try (JsonParser p = createParser(JSON_FACTORY, mode, JSON)) {
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             p.nextToken();
             fail("Expected exception");
@@ -173,20 +154,16 @@ class NonStandardAposQuotedNamesTest
 
     // [core#721]: specific issue with enclosed unescaped double quotes
     @Test
-    void singleQuotedKeys721() throws Exception
+    void singleQuotedKeysAndValues721() throws Exception
     {
-        // empty
-        _testSingleQuotedKeys721("{ '\"\"': 'value'}", "\"\"");
-        // non-empty
-        _testSingleQuotedKeys721("{ '\"key\"': 'value'}", "\"key\"");
-    }
-
-    private void _testSingleQuotedKeys721(String doc, String expKey) throws Exception
-    {
-        _testSingleQuotedKeys721(MODE_READER, doc, expKey);
-        _testSingleQuotedKeys721(MODE_INPUT_STREAM, doc, expKey);
-        _testSingleQuotedKeys721(MODE_INPUT_STREAM_THROTTLED, doc, expKey);
-        _testSingleQuotedKeys721(MODE_DATA_INPUT, doc, expKey);
+        for (int mode : ALL_MODES) {
+            // empty
+            _testSingleQuotedKeys721(mode, "{ '\"\"': 'value'}", "\"\"");
+            _testSingleQuotedValues721(mode, "{ \"bar\": '\"\"'}", "\"\"");
+            // non-empty
+            _testSingleQuotedKeys721(mode, "{ '\"key\"': 'value'}", "\"key\"");
+            _testSingleQuotedValues721(mode, "{ \"bar\": '\"stuff\"'}", "\"stuff\"");
+        }
     }
 
     private void _testSingleQuotedKeys721(int mode, String doc, String expKey) throws Exception
@@ -199,24 +176,6 @@ class NonStandardAposQuotedNamesTest
         assertEquals("value", p.getString());
         assertToken(JsonToken.END_OBJECT, p.nextToken());
         p.close();
-    }
-
-    // [core#721]: specific issue with enclosed unescaped double quotes
-    @Test
-    void singleQuotedValues721() throws Exception
-    {
-        // empty
-        _testSingleQuotedValues721("{ \"bar\": '\"\"'}", "\"\"");
-        // non-empty
-        _testSingleQuotedValues721("{ \"bar\": '\"stuff\"'}", "\"stuff\"");
-    }
-
-    private void _testSingleQuotedValues721(String doc, String expValue) throws Exception
-    {
-        _testSingleQuotedValues721(MODE_READER, doc, expValue);
-        _testSingleQuotedValues721(MODE_INPUT_STREAM, doc, expValue);
-        _testSingleQuotedValues721(MODE_INPUT_STREAM_THROTTLED, doc, expValue);
-        _testSingleQuotedValues721(MODE_DATA_INPUT, doc, expValue);
     }
 
     private void _testSingleQuotedValues721(int mode, String doc, String expValue) throws Exception

@@ -1,7 +1,5 @@
 package tools.jackson.core.unittest.read;
 
-import java.io.*;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
@@ -17,7 +15,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Tests to verify {@link JsonParser#willInternPropertyNames()} works correctly
- * for various parser implementations and configuration settings.
+ * for various parser implementations and configuration settings; as well
+ * as that names actually are (or are not) interned.
+ *<p>
+ * NOTE: uses new factories for every test, to start with empty symbol tables.
  *
  * @since 3.2
  */
@@ -25,68 +26,54 @@ class InternPropertyNamesTest extends JacksonCoreTestBase
 {
     private final String DOC = "{\"a\":1}";
 
+    // Tests with INTERN_PROPERTY_NAMES enabled, and disabled (3.x default)
     @Test
-    void interningEnabledWithStreamParser() throws Exception {
-        JsonFactory f = _factoryWith(true, true);
-        try (JsonParser p = createParserUsingStream(f, DOC, "UTF-8")) {
-            assertTrue(p.willInternPropertyNames());
+    void interningEnabledOrDisabled() throws Exception {
+        for (boolean intern : new boolean[] { true, false }) {
+            JsonFactory f = _factoryWith(intern, true);
+            try (JsonParser p = createParserUsingStream(f, DOC, "UTF-8")) {
+                assertEquals(intern, p.willInternPropertyNames());
+            }
+            try (JsonParser p = createParserUsingReader(f, DOC)) {
+                assertEquals(intern, p.willInternPropertyNames());
+            }
+            try (JsonParser p = createParserForDataInput(f, new MockDataInput(DOC))) {
+                assertEquals(intern, p.willInternPropertyNames());
+            }
+            try (JsonParser p = f.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
+                assertEquals(intern, p.willInternPropertyNames());
+            }
         }
     }
 
+    // Names returned must be the interned instances, if (and only if) interning enabled
+    // (merged from `SimpleParserTest`)
     @Test
-    void interningEnabledWithReaderParser() throws Exception {
-        JsonFactory f = _factoryWith(true, true);
-        try (JsonParser p = createParserUsingReader(f, DOC)) {
-            assertTrue(p.willInternPropertyNames());
-        }
+    void interningOfNames() throws Exception
+    {
+        _testIntern(true, true, "a");
+        _testIntern(true, false, "b");
+        _testIntern(false, true, "c");
+        _testIntern(false, false, "d");
     }
 
-    @Test
-    void interningEnabledWithDataInputParser() throws Exception {
-        JsonFactory f = _factoryWith(true, true);
-        try (JsonParser p = createParserForDataInput(f, new MockDataInput(DOC))) {
-            assertTrue(p.willInternPropertyNames());
-        }
-    }
-
-    @Test
-    void interningEnabledWithAsyncParser() throws Exception {
-        JsonFactory f = _factoryWith(true, true);
-        try (JsonParser p = f.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
-            assertTrue(p.willInternPropertyNames());
-        }
-    }
-
-    // Tests with INTERN_PROPERTY_NAMES disabled (3.x default)
-    @Test
-    void interningDisabledWithStreamParser() throws Exception {
-        JsonFactory f = _factoryWith(false, true);
-        try (JsonParser p = createParserUsingStream(f, DOC, "UTF-8")) {
-            assertFalse(p.willInternPropertyNames());
-        }
-    }
-
-    @Test
-    void interningDisabledWithReaderParser() throws Exception {
-        JsonFactory f = _factoryWith(false, true);
-        try (JsonParser p = createParserUsingReader(f, DOC)) {
-            assertFalse(p.willInternPropertyNames());
-        }
-    }
-
-    @Test
-    void interningDisabledWithDataInputParser() throws Exception {
-        JsonFactory f = _factoryWith(false, true);
-        try (JsonParser p = createParserForDataInput(f, new MockDataInput(DOC))) {
-            assertFalse(p.willInternPropertyNames());
-        }
-    }
-
-    @Test
-    void interningDisabledWithAsyncParser() throws Exception {
-        JsonFactory f = _factoryWith(false, true);
-        try (JsonParser p = f.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
-            assertFalse(p.willInternPropertyNames());
+    private void _testIntern(boolean useStream, boolean enableIntern, String expName)
+    {
+        JsonFactory f = _factoryWith(enableIntern, true);
+        assertEquals(enableIntern, f.isEnabled(JsonFactory.Feature.INTERN_PROPERTY_NAMES));
+        final String JSON = "{ \""+expName+"\" : 1}";
+        try (JsonParser p = useStream ?
+                createParserUsingStream(f, JSON, "UTF-8") : createParserUsingReader(f, JSON)) {
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            // needs to be same of course
+            String actName = p.currentName();
+            assertEquals(expName, actName);
+            if (enableIntern) {
+                assertSame(expName, actName);
+            } else {
+                assertNotSame(expName, actName);
+            }
         }
     }
 
@@ -156,7 +143,4 @@ class InternPropertyNamesTest extends JacksonCoreTestBase
         assertEquals("a", name);
         assertNotSame("a", name);
     }
-
 }
-
-

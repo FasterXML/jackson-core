@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AsyncRootValuesTest extends AsyncTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
 
     /*
     /**********************************************************************
@@ -61,39 +61,25 @@ class AsyncRootValuesTest extends AsyncTestBase
     }
 
     @Test
-    void tokenRootTokens() throws Exception {
-        _testTokenRootTokens(JsonToken.VALUE_TRUE, "true");
-        _testTokenRootTokens(JsonToken.VALUE_FALSE, "false");
-        _testTokenRootTokens(JsonToken.VALUE_NULL, "null");
-
-        _testTokenRootTokens(JsonToken.VALUE_TRUE, "true  ");
-        _testTokenRootTokens(JsonToken.VALUE_FALSE, "false  ");
-        _testTokenRootTokens(JsonToken.VALUE_NULL, "null  ");
+    void tokenRootTokens() throws Exception
+    {
+        for (String ws : new String[] { "", "  " }) {
+            _testTokenRootTokens(JsonToken.VALUE_TRUE, "true" + ws);
+            _testTokenRootTokens(JsonToken.VALUE_FALSE, "false" + ws);
+            _testTokenRootTokens(JsonToken.VALUE_NULL, "null" + ws);
+        }
     }
 
     private void _testTokenRootTokens(JsonToken expToken, String doc) throws Exception
     {
         byte[] input = _jsonDoc(doc);
-        JsonFactory f = JSON_F;
-        _testTokenRootTokens(expToken, f, input, 0, 90);
-        _testTokenRootTokens(expToken, f, input, 0, 3);
-        _testTokenRootTokens(expToken, f, input, 0, 2);
-        _testTokenRootTokens(expToken, f, input, 0, 1);
-
-        _testTokenRootTokens(expToken, f, input, 1, 90);
-        _testTokenRootTokens(expToken, f, input, 1, 3);
-        _testTokenRootTokens(expToken, f, input, 1, 1);
-    }
-
-    private void _testTokenRootTokens(JsonToken expToken, JsonFactory f,
-            byte[] data, int offset, int readSize) throws IOException
-    {
-        AsyncReaderWrapper r = asyncForBytes(f, readSize, data, offset);
-        assertNull(r.currentToken());
-
-        assertToken(expToken, r.nextToken());
-        assertNull(r.nextToken());
-        assertTrue(r.isClosed());
+        for (int[] mode : new int[][] { { 0, 90 }, { 0, 3 }, { 0, 2 }, { 0, 1 }, { 1, 90 }, { 1, 3 }, { 1, 1 } }) {
+            AsyncReaderWrapper r = asyncForBytes(JSON_F, mode[1], input, mode[0]);
+            assertNull(r.currentToken());
+            assertToken(expToken, r.nextToken());
+            assertNull(r.nextToken());
+            assertTrue(r.isClosed());
+        }
     }
 
     /*
@@ -107,20 +93,16 @@ class AsyncRootValuesTest extends AsyncTestBase
     {
         byte[] input = _jsonDoc("\n[ true, false,\nnull  ,null\n,true,false]");
 
-        JsonFactory f = JSON_F;
-        _testTokenRootSequence(f, input, 0, 900);
-        _testTokenRootSequence(f, input, 0, 3);
-        _testTokenRootSequence(f, input, 0, 1);
-
-        _testTokenRootSequence(f, input, 1, 900);
-        _testTokenRootSequence(f, input, 1, 3);
-        _testTokenRootSequence(f, input, 1, 1);
+        for (int offset : new int[] { 0, 1 }) {
+            for (int readSize : new int[] { 900, 3, 1 }) {
+                _testTokenRootSequence(input, offset, readSize);
+            }
+        }
     }
 
-    private void _testTokenRootSequence(JsonFactory f,
-            byte[] data, int offset, int readSize) throws IOException
+    private void _testTokenRootSequence(byte[] data, int offset, int readSize) throws IOException
     {
-        AsyncReaderWrapper r = asyncForBytes(f, readSize, data, offset);
+        AsyncReaderWrapper r = asyncForBytes(JSON_F, readSize, data, offset);
         assertNull(r.currentToken());
 
         assertToken(JsonToken.START_ARRAY, r.nextToken());
@@ -148,20 +130,16 @@ class AsyncRootValuesTest extends AsyncTestBase
         bytes.write(_jsonDoc(" true"));
         byte[] input = bytes.toByteArray();
 
-        JsonFactory f = JSON_F;
-        _testMixedRootSequence(f, input, 0, 100);
-        _testMixedRootSequence(f, input, 0, 3);
-        _testMixedRootSequence(f, input, 0, 1);
-
-        _testMixedRootSequence(f, input, 1, 100);
-        _testMixedRootSequence(f, input, 1, 3);
-        _testMixedRootSequence(f, input, 1, 1);
+        for (int offset : new int[] { 0, 1 }) {
+            for (int readSize : new int[] { 100, 3, 1 }) {
+                _testMixedRootSequence(input, offset, readSize);
+            }
+        }
     }
 
-    private void _testMixedRootSequence(JsonFactory f,
-            byte[] data, int offset, int readSize) throws IOException
+    private void _testMixedRootSequence(byte[] data, int offset, int readSize) throws IOException
     {
-        AsyncReaderWrapper r = asyncForBytes(f, readSize, data, offset);
+        AsyncReaderWrapper r = asyncForBytes(JSON_F, readSize, data, offset);
         assertNull(r.currentToken());
 
         // { "a":4 }

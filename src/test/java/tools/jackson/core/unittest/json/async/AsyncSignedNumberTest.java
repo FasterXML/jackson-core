@@ -1,7 +1,7 @@
 package tools.jackson.core.unittest.json.async;
 
 import java.math.BigInteger;
-import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -16,11 +16,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Tests that the non-blocking parser decodes signed numbers to correct values,
  * with same text as blocking parsers (sign retained, [core#784]),
- * regardless of chunking.
+ * regardless of chunking. Also that a number starting with {@code 0} does not
+ * inherit the sign of a preceding negative number.
  */
 class AsyncSignedNumberTest extends AsyncTestBase
 {
-    private final JsonFactory F = JsonFactory.builder()
+    private final static JsonFactory F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
             .enable(JsonReadFeature.ALLOW_LEADING_ZEROS_FOR_NUMBERS)
             .build();
@@ -40,13 +41,19 @@ class AsyncSignedNumberTest extends AsyncTestBase
         _testInArray("+0e2", JsonToken.VALUE_NUMBER_FLOAT, "+0e2", 0.0);
     }
 
-    // Root-level value ending at end-of-input
+    // Root-level "+0" / "-0" / "0" terminated by end-of-input: exercises the
+    // MINOR_NUMBER_PLUSZERO / MINOR_NUMBER_MINUSZERO / MINOR_NUMBER_ZERO branches
+    // of `_finishTokenWithEOF` (where sign used to be discarded)
     @Test
     void signedZeroAtRootEOF() throws Exception
     {
-        _testAtRoot("+0", "+0", 0);
-        _testAtRoot("-0", "-0", 0);
-        _testAtRoot("0", "0", 0);
+        for (String json : new String[] { "+0", "-0", "0" }) {
+            _forAllReads(json, p -> {
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(json, p.currentText());
+                assertEquals(0, p.getIntValue());
+            });
+        }
     }
 
     // 18/19-digit values exercise the long fast paths of number decoding
@@ -65,71 +72,86 @@ class AsyncSignedNumberTest extends AsyncTestBase
     @Test
     void bigIntegerWithPlusSign() throws Exception
     {
-        final String json = "[+9223372036854775808]";
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(json, bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(new BigInteger("9223372036854775808"), p.getBigIntegerValue());
-                assertToken(JsonToken.END_ARRAY, p.nextToken());
-                p.close();
-            }
-        }
+        _forAllReads("[+9223372036854775808]", p -> {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(new BigInteger("9223372036854775808"), p.getBigIntegerValue());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        });
+    }
+
+    @Test
+    void leadingZeroAfterNegative() throws Exception
+    {
+        _testTwoInts("[-12,0012]", -12, 12);
+        _testTwoInts("[-1,05]", -1, 5);
+        _testTwoInts("[-1,0]", -1, 0);
+        _testTwoInts("[-123456789012,00123456789012]", -123456789012L, 123456789012L);
+    }
+
+    @Test
+    void leadingZeroFloatAfterNegative() throws Exception
+    {
+        _forAllReads("[-1,0.5,00.25]", p -> {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(-1, p.getIntValue());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(0.5, p.getDoubleValue());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(0.25, p.getDoubleValue());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        });
     }
 
     private void _testLong(String value, long exp) throws Exception
     {
-        final String json = "[" + value + "]";
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(json, bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(exp, p.getLongValue(), "for " + json + ", " + bytesPerRead + " bytes/read");
-                // sign retained in text, but leading zeroes trimmed
-                assertEquals((value.startsWith("+") ? "+" : "") + exp, p.currentText());
-                assertToken(JsonToken.END_ARRAY, p.nextToken());
-                p.close();
-            }
-        }
+        _forAllReads("[" + value + "]", p -> {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(exp, p.getLongValue());
+            // sign retained in text, but leading zeroes trimmed
+            assertEquals((value.startsWith("+") ? "+" : "") + exp, p.currentText());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        });
     }
 
     private void _testInArray(String value, JsonToken expToken, String expText,
             double expValue) throws Exception
     {
-        final String json = "[" + value + "]";
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(json, bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                assertToken(expToken, p.nextToken());
-                assertEquals(expText, p.currentText(), "for " + json + ", " + bytesPerRead + " bytes/read");
-                assertEquals(expValue, p.getDoubleValue());
-                assertToken(JsonToken.END_ARRAY, p.nextToken());
-                p.close();
-            }
-        }
+        _forAllReads("[" + value + "]", p -> {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(expToken, p.nextToken());
+            assertEquals(expText, p.currentText());
+            assertEquals(expValue, p.getDoubleValue());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        });
     }
 
-    private void _testAtRoot(String json, String expText, int expValue) throws Exception
+    private void _testTwoInts(String json, long first, long second) throws Exception
     {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(json, bytesPerRead, bb);
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(expText, p.currentText(), "for " + json + ", " + bytesPerRead + " bytes/read");
-                assertEquals(expValue, p.getIntValue());
-                p.close();
-            }
-        }
+        _forAllReads(json, p -> {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(first, p.getLongValue());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(second, p.getLongValue());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        });
     }
 
-    private AsyncReaderWrapper _parser(String json, int bytesPerRead, boolean bb)
-        throws Exception
+    private void _forAllReads(String json, Consumer<AsyncReaderWrapper> check)
     {
-        byte[] doc = json.getBytes(StandardCharsets.UTF_8);
-        return bb ? asyncForByteBuffer(F, bytesPerRead, doc, 0)
-                : asyncForBytes(F, bytesPerRead, doc, 0);
+        final byte[] doc = utf8Bytes(json);
+        for (int bytesPerRead : BYTES_PER_READ) {
+            for (AsyncInput in : AsyncInput.values()) {
+                try (AsyncReaderWrapper p = in.wrap(F, bytesPerRead, doc)) {
+                    check.accept(p);
+                } catch (AssertionError e) {
+                    throw new AssertionError("For '" + json + "' (" + in + ", "
+                            + bytesPerRead + " bytes/read): " + e.getMessage(), e);
+                }
+            }
+        }
     }
 }

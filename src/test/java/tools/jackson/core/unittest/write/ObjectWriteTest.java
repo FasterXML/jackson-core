@@ -10,9 +10,10 @@ import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectWriteContext;
+import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.TokenStreamContext;
-import tools.jackson.core.TokenStreamFactory;
 import tools.jackson.core.exc.StreamWriteException;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,20 +22,18 @@ import static org.junit.jupiter.api.Assertions.*;
  * Set of basic unit tests for verifying that the Object write methods
  * of {@link JsonGenerator} work as expected.
  */
-public class ObjectWriteTest
+class ObjectWriteTest
     extends JacksonCoreTestBase
 {
-    final TokenStreamFactory JSON_F = newStreamFactory();
-
-    protected TokenStreamFactory jsonFactory() {
-        return JSON_F;
-    }
+    private final static JsonFactory FAST_DOUBLE_F = JsonFactory.builder()
+            .enable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
+            .build();
 
     @Test
     void testEmptyObjectWrite()
     {
         StringWriter sw = new StringWriter();
-        JsonGenerator gen = jsonFactory().createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator gen = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
 
         TokenStreamContext ctxt = gen.streamWriteContext();
         assertTrue(ctxt.inRoot());
@@ -65,7 +64,7 @@ public class ObjectWriteTest
         gen.close();
 
         String docStr = sw.toString();
-        JsonParser p = createParserUsingReader(docStr);
+        JsonParser p = createParserUsingReader(JSON_FACTORY, docStr);
         assertEquals(JsonToken.START_OBJECT, p.nextToken());
         assertEquals(JsonToken.END_OBJECT, p.nextToken());
         assertEquals(null, p.nextToken());
@@ -76,7 +75,7 @@ public class ObjectWriteTest
     void testInvalidObjectWrite()
     {
         StringWriter sw = new StringWriter();
-        JsonGenerator gen = jsonFactory().createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator gen = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
         gen.writeStartObject();
         // Mismatch:
         try {
@@ -92,7 +91,7 @@ public class ObjectWriteTest
     void testSimpleObjectWrite()
     {
         StringWriter sw = new StringWriter();
-        JsonGenerator gen = jsonFactory().createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator gen = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
         gen.writeStartObject();
         gen.writeName("first");
         gen.writeNumber(-901);
@@ -103,7 +102,7 @@ public class ObjectWriteTest
         gen.writeEndObject();
         gen.close();
         String docStr = sw.toString();
-        JsonParser p = createParserUsingReader(docStr);
+        JsonParser p = createParserUsingReader(JSON_FACTORY, docStr);
         assertEquals(JsonToken.START_OBJECT, p.nextToken());
         assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());
         assertEquals("first", p.getString());
@@ -121,11 +120,18 @@ public class ObjectWriteTest
         p.close();
     }
 
+    // Both with default and fast double writer
     @Test
     void testConvenienceMethods()
     {
+        _testConvenienceMethods(JSON_FACTORY);
+        _testConvenienceMethods(FAST_DOUBLE_F);
+    }
+
+    private void _testConvenienceMethods(JsonFactory f)
+    {
         StringWriter sw = new StringWriter();
-        JsonGenerator gen = jsonFactory().createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator gen = f.createGenerator(ObjectWriteContext.empty(), sw);
         gen.writeStartObject();
 
         final String TEXT = "\"some\nString!\"";
@@ -152,7 +158,7 @@ public class ObjectWriteTest
         gen.close();
 
         String docStr = sw.toString();
-        JsonParser p = createParserUsingReader(docStr);
+        JsonParser p = createParserUsingReader(JSON_FACTORY, docStr);
         assertEquals(JsonToken.START_OBJECT, p.nextToken());
 
         assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());
@@ -193,12 +199,14 @@ public class ObjectWriteTest
         assertEquals("float", p.getString());
         assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
         assertEquals(JsonParser.NumberType.DOUBLE, p.getNumberType());
+        assertEquals("17.07", p.getString());
 
         //All floating point types parsed as double
         assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());
         assertEquals("double", p.getString());
         assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
         assertEquals(JsonParser.NumberType.DOUBLE, p.getNumberType());
+        assertEquals("17.07", p.getString());
 
         //All floating point types parsed as double
         assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());
@@ -230,7 +238,7 @@ public class ObjectWriteTest
     void testConvenienceMethodsWithNulls()
     {
         StringWriter sw = new StringWriter();
-        JsonGenerator gen = jsonFactory().createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator gen = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
         gen.writeStartObject();
 
         gen.writeStringProperty("str", null);
@@ -243,7 +251,7 @@ public class ObjectWriteTest
         gen.close();
 
         String docStr = sw.toString();
-        JsonParser p = createParserUsingReader(docStr);
+        JsonParser p = createParserUsingReader(JSON_FACTORY, docStr);
         assertEquals(JsonToken.START_OBJECT, p.nextToken());
 
         assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());

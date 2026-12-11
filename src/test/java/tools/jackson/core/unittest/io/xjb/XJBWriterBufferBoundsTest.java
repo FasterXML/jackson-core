@@ -92,8 +92,10 @@ public class XJBWriterBufferBoundsTest
 
     private void assertPrefixUntouched(byte[] bytes, char[] chars, Object value) {
         for (int i = 0; i < OFFSET; ++i) {
-            assertEquals(0, bytes[i], "byte["+i+"] modified writing "+value);
-            assertEquals(0, chars[i], "char["+i+"] modified writing "+value);
+            // Messages built lazily: eager String concatenation dominated runtime
+            final int ix = i;
+            assertEquals(0, bytes[i], () -> "byte["+ix+"] modified writing "+value);
+            assertEquals(0, chars[i], () -> "char["+ix+"] modified writing "+value);
         }
     }
 }

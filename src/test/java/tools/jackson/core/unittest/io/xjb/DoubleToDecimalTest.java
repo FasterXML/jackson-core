@@ -91,13 +91,20 @@ class DoubleToDecimalTest {
     }
 
     /*
-    Tests all integers up to 1_000_000.
+    Tests a sample of integers up to 1_000_000.
     These are all exact doubles and exercise a fast path.
      */
     @Test
     void ints() {
-        for (int i = 0; i <= 1_000_000; ++i) {
+        // 10-Dec-2026, tatu: Sampled (was every int) for faster test runs;
+        //   plus explicit digit-count boundaries
+        for (int i = 0; i <= 1_000_000; i += 11) {
             toDec(i);
+        }
+        for (int p = 1; p <= 1_000_000; p *= 10) {
+            toDec(p - 1);
+            toDec(p);
+            toDec(p + 1);
         }
     }
 

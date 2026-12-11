@@ -64,33 +64,10 @@ class JsonPointerTest extends JacksonCoreTestBase
         assertEquals("/b/c/d/e/f/0", ptr.tail().toString());
         assertEquals("/0", ptr.last().toString());
         assertEquals(INPUT, ptr.toString());
-    }
 
-    @Test
-    void simpleTail() throws Exception
-    {
-        final String INPUT = "/root/leaf";
-        JsonPointer ptr = JsonPointer.compile(INPUT);
-
+        ptr = JsonPointer.compile("/root/leaf");
         assertEquals("/leaf", ptr.tail().toString());
         assertEquals("", ptr.tail().tail().toString());
-    }
-
-    @Test
-    void wonkyNumber173() throws Exception
-    {
-        JsonPointer ptr = JsonPointer.compile("/1e0");
-        assertFalse(ptr.matches());
-    }
-
-    // [core#176]: do not allow leading zeroes
-    @Test
-    void iZeroIndex() throws Exception
-    {
-        JsonPointer ptr = JsonPointer.compile("/0");
-        assertEquals(0, ptr.getMatchingIndex());
-        ptr = JsonPointer.compile("/00");
-        assertEquals(-1, ptr.getMatchingIndex());
     }
 
     @Test
@@ -169,6 +146,13 @@ class JsonPointerTest extends JacksonCoreTestBase
 
     @Test
     void properties() {
+        // [core#173]: wonky number is not an index
+        assertFalse(JsonPointer.compile("/1e0").matches());
+
+        // [core#176]: do not allow leading zeroes
+        assertEquals(0, JsonPointer.compile("/0").getMatchingIndex());
+        assertEquals(-1, JsonPointer.compile("/00").getMatchingIndex());
+
         assertTrue(JsonPointer.compile("/foo").mayMatchProperty());
         assertFalse(JsonPointer.compile("/foo").mayMatchElement());
 

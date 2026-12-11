@@ -21,8 +21,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class ExceptionsTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = newStreamFactory();
-
     // For [core#10]
     @Test
     void originalMesssage()
@@ -52,7 +50,7 @@ class ExceptionsTest
     @Test
     void accessToParser() throws Exception
     {
-        JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), "{}");
+        JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), "{}");
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         StreamReadException e = new StreamReadException(p, "Test!");
         assertSame(p, e.processor());
@@ -69,7 +67,7 @@ class ExceptionsTest
     void accessToGenerator() throws Exception
     {
         StringWriter w = new StringWriter();
-        JsonGenerator g = JSON_F.createGenerator(ObjectWriteContext.empty(), w);
+        JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), w);
         g.writeStartObject();
         StreamWriteException e = new StreamWriteException(g, "Test!");
         assertSame(g, e.processor());
@@ -79,19 +77,14 @@ class ExceptionsTest
 
     // [core#281]: new eof exception
     @Test
-    void eofExceptionsBytes() throws Exception {
+    void eofExceptions() throws Exception {
         _testEofExceptions(MODE_INPUT_STREAM);
-    }
-
-    // [core#281]: new eof exception
-    @Test
-    void eofExceptionsChars() throws Exception {
         _testEofExceptions(MODE_READER);
     }
 
     private void _testEofExceptions(int mode) throws Exception
     {
-        JsonParser p = createParser(JSON_F, mode, "[ ");
+        JsonParser p = createParser(JSON_FACTORY, mode, "[ ");
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         try {
             p.nextToken();
@@ -101,7 +94,7 @@ class ExceptionsTest
         }
         p.close();
 
-        p = createParser(JSON_F, mode, "{ \"foo\" : [ ] ");
+        p = createParser(JSON_FACTORY, mode, "{ \"foo\" : [ ] ");
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
         assertToken(JsonToken.START_ARRAY, p.nextToken());
@@ -114,7 +107,7 @@ class ExceptionsTest
         }
         p.close();
 
-        p = createParser(JSON_F, mode, "{ \"fo");
+        p = createParser(JSON_FACTORY, mode, "{ \"fo");
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         try {
             p.nextToken();
@@ -126,7 +119,7 @@ class ExceptionsTest
         }
         p.close();
 
-        p = createParser(JSON_F, mode, "{ \"field\" : ");
+        p = createParser(JSON_FACTORY, mode, "{ \"field\" : ");
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         try {
             p.nextToken();

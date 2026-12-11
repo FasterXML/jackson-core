@@ -147,6 +147,15 @@ tools.jackson.core.*;version=${project.version}
             --add-opens tools.jackson.core/tools.jackson.core.json=tools.jackson.core.unittest
             --add-opens tools.jackson.core/tools.jackson.core.util=tools.jackson.core.unittest
            </argLine>
+          <!-- Run test classes concurrently (methods within a class sequentially);
+               tests changing JVM-wide state are marked `@Isolated` -->
+          <properties>
+            <configurationParameters>
+              junit.jupiter.execution.parallel.enabled = true
+              junit.jupiter.execution.parallel.mode.default = same_thread
+              junit.jupiter.execution.parallel.mode.classes.default = concurrent
+            </configurationParameters>
+          </properties>
         </configuration>
       </plugin>
 

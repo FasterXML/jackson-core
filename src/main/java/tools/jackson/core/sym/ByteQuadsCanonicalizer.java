@@ -1161,6 +1161,10 @@ public class ByteQuadsCanonicalizer
     private final static int MULT2 = 65599;
     private final static int MULT3 = 31;
 
+    // Multipliers for mixing quads past first 3 (constants from Murmur3)
+    private final static int TAIL_MULT1 = 0xcc9e2d51;
+    private final static int TAIL_MULT2 = 0x1b873593;
+
     public int calcHash(int q1)
     {
         int hash = q1 ^ _seed;
@@ -1218,6 +1222,17 @@ public class ByteQuadsCanonicalizer
      */
     public int calcHash(int[] q, int qlen)
     {
+        return _calcLongNameHash(q, qlen, _seed);
+    }
+
+    /**
+     * Hash for names of 4 or more quads: shared with {@link BinaryNameMatcher}
+     * (which has no seed and passes 0).
+     *
+     * @since 3.1.10
+     */
+    static int _calcLongNameHash(int[] q, int qlen, int seed)
+    {
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
@@ -1226,7 +1241,7 @@ public class ByteQuadsCanonicalizer
          * add seed bit later in the game, and switch plus/xor around,
          * use different shift lengths.
          */
-        int hash = q[0] ^ _seed;
+        int hash = q[0] ^ seed;
         hash += (hash >>> 9);
         hash += q[1];
         hash += (hash >>> 15);
@@ -1234,10 +1249,14 @@ public class ByteQuadsCanonicalizer
         hash ^= q[2];
         hash += (hash >>> 4);
 
+        // 29-Nov-2026: [core#1840] mix tail quads into (seed-dependent) state
+        //   non-linearly: with plain (or weighted) sum, tail contribution was
+        //   independent of seed, so same names would collide for every seed.
         for (int i = 3; i < qlen; ++i) {
-            int next = q[i];
-            next = next ^ (next >> 21);
-            hash += next;
+            hash ^= q[i];
+            hash *= TAIL_MULT1;
+            hash = Integer.rotateLeft(hash, 15);
+            hash *= TAIL_MULT2;
         }
         hash *= MULT2;
 

@@ -1,7 +1,5 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.io.IOException;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonToken;
@@ -15,7 +13,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AsyncNaNHandlingTest extends AsyncTestBase
 {
-    private final JsonFactory DEFAULT_F = new JsonFactory();
+    private final static JsonFactory DEFAULT_F = new JsonFactory();
+
+    private final static JsonFactory NON_STD_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
+            .build();
+
+    private final static int[] READ_SIZES = { 99, 5, 3, 2, 1 };
 
     @Test
     void defaultsForAsync() throws Exception {
@@ -28,16 +32,13 @@ class AsyncNaNHandlingTest extends AsyncTestBase
         final String JSON = "[ NaN]";
 
         // without enabling, should get an exception
-        for (boolean bb : new boolean[] { false, true }) {
-            AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1, bb);
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            try {
+        for (AsyncInput in : AsyncInput.values()) {
+            try (AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1, in)) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
                 p.nextToken();
                 fail("Expected exception");
-            } catch (Exception e) {
+            } catch (StreamReadException e) {
                 verifyException(e, "non-standard");
-            } finally {
-                p.close();
             }
         }
     }
@@ -45,22 +46,34 @@ class AsyncNaNHandlingTest extends AsyncTestBase
     @Test
     void allowNaN() throws Exception
     {
-        final String JSON = "[ NaN]";
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
-        for (boolean bb : new boolean[] { false, true }) {
-            _testAllowNaN(f, JSON, 99, bb);
-            _testAllowNaN(f, JSON, 5, bb);
-            _testAllowNaN(f, JSON, 3, bb);
-            _testAllowNaN(f, JSON, 2, bb);
-            _testAllowNaN(f, JSON, 1, bb);
+        for (AsyncInput in : AsyncInput.values()) {
+            for (int readBytes : READ_SIZES) {
+                _testAllowNaN("[ NaN]", readBytes, in);
+            }
         }
     }
 
-    private void _testAllowNaN(JsonFactory f, String doc, int readBytes, boolean byteBuffer) throws Exception
+    // [core#1849]: as with blocking parsers, '[' terminates a non-standard token
+    @Test
+    void nonStdNumberFollowedByStructure() throws Exception
     {
-        AsyncReaderWrapper p = createParser(f, doc, readBytes, byteBuffer);
+        for (AsyncInput in : AsyncInput.values()) {
+            for (int readBytes : new int[] { 99, 1 }) {
+                try (AsyncReaderWrapper p = createParser(NON_STD_F, "[NaN[1]]", readBytes, in)) {
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    p.nextToken();
+                    fail("Expected exception");
+                } catch (StreamReadException e) {
+                    verifyException(e, "was expecting comma to separate Array entries");
+                }
+            }
+        }
+    }
+
+    private void _testAllowNaN(String doc, int readBytes, AsyncInput in) throws Exception
+    {
+        AsyncReaderWrapper p = createParser(NON_STD_F, doc, readBytes, in);
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
 
@@ -81,9 +94,7 @@ class AsyncNaNHandlingTest extends AsyncTestBase
         p.close();
 
         // finally, should also work with skipping
-        f = f.rebuild().enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
-        p = createParser(f, doc, readBytes, byteBuffer);
+        p = createParser(NON_STD_F, doc, readBytes, in);
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
         assertToken(JsonToken.END_ARRAY, p.nextToken());
@@ -96,20 +107,17 @@ class AsyncNaNHandlingTest extends AsyncTestBase
     // Tested for both byte-array and ByteBuffer parsers with multiple chunk sizes.
     @Test
     void nonStdNumbersReportIsNaN() throws Exception {
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
-        for (boolean bb : new boolean[] { false, true }) {
-            for (int readBytes : new int[] { 99, 5, 3, 2, 1 }) {
-                _testNonStdIsNaN(f, readBytes, bb);
-                _testNonStdIsNaNRoot(f, readBytes, bb);
+        for (AsyncInput in : AsyncInput.values()) {
+            for (int readBytes : READ_SIZES) {
+                _testNonStdIsNaN(readBytes, in);
+                _testNonStdIsNaNRoot(readBytes, in);
             }
         }
     }
 
-    private void _testNonStdIsNaN(JsonFactory f, int readBytes, boolean byteBuffer) throws Exception {
+    private void _testNonStdIsNaN(int readBytes, AsyncInput in) throws Exception {
         final String JSON = "[NaN, 1.5, Infinity, 2, -Infinity, 0, +Infinity, 10.5, 25]";
-        AsyncReaderWrapper p = createParser(f, JSON, readBytes, byteBuffer);
+        AsyncReaderWrapper p = createParser(NON_STD_F, JSON, readBytes, in);
         assertFalse(p.parser().isNaN());
 
         assertToken(JsonToken.START_ARRAY, p.nextToken());
@@ -172,9 +180,9 @@ class AsyncNaNHandlingTest extends AsyncTestBase
         p.close();
     }
 
-    private void _testNonStdIsNaNRoot(JsonFactory f, int readBytes, boolean byteBuffer) throws Exception {
+    private void _testNonStdIsNaNRoot(int readBytes, AsyncInput in) throws Exception {
         final String JSON = "NaN 1.5 Infinity 2 -Infinity 0 +Infinity 10.5 25";
-        AsyncReaderWrapper p = createParser(f, JSON, readBytes, byteBuffer);
+        AsyncReaderWrapper p = createParser(NON_STD_F, JSON, readBytes, in);
         assertFalse(p.parser().isNaN());
 
         // NaN -> true
@@ -221,65 +229,43 @@ class AsyncNaNHandlingTest extends AsyncTestBase
     @Test
     void disallowInf() throws Exception
     {
-        for (boolean bb : new boolean[] { false, true }) {
-            // these are serializations of JDK itself:
-            _testDisallowInf(DEFAULT_F, "Infinity", 99, bb);
-            _testDisallowInf(DEFAULT_F, "Infinity", 1, bb);
-            _testDisallowInf(DEFAULT_F, "-Infinity", 99, bb);
-            _testDisallowInf(DEFAULT_F, "-Infinity", 1, bb);
-            // and this is sort of alias for first one
-            _testDisallowInf(DEFAULT_F, "+Infinity", 99, bb);
-            _testDisallowInf(DEFAULT_F, "+Infinity", 1, bb);
-        }
-    }
-
-    private void _testDisallowInf(JsonFactory f, String token, int readBytes, boolean byteBuffer) throws Exception
-    {
-        final String JSON = String.format("[%s]", token);
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(f, JSON, readBytes, byteBuffer);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            JsonToken t = p.nextToken();
-            fail("Expected exception; got "+t+" (text ["+p.currentText()+"])");
-        } catch (Exception e) {
-            verifyException(e, "Non-standard token '"+token+"'");
-        } finally {
-            p.close();
+        for (AsyncInput in : AsyncInput.values()) {
+            // these are serializations of JDK itself (plus sort of alias for first one)
+            for (String token : new String[] { "Infinity", "-Infinity", "+Infinity" }) {
+                for (int readBytes : new int[] { 99, 1 }) {
+                    // without enabling, should get an exception
+                    try (AsyncReaderWrapper p = createParser(DEFAULT_F, "[" + token + "]", readBytes, in)) {
+                        assertToken(JsonToken.START_ARRAY, p.nextToken());
+                        JsonToken t = p.nextToken();
+                        fail("Expected exception; got "+t+" (text ["+p.currentText()+"])");
+                    } catch (StreamReadException e) {
+                        verifyException(e, "Non-standard token '"+token+"'");
+                    }
+                }
+            }
         }
     }
 
     @Test
     void allowInf() throws Exception
     {
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
-        for (boolean bb : new boolean[] { false, true }) {
-            String JSON = "[ Infinity, +Infinity, -Infinity ]";
-            _testAllowInf(f, JSON, 99, bb);
-            _testAllowInf(f, JSON, 5, bb);
-            _testAllowInf(f, JSON, 3, bb);
-            _testAllowInf(f, JSON, 2, bb);
-            _testAllowInf(f, JSON, 1, bb);
-
-            JSON = "[Infinity,+Infinity,-Infinity]";
-            _testAllowInf(f, JSON, 99, bb);
-            _testAllowInf(f, JSON, 1, bb);
-
-            JSON = "[Infinity  ,   +Infinity   ,   -Infinity]";
-            _testAllowInf(f, JSON, 99, bb);
-            _testAllowInf(f, JSON, 1, bb);
+        for (AsyncInput in : AsyncInput.values()) {
+            for (int readBytes : READ_SIZES) {
+                _testAllowInf("[ Infinity, +Infinity, -Infinity ]", readBytes, in);
+            }
+            for (int readBytes : new int[] { 99, 1 }) {
+                _testAllowInf("[Infinity,+Infinity,-Infinity]", readBytes, in);
+                _testAllowInf("[Infinity  ,   +Infinity   ,   -Infinity]", readBytes, in);
+            }
         }
     }
 
-    private void _testAllowInf(JsonFactory f, String doc, int readBytes, boolean byteBuffer) throws Exception
+    private void _testAllowInf(String doc, int readBytes, AsyncInput in) throws Exception
     {
         // 06-Jun-2017, tatu: Leave out "-INF" and "+INF" for now due to overlap with
         //   somewhat more standard (wrt JDK) "-Infinity" and "+Infinity"
 
-        AsyncReaderWrapper p = createParser(f, doc, readBytes, byteBuffer);
+        AsyncReaderWrapper p = createParser(NON_STD_F, doc, readBytes, in);
         assertToken(JsonToken.START_ARRAY, p.nextToken());
 
         double d;
@@ -309,9 +295,7 @@ class AsyncNaNHandlingTest extends AsyncTestBase
         p.close();
 
         // finally, should also work with skipping
-        f = f.rebuild().enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
-        p = createParser(f, doc, readBytes, byteBuffer);
+        p = createParser(NON_STD_F, doc, readBytes, in);
 
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
@@ -322,15 +306,10 @@ class AsyncNaNHandlingTest extends AsyncTestBase
         p.close();
     }
 
-    private AsyncReaderWrapper createParser(JsonFactory f, String doc, int readBytes) throws IOException
-    {
-        return createParser(f, doc, readBytes, false);
-    }
-
-    private AsyncReaderWrapper createParser(JsonFactory f, String doc, int readBytes, boolean byteBuffer) throws IOException
+    private AsyncReaderWrapper createParser(JsonFactory f, String doc, int readBytes, AsyncInput in)
     {
         byte[] bytes = _jsonDoc(doc);
-        return byteBuffer ? asyncForByteBuffer(f, readBytes, bytes, 1)
+        return (in == AsyncInput.BYTE_BUFFER) ? asyncForByteBuffer(f, readBytes, bytes, 1)
                 : asyncForBytes(f, readBytes, bytes, 1);
     }
 }

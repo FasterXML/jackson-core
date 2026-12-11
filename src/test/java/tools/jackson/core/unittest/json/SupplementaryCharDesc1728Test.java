@@ -1,5 +1,7 @@
 package tools.jackson.core.unittest.json;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
@@ -33,10 +35,8 @@ class SupplementaryCharDesc1728Test extends JacksonCoreTestBase
     @Test
     void unexpectedSupplementaryValueQuotesFullCodePoint() throws Exception
     {
-        _assertFullCodePoint(() -> JSON_FACTORY.createParser(ObjectReadContext.empty(),
-                SEE_NO_EVIL_UTF8), 1);
-        for (int mode : ALL_BINARY_MODES) {
-            _assertFullCodePoint(() -> createParser(mode, SEE_NO_EVIL_UTF8), 1);
+        for (Supplier<JsonParser> parsers : _parsers(SEE_NO_EVIL_UTF8)) {
+            _assertFullCodePoint(parsers, 1);
         }
     }
 
@@ -45,9 +45,8 @@ class SupplementaryCharDesc1728Test extends JacksonCoreTestBase
     {
         final byte[] doc = _concat(new byte[] { '{' }, SEE_NO_EVIL_UTF8);
 
-        _assertFullCodePoint(() -> JSON_FACTORY.createParser(ObjectReadContext.empty(), doc), 2);
-        for (int mode : ALL_BINARY_MODES) {
-            _assertFullCodePoint(() -> createParser(mode, doc), 2);
+        for (Supplier<JsonParser> parsers : _parsers(doc)) {
+            _assertFullCodePoint(parsers, 2);
         }
     }
 
@@ -58,9 +57,8 @@ class SupplementaryCharDesc1728Test extends JacksonCoreTestBase
         final byte[] doc = _concat(_concat("true".getBytes("UTF-8"), SEE_NO_EVIL_UTF8),
                 new byte[] { ' ' }); // trailing space for DataInput
 
-        _assertFullCodePoint(() -> JSON_FACTORY.createParser(ObjectReadContext.empty(), doc), 2);
-        for (int mode : ALL_BINARY_MODES) {
-            _assertFullCodePoint(() -> createParser(mode, doc), 2);
+        for (Supplier<JsonParser> parsers : _parsers(doc)) {
+            _assertFullCodePoint(parsers, 2);
         }
     }
 
@@ -75,10 +73,8 @@ class SupplementaryCharDesc1728Test extends JacksonCoreTestBase
                     new byte[] { ' ' }); // trailing space for DataInput
             final String expected = "Unrecognized token '" + prefix + letter + "'";
 
-            _assertInvalidToken(() -> JSON_FACTORY.createParser(ObjectReadContext.empty(), doc),
-                    expected);
-            for (int mode : ALL_BINARY_MODES) {
-                _assertInvalidToken(() -> createParser(mode, doc), expected);
+            for (Supplier<JsonParser> parsers : _parsers(doc)) {
+                _assertInvalidToken(parsers, expected);
             }
         }
     }
@@ -99,15 +95,22 @@ class SupplementaryCharDesc1728Test extends JacksonCoreTestBase
 
     private void _assertError(byte[] doc, String expected)
     {
-        assertThatThrownBy(() -> _readTokens(
-                () -> JSON_FACTORY.createParser(ObjectReadContext.empty(), doc), 1))
-                .isInstanceOf(StreamReadException.class)
-                .hasMessageContaining(expected);
-        for (int mode : ALL_BINARY_MODES) {
-            assertThatThrownBy(() -> _readTokens(() -> createParser(mode, doc), 1))
+        for (Supplier<JsonParser> parsers : _parsers(doc)) {
+            assertThatThrownBy(() -> _readTokens(parsers, 1))
                     .isInstanceOf(StreamReadException.class)
                     .hasMessageContaining(expected);
         }
+    }
+
+    // Parsers for given content: from byte[] directly, and for all byte-backed modes
+    private List<Supplier<JsonParser>> _parsers(byte[] doc)
+    {
+        List<Supplier<JsonParser>> parsers = new ArrayList<>();
+        parsers.add(() -> JSON_FACTORY.createParser(ObjectReadContext.empty(), doc));
+        for (int mode : ALL_BINARY_MODES) {
+            parsers.add(() -> createParser(mode, doc));
+        }
+        return parsers;
     }
 
     private static void _assertInvalidToken(Supplier<JsonParser> parserSupplier, String expected)

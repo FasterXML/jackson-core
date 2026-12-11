@@ -1,14 +1,15 @@
 package tools.jackson.core.unittest.io.xjb;
 
-import java.util.Random;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import static java.lang.Float.intBitsToFloat;
 import static java.lang.StrictMath.scalb;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static tools.jackson.core.unittest.io.xjb.FloatToDecimalChecker.*;
 
+@ExtendWith(RandomSeed.class)
 class FloatToDecimalTest {
     /*
     MIN_NORMAL is incorrectly rendered by the JDK.
@@ -92,20 +93,29 @@ class FloatToDecimalTest {
     }
 
     /*
-    Tests all positive integers below 2^23.
+    Tests a sample of positive integers below 2^23.
     These are all exact floats and exercise the fast path.
      */
     @Test
     void ints() {
         // 29-Nov-2022, tatu: Reduce from original due to slowness
         // for (int i = 1; i < 1 << P - 1; ++i) {
-        for (int i = 1; i < 1 << P - 1; i += 3) {
+        // 10-Dec-2026, tatu: Step 3 -> 97 for faster test runs; plus
+        //   explicit digit-count boundaries
+        for (int i = 1; i < 1 << P - 1; i += 389) { // 10-Dec-2026, tatu: step 97 -> 389
             toDec(i);
+        }
+        for (int p = 10; p < 1 << P - 1; p *= 10) {
+            toDec(p - 1);
+            toDec(p);
+            toDec(p + 1);
         }
     }
 
     @Test
     void randomNumberTests() {
-        FloatToDecimalChecker.randomNumberTests(1_000_000, new Random());
+        // 09-Dec-2026, tatu: Reduced from 1M for faster test runs
+        // 10-Dec-2026, tatu: Further reduced from 250k (varies per run, see `RandomSeed`)
+        FloatToDecimalChecker.randomNumberTests(60_000, RandomSeed.random(2));
     }
 }

@@ -22,16 +22,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SurrogateWrite223Test extends JacksonCoreTestBase
 {
-    private final JsonFactory DEFAULT_JSON_F = newStreamFactory();
+    private final static JsonFactory DEFAULT_JSON_F = sharedStreamFactory();
 
-    private final JsonFactory SURROGATE_COMBINING_JSON_F = JsonFactory.builder()
+    private final static JsonFactory SURROGATE_COMBINING_JSON_F = JsonFactory.builder()
             .enable(JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8)
             .build();
 
     // for [core#223]
     @Test
     void surrogatesDefaultSetting() throws Exception {
-        // default in 3.x should be disabled:
+        // default in 3.x should be enabled:
         assertTrue(DEFAULT_JSON_F.isEnabled(JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8));
     }
 

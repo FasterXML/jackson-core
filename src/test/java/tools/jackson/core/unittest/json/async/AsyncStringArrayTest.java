@@ -30,7 +30,7 @@ class AsyncStringArrayTest extends AsyncTestBase
         LONG_ASCII = sb.toString();
     }
 
-    private final JsonFactory JSON_F = new JsonFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
 
     @Test
     void shortAsciiStrings() throws IOException
@@ -45,18 +45,7 @@ class AsyncStringArrayTest extends AsyncTestBase
                 // plus let's do back refs:
                 "Test", "124"
         };
-        JsonFactory f = JSON_F;
-        byte[] data = _stringDoc(f, input);
-
-        // first: require headers, no offsets
-        _testStrings(f, input, data, 0, 100);
-        _testStrings(f, input, data, 0, 3);
-        _testStrings(f, input, data, 0, 1);
-
-        // then with some offsets:
-        _testStrings(f, input, data, 1, 100);
-        _testStrings(f, input, data, 1, 3);
-        _testStrings(f, input, data, 1, 1);
+        _testStrings(input, 100);
     }
 
     @Test
@@ -74,18 +63,7 @@ class AsyncStringArrayTest extends AsyncTestBase
                 "Test", repeat,
                 "!"
         };
-        JsonFactory f = JSON_F;
-        byte[] data = _stringDoc(f, input);
-
-        // first: require headers, no offsets
-        _testStrings(f, input, data, 0, 100);
-        _testStrings(f, input, data, 0, 3);
-        _testStrings(f, input, data, 0, 1);
-
-        // then with some offsets:
-        _testStrings(f, input, data, 1, 100);
-        _testStrings(f, input, data, 1, 3);
-        _testStrings(f, input, data, 1, 1);
+        _testStrings(input, 100);
     }
 
     @Test
@@ -98,18 +76,7 @@ class AsyncStringArrayTest extends AsyncTestBase
                         str0to9,"",str0to9,str0to9,"...",str0to9),
                 LONG_ASCII
         };
-        JsonFactory f = JSON_F;
-        byte[] data = _stringDoc(f, input);
-
-        // first: require headers, no offsets
-        _testStrings(f, input, data, 0, 9000);
-        _testStrings(f, input, data, 0, 1);
-        _testStrings(f, input, data, 0, 3);
-
-        // then with some offsets:
-        _testStrings(f, input, data, 1, 9000);
-        _testStrings(f, input, data, 1, 3);
-        _testStrings(f, input, data, 1, 1);
+        _testStrings(input, 9000);
     }
 
     @Test
@@ -127,18 +94,7 @@ class AsyncStringArrayTest extends AsyncTestBase
                 LONG + "..",
                 LONG + "..."
         };
-        JsonFactory f = JSON_F;
-        byte[] data = _stringDoc(f, input);
-
-        // first: require headers, no offsets
-        _testStrings(f, input, data, 0, 9000);
-        _testStrings(f, input, data, 0, 3);
-        _testStrings(f, input, data, 0, 1);
-
-        // then with some offsets:
-        _testStrings(f, input, data, 1, 9000);
-        _testStrings(f, input, data, 1, 3);
-        _testStrings(f, input, data, 1, 1);
+        _testStrings(input, 9000);
     }
 
     @Test
@@ -173,10 +129,20 @@ class AsyncStringArrayTest extends AsyncTestBase
         }
     }
 
-    private void _testStrings(JsonFactory f, String[] values,
-            byte[] data, int offset, int readSize) throws IOException
+    private void _testStrings(String[] values, int maxReadSize) throws IOException
     {
-        AsyncReaderWrapper r = asyncForBytes(f, readSize, data, offset);
+        final byte[] data = _stringDoc(JSON_F, values);
+        for (int offset : new int[] { 0, 1 }) {
+            for (int readSize : new int[] { maxReadSize, 3, 1 }) {
+                _testStrings(values, data, offset, readSize);
+            }
+        }
+    }
+
+    private void _testStrings(String[] values, byte[] data, int offset, int readSize)
+        throws IOException
+    {
+        AsyncReaderWrapper r = asyncForBytes(JSON_F, readSize, data, offset);
         // start with "no token"
         assertNull(r.currentToken());
         assertToken(JsonToken.START_ARRAY, r.nextToken());

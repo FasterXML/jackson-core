@@ -21,6 +21,10 @@ import java.nio.charset.StandardCharsets;
  * decimal that round-trips. Unlike the JDK, no second digit is added when the shortest
  * has only one: so the smallest subnormals differ (e.g. {@code Double.MIN_VALUE} is
  * written as {@code 5.0E-324}, JDK gives {@code 4.9E-324}).
+ *<p>
+ * Since 3.4 follows jsoniter-scala 2.44.0: doubles that are short decimals (up to 15
+ * significant digits) skip the 128-bit multiplication, and {@code byte[]} output
+ * builds digits with James Anhalt's algorithm, written 8 bytes at a time.
  *
  * @since 3.3
  */
@@ -94,18 +98,89 @@ public final class XJBWriter {
             long dec = floatToDecimal(bits);
             int m10 = (int) dec;
             int e10 = (int) (dec >> 32);
-            int len = digitCount(m10);
-            e10 += len - 1;
             short[] ds = DIGITS;
-            if (e10 < -3 || e10 >= 7) {
-                int lastPos = writeSignificantFractionDigits(m10, pos + len, pos, buf, ds);
-                setShort(buf, pos, (short) (buf[pos + 1] | 0x2E00));
-                if (lastPos - 3 < pos) {
-                    buf[lastPos] = '0';
-                    pos = lastPos + 1;
+            // Based on James Anhalt's algorithm: https://jk-jeon.github.io/posts/2022/02/jeaiii-algorithm/
+            // d1 is the first digit, w holds the rest digits (up to 8) padded by '0' chars
+            long w = 0x3030303030303030L;
+            int d1;
+            if (m10 < 100) {
+                if (m10 < 10) {
+                    d1 = m10 | '0';
                 } else {
-                    pos = lastPos;
+                    int d = ds[m10];
+                    d1 = d & 0xFF;
+                    w |= d >> 8;
+                    e10 += 1;
                 }
+            } else if (m10 < 10000) {
+                int q1 = (m10 * 5243) >> 19; // divide a small positive int by 100
+                int d2 = ds[m10 - q1 * 100];
+                if (m10 < 1000) {
+                    d1 = q1 | '0';
+                    w |= d2;
+                    e10 += 2;
+                } else {
+                    int d = ds[q1];
+                    d1 = d & 0xFF;
+                    w |= (d >> 8) | (d2 << 8);
+                    e10 += 3;
+                }
+            } else if (m10 < 1000000) {
+                final long m = 0xFFFFFFFFL;
+                long q1 = m10 * 429497L;
+                long q2 = (q1 & m) * 100L;
+                long q3 = (q2 & m) * 100L;
+                int r1 = (int) (q1 >>> 32);
+                long d2 = ds[(int) (q2 >>> 32)];
+                long d3 = ds[(int) (q3 >>> 32)];
+                if (m10 < 100000) {
+                    d1 = r1 | '0';
+                    w |= d2 | (d3 << 16);
+                    e10 += 4;
+                } else {
+                    int d = ds[r1];
+                    d1 = d & 0xFF;
+                    w |= (d >> 8) | (d2 << 8) | (d3 << 24);
+                    e10 += 5;
+                }
+            } else if (m10 < 100000000) {
+                final long m = 0x7FFFFFFFFFFFL;
+                long q1 = m10 * 140737489L;
+                long q2 = (q1 & m) * 100L;
+                long q3 = (q2 & m) * 100L;
+                long q4 = (q3 & m) * 100L;
+                int r1 = (int) (q1 >>> 47);
+                long d2 = ds[(int) (q2 >>> 47)];
+                long d3 = ds[(int) (q3 >>> 47)];
+                long d4 = ds[(int) (q4 >>> 47)];
+                if (m10 < 10000000) {
+                    d1 = r1 | '0';
+                    w |= d2 | (d3 << 16) | (d4 << 32);
+                    e10 += 6;
+                } else {
+                    int d = ds[r1];
+                    d1 = d & 0xFF;
+                    w |= (d >> 8) | (d2 << 8) | (d3 << 24) | (d4 << 40);
+                    e10 += 7;
+                }
+            } else {
+                final long m = 0x1FFFFFFFFFFFFFFL;
+                long q1 = m10 * 1441151881L;
+                long q2 = (q1 & m) * 100L;
+                long q3 = (q2 & m) * 100L;
+                long q4 = (q3 & m) * 100L;
+                long q5 = (q4 & m) * 100L;
+                d1 = (int) (q1 >>> 57) | '0';
+                w = ds[(int) (q2 >>> 57)] | ((long) ds[(int) (q3 >>> 57)] << 16)
+                        | ((long) ds[(int) (q4 >>> 57)] << 32) | ((long) ds[(int) (q5 >>> 57)] << 48);
+                e10 += 8;
+            }
+            // number of trailing '0' chars in w
+            int tz = Long.numberOfLeadingZeros(w ^ 0x3030303030303030L) >> 3;
+            if (e10 < -3 || e10 >= 7) {
+                setShort(buf, pos, (short) (d1 | 0x2E00));
+                setLong(buf, pos + 2, w);
+                pos += Math.max(10 - tz, 3);
                 setShort(buf, pos, (short) 0x2D45);
                 pos += 1;
                 if (e10 < 0) {
@@ -120,35 +195,25 @@ public final class XJBWriter {
                     pos += 2;
                 }
             } else if (e10 < 0) {
-                int dotPos = pos + 1;
-                setInt(buf, pos, 0x30303030);
-                pos -= e10;
-                pos = writeSignificantFractionDigits(m10, pos + len, pos, buf, ds);
-                buf[dotPos] = '.';
-            } else if (e10 < len - 1) {
-                int lastPos = writeSignificantFractionDigits(m10, pos + len, pos, buf, ds);
-                long bs = getLong(buf, pos);
+                setInt(buf, pos, 0x30302E30);
+                pos += 1 - e10;
+                buf[pos] = (byte) d1;
+                setLong(buf, pos + 1, w);
+                pos += 9 - tz;
+            } else if (e10 + tz < 8) {
                 int s = e10 << 3;
-                long m = 0xFFFFFFFFFFFF0000L << s;
-                long d1 = (~m & bs) >> 8;
-                long d2 = 0x2E00L << s;
-                long d3 = m & bs;
-                setLong(buf, pos, d1 | d2 | d3);
-                pos = lastPos;
-            } else {
-                pos += len;
+                long lm = -1L << s;
+                buf[pos] = (byte) d1;
+                setLong(buf, pos + 1, (w & ~lm) | (0x2EL << s) | ((w & lm) << 8));
+                buf[pos + 9] = (byte) (w >>> 56);
+                pos += 10 - tz;
+            } else { // whole numbers
+                buf[pos] = (byte) d1;
+                pos += 1;
+                setLong(buf, pos, w);
+                pos += e10;
                 setShort(buf, pos, (short) 0x302E);
-                int lastPos = pos;
-                while (true) {
-                    pos -= 2;
-                    if (m10 < 100) break;
-                    int q1 = (int) ((m10 * 1374389535L) >> 37); // divide a positive int by 100
-                    setShort(buf, pos, ds[m10 - q1 * 100]);
-                    m10 = q1;
-                }
-                if (m10 < 10) buf[pos + 1] = (byte) (m10 | '0');
-                else setShort(buf, pos, ds[m10]);
-                pos = lastPos + 2;
+                pos += 2;
             }
         }
         return pos;
@@ -194,18 +259,151 @@ public final class XJBWriter {
         } else {
             int e10 = doubleExponent(bits);
             long m10 = doubleSignificand(bits, e10);
-            int len = digitCount(m10);
-            e10 += len - 1;
+            if (m10 < 0L) { // short decimal: see doubleSignificand()
+                m10 &= Long.MAX_VALUE;
+                e10 += 1;
+            }
             short[] ds = DIGITS;
-            if (e10 < -3 || e10 >= 7) {
-                int lastPos = writeSignificantFractionDigits(m10, pos + len, pos, buf, ds);
-                setShort(buf, pos, (short) (buf[pos + 1] | 0x2E00));
-                if (lastPos - 3 < pos) {
-                    buf[lastPos] = '0';
-                    pos = lastPos + 1;
-                } else {
-                    pos = lastPos;
+            // Based on James Anhalt's algorithm: https://jk-jeon.github.io/posts/2022/02/jeaiii-algorithm/
+            // d1 is the first digit, w1 and w2 hold the rest digits (up to 16) padded by '0' chars
+            long w1 = 0L, w2 = 0L;
+            int d1;
+            int q0 = (int) m10;
+            if (m10 >= 100000000L) { // split to the high part and the last 8 digits
+                long q1 = Math.multiplyHigh(m10, 6189700196426901375L) >>> 25; // divide a positive long by 100000000
+                e10 += 8;
+                q0 = (int) q1;
+                q1 = m10 - q1 * 100000000L;
+                if (q1 != 0L) {
+                    // Stops multiplications when the rest digits are zeros. The approximation error of
+                    // the remainder is less than 0.65 * x * 100^(k - 1) for k-th pair of digits, that is
+                    // less than the minimal non-zero remainder (2^47 / 10^(8 - 2 * k)), so 10^(6 + 2 * k)
+                    // are used as thresholds for detection of zero remainders
+                    final long m = 0x7FFFFFFFFFFFL;
+                    q1 *= 140737489L;
+                    w2 |= ds[(int) (q1 >> 47)];
+                    q1 &= m;
+                    if (q1 > 99999999L) {
+                        q1 *= 100L;
+                        w2 |= ds[(int) (q1 >> 47)] << 16;
+                        q1 &= m;
+                        if (q1 > 9999999999L) {
+                            q1 *= 100L;
+                            w2 |= (long) ds[(int) (q1 >> 47)] << 32;
+                            q1 &= m;
+                            if (q1 > 999999999999L) {
+                                w2 |= (long) ds[(int) ((q1 * 100L) >> 47)] << 48;
+                            }
+                        }
+                    }
                 }
+            }
+            // concatenate the rest digits of the high part with the last 8 digits (or '0' chars) from w2
+            if (q0 >= 100000000) { // 9 digits of the high part (17 digits in total)
+                final long m = 0x1FFFFFFFFFFFFFFL;
+                long q1 = q0 * 1441151881L;
+                e10 += 8;
+                d1 = (int) (q1 >>> 57) | '0';
+                q1 &= m;
+                if (q1 > 999999999L) {
+                    q1 *= 100L;
+                    w1 |= ds[(int) (q1 >>> 57)];
+                    q1 &= m;
+                    if (q1 > 99999999999L) {
+                        q1 *= 100L;
+                        w1 |= (long) ds[(int) (q1 >>> 57)] << 16;
+                        q1 &= m;
+                        if (q1 > 9999999999999L) {
+                            q1 *= 100L;
+                            w1 |= (long) ds[(int) (q1 >>> 57)] << 32;
+                            q1 &= m;
+                            if (q1 > 999999999999999L) {
+                                w1 |= (long) ds[(int) ((q1 * 100L) >>> 57)] << 48;
+                            }
+                        }
+                    }
+                }
+            } else if (q0 < 100) {
+                if (q0 < 10) {
+                    d1 = q0 | '0';
+                    w1 = w2;
+                    w2 = 0L;
+                } else {
+                    int d = ds[q0];
+                    d1 = d & 0xFF;
+                    w1 = (d >> 8) | (w2 << 8);
+                    w2 >>>= 56;
+                    e10 += 1;
+                }
+            } else if (q0 < 10000) {
+                int q1 = (q0 * 5243) >> 19; // divide a small positive int by 100
+                int d2 = ds[q0 - q1 * 100];
+                if (q0 < 1000) {
+                    d1 = q1 | '0';
+                    w1 = d2 | (w2 << 16);
+                    w2 >>>= 48;
+                    e10 += 2;
+                } else {
+                    int d = ds[q1];
+                    d1 = d & 0xFF;
+                    w1 = (d >> 8) | (d2 << 8) | (w2 << 24);
+                    w2 >>>= 40;
+                    e10 += 3;
+                }
+            } else if (q0 < 1000000) {
+                final long m = 0xFFFFFFFFL;
+                long q1 = q0 * 429497L;
+                long q2 = (q1 & m) * 100L;
+                long q3 = (q2 & m) * 100L;
+                int r1 = (int) (q1 >>> 32);
+                long d2 = ds[(int) (q2 >>> 32)];
+                long d3 = ds[(int) (q3 >>> 32)];
+                if (q0 < 100000) {
+                    d1 = r1 | '0';
+                    w1 = d2 | (d3 << 16) | (w2 << 32);
+                    w2 >>>= 32;
+                    e10 += 4;
+                } else {
+                    int d = ds[r1];
+                    d1 = d & 0xFF;
+                    w1 = (d >> 8) | (d2 << 8) | (d3 << 24) | (w2 << 40);
+                    w2 >>>= 24;
+                    e10 += 5;
+                }
+            } else {
+                final long m = 0x7FFFFFFFFFFFL;
+                long q1 = q0 * 140737489L;
+                long q2 = (q1 & m) * 100L;
+                long q3 = (q2 & m) * 100L;
+                long q4 = (q3 & m) * 100L;
+                int q5 = (int) (q1 >>> 47);
+                long d2 = ds[(int) (q2 >>> 47)];
+                long d3 = ds[(int) (q3 >>> 47)];
+                long d4 = ds[(int) (q4 >>> 47)];
+                if (q0 < 10000000) {
+                    d1 = q5 | '0';
+                    w1 = d2 | (d3 << 16) | (d4 << 32) | (w2 << 48);
+                    w2 >>>= 16;
+                    e10 += 6;
+                } else {
+                    int d = ds[q5];
+                    d1 = d & 0xFF;
+                    w1 = (d >> 8) | (d2 << 8) | (d3 << 24) | (d4 << 40) | (w2 << 56);
+                    w2 >>>= 8;
+                    e10 += 7;
+                }
+            }
+            w2 |= 0x3030303030303030L;
+            w1 |= 0x3030303030303030L;
+            // number of trailing '0' chars in w1 and w2
+            int tz = (w2 != 0x3030303030303030L)
+                    ? Long.numberOfLeadingZeros(w2 ^ 0x3030303030303030L) >> 3
+                    : (Long.numberOfLeadingZeros(w1 ^ 0x3030303030303030L) >> 3) + 8;
+            if (e10 < -3 || e10 >= 7) {
+                setShort(buf, pos, (short) (d1 | 0x2E00));
+                setLong(buf, pos + 2, w1);
+                setLong(buf, pos + 10, w2);
+                pos += Math.max(18 - tz, 3);
                 setShort(buf, pos, (short) 0x2D45);
                 pos += 1;
                 if (e10 < 0) {
@@ -222,36 +420,27 @@ public final class XJBWriter {
                     pos = write3Digits(e10, pos, buf, ds);
                 }
             } else if (e10 < 0) {
-                int dotPos = pos + 1;
-                setInt(buf, pos, 0x30303030);
-                pos -= e10;
-                pos = writeSignificantFractionDigits(m10, pos + len, pos, buf, ds);
-                buf[dotPos] = '.';
-            } else if (e10 < len - 1) {
-                int lastPos = writeSignificantFractionDigits(m10, pos + len, pos, buf, ds);
-                long bs = getLong(buf, pos);
+                setInt(buf, pos, 0x30302E30);
+                pos += 1 - e10;
+                buf[pos] = (byte) d1;
+                setLong(buf, pos + 1, w1);
+                setLong(buf, pos + 9, w2);
+                pos += 17 - tz;
+            } else if (e10 + tz < 16) {
                 int s = e10 << 3;
-                long m = 0xFFFFFFFFFFFF0000L << s;
-                long d1 = (~m & bs) >> 8;
-                long d2 = 0x2E00L << s;
-                long d3 = m & bs;
-                setLong(buf, pos, d1 | d2 | d3);
-                pos = lastPos;
-            } else {
-                pos += len;
+                long lm = -1L << s;
+                buf[pos] = (byte) d1;
+                setLong(buf, pos + 1, (w1 & ~lm) | (0x2EL << s) | ((w1 & lm) << 8));
+                buf[pos + 9] = (byte) (w1 >>> 56);
+                setLong(buf, pos + 10, w2);
+                pos += 18 - tz;
+            } else { // whole numbers
+                buf[pos] = (byte) d1;
+                pos += 1;
+                setLong(buf, pos, w1);
+                pos += e10;
                 setShort(buf, pos, (short) 0x302E);
-                int q0 = (int) m10;
-                int lastPos = pos;
-                while (true) {
-                    pos -= 2;
-                    if (q0 < 100) break;
-                    int q1 = (int) ((q0 * 1374389535L) >> 37); // divide a positive int by 100
-                    setShort(buf, pos, ds[q0 - q1 * 100]);
-                    q0 = q1;
-                }
-                if (q0 < 10) buf[pos + 1] = (byte) (q0 | '0');
-                else setShort(buf, pos, ds[q0]);
-                pos = lastPos + 2;
+                pos += 2;
             }
         }
         return pos;
@@ -413,6 +602,10 @@ public final class XJBWriter {
         } else {
             int e10 = doubleExponent(bits);
             long m10 = doubleSignificand(bits, e10);
+            if (m10 < 0L) { // short decimal: see doubleSignificand()
+                m10 &= Long.MAX_VALUE;
+                e10 += 1;
+            }
             int len = digitCount(m10);
             e10 += len - 1;
             short[] ds = DIGITS;
@@ -532,7 +725,9 @@ public final class XJBWriter {
 
     // Decimal significand m10 of a finite, non-zero double (sign ignored), such that
     // |x| == m10 * 10^e10 when parsed back (m10 may have trailing zeroes);
-    // e10 must come from doubleExponent(bits)
+    // e10 must come from doubleExponent(bits).
+    // A negative result marks a short decimal: clear the sign bit to get m10, which
+    // then goes with exponent e10 + 1.
     private static long doubleSignificand(long bits, int e10) {
         int e2IEEE = (int) (bits >> 52) & 0x7FF;
         long m2IEEE = bits & 0xFFFFFFFFFFFFFL;
@@ -547,6 +742,35 @@ public final class XJBWriter {
             if (e2IEEE == 0) {
                 m2 = m2IEEE;
                 e2 = -1074;
+            }
+            // Fast path for short decimals (the reverse of Clinger's fast path in parsers):
+            // 10^e10 <= w < 10^(e10 + 1), where w is the width of the rounding interval:
+            // 2^e2 (the ulp of x), or 3/4 * 2^e2 for powers of 2, so
+            // r = rint(|x| * 10^(-1 - e10)) is a candidate in range 2^52 / 10 <= r <= 2^53.
+            // The scale 10^(e10 + 1) is greater than w, so only one decimal of
+            // r * 10^(e10 + 1) form can round to x, and if it is calculated with an exact
+            // power of 10 and one rounding (as in parsers) and is equal to |x| then r is
+            // that decimal. It is the shortest one: all decimals with up to 15 significant
+            // digits are of this form, and any other decimal that rounds to x has at least
+            // 16 digits, while for r >= 10^15 it can have 16 digits only if r == 10^15.
+            // For e10 == -1 the check always fails because the candidate is an integer while
+            // x is not (integers are handled above), but it is rare enough to not spend an
+            // additional comparison on it
+            double ax = Double.longBitsToDouble(bits & Long.MAX_VALUE);
+            double[] pow10s = POW10_DOUBLES;
+            if (e10 < 0) {
+                if (e10 >= -23) {
+                    double p = pow10s[e10 + 23]; // 10^(-1 - e10), exact for e10 < 0
+                    double r = Math.rint(p * ax);
+                    if (r / p == ax) {
+                        return (long) r | Long.MIN_VALUE;
+                    }
+                }
+            } else if (e10 <= 21) {
+                double r = Math.rint(pow10s[e10 + 23] * ax); // r of a short decimal is exact
+                if (pow10s[21 - e10] * r == ax) { // 10^(e10 + 1) is exact here
+                    return (long) r | Long.MIN_VALUE;
+                }
             }
             int h = (((e10 + 1) * -217707) >> 16) + e2;
             int i = (292 - e10) << 1;
@@ -620,54 +844,6 @@ public final class XJBWriter {
     // https://lemire.me/blog/2021/06/03/computing-the-number-of-digits-of-an-integer-even-faster/
     private static int digitCount(long x) {
         return (int) ((OFFSETS[Long.numberOfLeadingZeros(x)] + x) >> 58);
-    }
-
-    private static int writeSignificantFractionDigits(long x, int p, int pl, byte[] buf, short[] ds) {
-        int q0 = (int) x;
-        int pos = p;
-        int posLim = pl;
-        if (q0 != x) {
-            long q1 = Math.multiplyHigh(x, 6189700196426901375L) >>> 25; // divide a positive long by 100000000
-            int r1 = (int) (x - q1 * 100000000L);
-            int posm8 = pos - 8;
-            if (r1 == 0) {
-                q0 = (int) q1;
-                pos = posm8;
-            } else {
-                writeFractionDigits((int) q1, posm8, posLim, buf, ds);
-                q0 = r1;
-                posLim = posm8;
-            }
-        }
-        return writeSignificantFractionDigits(q0, pos, posLim, buf, ds);
-    }
-
-    private static int writeSignificantFractionDigits(int x, int p, int posLim, byte[] buf, short[] ds) {
-        int q0 = x;
-        int q1 = 0;
-        int pos = p;
-        while (true) {
-            long qp = q0 * 1374389535L;
-            q1 = (int) (qp >> 37); // divide a positive int by 100
-            if ((qp & 0x1FC0000000L) != 0) break; // check if q is divisible by 100
-            q0 = q1;
-            pos -= 2;
-        }
-        short d = ds[q0 - q1 * 100];
-        setShort(buf, pos - 1, d);
-        writeFractionDigits(q1, pos - 2, posLim, buf, ds);
-        return pos + ((0x3039 - d) >>> 31);
-    }
-
-    private static void writeFractionDigits(int x, int p, int posLim, byte[] buf, short[] ds) {
-        int q0 = x;
-        int pos = p;
-        while (pos > posLim) {
-            int q1 = (int) ((q0 * 1374389535L) >> 37); // divide a positive int by 100
-            setShort(buf, pos - 1, ds[q0 - q1 * 100]);
-            q0 = q1;
-            pos -= 2;
-        }
     }
 
     private static int write3Digits(int x, int pos, byte[] buf, short[] ds) {
@@ -765,10 +941,6 @@ public final class XJBWriter {
         LONG_LE.set(buf, pos, v);
     }
 
-    private static long getLong(byte[] buf, int pos) {
-        return (long) LONG_LE.get(buf, pos);
-    }
-
     // ------------------------------------------------------------------
     // Lookup tables (verbatim from jsoniter-scala's JsonWriter.scala)
     // ------------------------------------------------------------------
@@ -831,6 +1003,14 @@ public final class XJBWriter {
             0xC097CE7BC90715B4L, 0xF0BDC21ABB48DB21L, 0x96769950B50D88F5L, 0xBC143FA4E250EB32L,
             0xEB194F8E1AE525FEL, 0x92EFD1B8D0CF37BFL, 0xB7ABC627050305AEL, 0xE596B7B0C643C71AL,
             0x8F7E32CE7BEA5C70L
+    };
+
+    // Powers of 10 in descending order: 10^22 ... 10^-22 (non-negative powers are exact)
+    private static final double[] POW10_DOUBLES = {
+            1e+22, 1e+21, 1e+20, 1e+19, 1e+18, 1e+17, 1e+16, 1e+15, 1e+14, 1e+13, 1e+12, 1e+11,
+            1e+10, 1e+9, 1e+8, 1e+7, 1e+6, 1e+5, 1e+4, 1e+3, 1e+2, 1e+1, 1, 1e-1, 1e-2, 1e-3,
+            1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10, 1e-11, 1e-12, 1e-13, 1e-14, 1e-15, 1e-16,
+            1e-17, 1e-18, 1e-19, 1e-20, 1e-21, 1e-22
     };
 
     // Table of 128-bit (hi, lo) approximations of powers of ten used for double conversion,

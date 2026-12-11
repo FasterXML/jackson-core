@@ -105,6 +105,8 @@ DongNyoung Lee (@Dongnyoung)
  * Reported, fixed #1824: Concurrent `BufferRecycler.releaseToPool()` calls can
    return the same recycler more than once
   (3.3.1)
+ * Contributed #1844: Reduce initial buffer allocation for small Base64 inputs
+  (3.4.0)
 
 seonwoojung (@seonwooj0810)
  * Contributed #707: Add `JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS`
@@ -213,6 +215,8 @@ Ubeddulla Khan (@ubeddulla)
  * Reported, contributed fix for #1827: Custom `CharacterEscapes` drop escaping of
    non-default `quoteChar`
   (3.4.0)
+ * Contributed #1831: Non-blocking parser accepts `}` after `:` or `,` at a feed boundary
+  (3.4.0)
  * Contributed #1835: Don't merge symbol table that failed on hash collisions into root table
   (3.1.9, 3.3.1)
  * Contributed #1837: `maxStringLength` not enforced by `JsonParser.getStringCharacters()`
@@ -220,6 +224,22 @@ Ubeddulla Khan (@ubeddulla)
  * Contributed #1838: Non-default `quoteChar` not escaped by `writeName(SerializableString)`,
    `writeString(SerializableString)`
   (3.1.9, 3.3.1)
+ * Contributed #1839: `FilteringGeneratorDelegate` writes Objects in Array elements
+   excluded by filter
+  (3.1.10, 3.3.1)
+ * Contributed #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+  (3.1.10, 3.3.1)
+ * Reported, contributed fix for #1861: Non-blocking parser returns `NOT_AVAILABLE`
+   after `endOfInput()` for content ending mid-token
+  (3.4.0)
+ * Contributed #1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space
+   positions (within Arrays/Objects, in/after comments, past input buffer boundary)
+  (3.4.0)
+ * Contributed #1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
+  (3.1.10, 3.3.1)
+ * Contributed #1866: Non-blocking `nextNameMatch()` returns `MATCH_END_OBJECT` on
+   `NOT_AVAILABLE` after nested Object end
+  (3.3.1)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for
@@ -241,4 +261,19 @@ Sai Gokul N V (@nvsaigokul-sudo)
 
 Kayokoi (@wozhenbang2004)
  * Contributed #1158: Allow suppressing the source-redaction note from locations
+  (3.4.0)
+
+Nathan (@barthollomew)
+ * Contributed #1833: With `StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled (default),
+   3.x error locations lose line/column for textual input
+  (3.4.0)
+
+@yppp
+ * Reported #1849: Non-blocking parser rejects keyword literal immediately followed
+   by `[` or `{`
+  (3.4.0)
+
+@akasakariko
+ * Contributed #1849: Non-blocking parser rejects keyword literal immediately followed
+   by `[` or `{`
   (3.4.0)

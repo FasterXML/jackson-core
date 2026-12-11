@@ -3,6 +3,7 @@ package tools.jackson.core.unittest.json;
 import java.io.*;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,15 +21,15 @@ import static org.junit.jupiter.api.Assertions.*;
  * Set of basic unit tests for verifying that the basic generator
  * functionality works as expected.
  */
-class GeneratorFeaturesTest
+class StreamWriteFeaturesTest
     extends tools.jackson.core.unittest.JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
+    private final static boolean[] BOOLEANS = new boolean[] { false, true };
 
     @Test
     void configDefaults() throws IOException
     {
-        JsonGenerator g = JSON_F.createGenerator(ObjectWriteContext.empty(), new StringWriter());
+        JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), new StringWriter());
         assertFalse(((JsonGeneratorBase) g).isEnabled(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS));
         assertFalse(g.isEnabled(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN));
 
@@ -39,57 +40,79 @@ class GeneratorFeaturesTest
         g.close();
     }
 
+    // for [core#246]
     @Test
     void fieldNameQuoting() throws IOException
     {
-        JsonFactory f = new JsonFactory();
+        final String QUOTED = "{\"foo\":1}";
+        final String UNQUOTED = "{foo:1}";
+        final Consumer<JsonGenerator> writes = g -> {
+            g.writeStartObject();
+            g.writeName("foo");
+            g.writeNumber(1);
+            g.writeEndObject();
+        };
+
         // by default, quoting should be enabled
-        _testFieldNameQuoting(f, true);
-        // can disable it
-        f = f.rebuild().disable(JsonWriteFeature.QUOTE_PROPERTY_NAMES)
+        for (boolean useBytes : BOOLEANS) {
+            assertEquals(QUOTED, _generate(JSON_FACTORY, useBytes, writes));
+        }
+
+        // Then with default and alternatively configured factory, enable/disable quoting
+        JsonFactory f2 = JsonFactory.builder()
+                .disable(JsonWriteFeature.QUOTE_PROPERTY_NAMES)
                 .build();
-        _testFieldNameQuoting(f, false);
-        // and (re)enable:
-        f = f.rebuild()
-                .enable(JsonWriteFeature.QUOTE_PROPERTY_NAMES)
-                .build();
-        _testFieldNameQuoting(f, true);
+        for (JsonFactory base : new JsonFactory[] { JSON_FACTORY, f2 }) {
+            for (boolean useQuotes : BOOLEANS) {
+                JsonFactory f = base.rebuild()
+                        .configure(JsonWriteFeature.QUOTE_PROPERTY_NAMES, useQuotes)
+                        .build();
+                for (boolean useBytes : BOOLEANS) {
+                    assertEquals(useQuotes ? QUOTED : UNQUOTED, _generate(f, useBytes, writes));
+                }
+            }
+        }
     }
 
     @Test
     void nonNumericQuoting() throws IOException
     {
-        JsonFactory f = JsonFactory.builder()
-                .disable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
-                .build();
-        _testNonNumericQuoting(f);
-    }
-
-    @Test
-    void nonNumericQuotingFastWriter() throws IOException
-    {
-        JsonFactory f = JsonFactory.builder()
-                .enable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
-                .build();
-        _testNonNumericQuoting(f);
-    }
-
-    @Test
-    void nonNumericQuotingUtf8() throws IOException
-    {
-        JsonFactory f = JsonFactory.builder()
-                .disable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
-                .build();
-        _testNonNumericQuotingUtf8(f);
-    }
-
-    @Test
-    void nonNumericQuotingFastWriterUtf8() throws IOException
-    {
-        JsonFactory f = JsonFactory.builder()
-                .enable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
-                .build();
-        _testNonNumericQuotingUtf8(f);
+        final Consumer<JsonGenerator> writes = g -> {
+            g.writeStartObject();
+            g.writeName("double");
+            g.writeNumber(Double.NaN);
+            g.writeName("float");
+            g.writeNumber(Float.NaN);
+            g.writeName("inf");
+            g.writeNumber(Double.POSITIVE_INFINITY);
+            g.writeName("negInf");
+            g.writeNumber(Double.NEGATIVE_INFINITY);
+            g.writeEndObject();
+            g.writeStartObject();
+            g.writeName("float");
+            g.writeNumber(Float.NaN);
+            g.writeEndObject();
+        };
+        for (boolean fastWriter : BOOLEANS) {
+            JsonFactory f = JsonFactory.builder()
+                    .configure(StreamWriteFeature.USE_FAST_DOUBLE_WRITER, fastWriter)
+                    .build();
+            // by default, quoting should be enabled
+            assertTrue(f.isEnabled(JsonWriteFeature.WRITE_NAN_AS_STRINGS));
+            for (boolean useBytes : BOOLEANS) {
+                assertEquals("{\"double\":\"NaN\",\"float\":\"NaN\",\"inf\":\"Infinity\",\"negInf\":\"-Infinity\"}"
+                        +" {\"float\":\"NaN\"}",
+                        _generate(f, useBytes, writes));
+            }
+            // can disable it
+            f = f.rebuild().disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
+                    .build();
+            for (boolean useBytes : BOOLEANS) {
+                assertEquals("{\"double\":NaN,\"float\":NaN,\"inf\":Infinity,\"negInf\":-Infinity}"
+                        +" {\"float\":NaN}",
+                        _generate(f, useBytes, writes));
+            }
+        }
     }
 
     /**
@@ -99,61 +122,52 @@ class GeneratorFeaturesTest
     @Test
     void numbersAsJSONStrings() throws IOException
     {
-        JsonFactory f = new JsonFactory();
-        // by default should output numbers as-is:
-        assertEquals("[1,2,3,1.25,2.25,3001,0.5,-1,12.3,null,null,null]", _writeNumbers(f, false));
-        assertEquals("[1,2,3,1.25,2.25,3001,0.5,-1,12.3,null,null,null]", _writeNumbers(f, true));
-
         // but if overridden, quotes as Strings
-        f = f.rebuild().configure(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS, true)
+        final JsonFactory f = JSON_FACTORY.rebuild()
+                .configure(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS, true)
                 .build();
-        assertEquals("[\"1\",\"2\",\"3\",\"1.25\",\"2.25\",\"3001\",\"0.5\",\"-1\",\"12.3\",null,null,null]",
-                     _writeNumbers(f, false));
-        assertEquals("[\"1\",\"2\",\"3\",\"1.25\",\"2.25\",\"3001\",\"0.5\",\"-1\",\"12.3\",null,null,null]",
-                _writeNumbers(f, true));
+        final Consumer<JsonGenerator> writes = g -> {
+            g.writeStartArray();
+            g.writeNumber(1);
+            g.writeNumber(2L);
+            g.writeNumber((short) 3);
+            g.writeNumber(1.25);
+            g.writeNumber(2.25f);
+            g.writeNumber(BigInteger.valueOf(3001));
+            g.writeNumber(BigDecimal.valueOf(0.5));
+            g.writeNumber("-1");
+            g.writeNumber(new char[]{'1', '2', '.', '3', '-'}, 0, 4);
+            g.writeNumber((String) null);
+            g.writeNumber((BigDecimal) null);
+            g.writeNumber((BigInteger) null);
+            g.writeEndArray();
+        };
+        for (boolean useBytes : BOOLEANS) {
+            // by default should output numbers as-is:
+            assertEquals("[1,2,3,1.25,2.25,3001,0.5,-1,12.3,null,null,null]",
+                    _generate(JSON_FACTORY, useBytes, writes));
+            assertEquals("[\"1\",\"2\",\"3\",\"1.25\",\"2.25\",\"3001\",\"0.5\",\"-1\",\"12.3\",null,null,null]",
+                    _generate(f, useBytes, writes));
+        }
     }
 
     @Test
     void bigDecimalAsPlain() throws IOException
     {
-        JsonFactory f = new JsonFactory();
-        BigDecimal ENG = new BigDecimal("1E+2");
-
-        StringWriter sw = new StringWriter();
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), sw);
-        g.writeNumber(ENG);
-        g.close();
-        assertEquals("1E+2", sw.toString());
-
-        f = f.rebuild().enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        final BigDecimal ENG = new BigDecimal("1E+2");
+        final Consumer<JsonGenerator> writes = g -> g.writeNumber(ENG);
+        final JsonFactory plainF = JSON_FACTORY.rebuild()
+                .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
                 .build();
-        sw = new StringWriter();
-        g = f.createGenerator(ObjectWriteContext.empty(), sw);
-        g.writeNumber(ENG);
-        g.close();
-        assertEquals("100", sw.toString());
-    }
-
-    @Test
-    void bigDecimalAsPlainString() throws Exception
-    {
-        JsonFactory f = new JsonFactory();
-        BigDecimal ENG = new BigDecimal("1E+2");
-        f = f.rebuild().enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        final JsonFactory plainStringF = plainF.rebuild()
                 .enable(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS)
                 .build();
-        StringWriter sw = new StringWriter();
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), sw);
-        g.writeNumber(ENG);
-        g.close();
-        assertEquals(q("100"), sw.toString());
 
-        // also, as bytes
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        g = f.createGenerator(ObjectWriteContext.empty(), bos);
-        g.writeNumber(ENG);
-        g.close();
-        assertEquals(q("100"), utf8String(bos));
+        for (boolean useBytes : BOOLEANS) {
+            assertEquals("1E+2", _generate(JSON_FACTORY, useBytes, writes));
+            assertEquals("100", _generate(plainF, useBytes, writes));
+            assertEquals(q("100"), _generate(plainStringF, useBytes, writes));
+        }
     }
 
     // [core#315]
@@ -166,130 +180,47 @@ class GeneratorFeaturesTest
         BigDecimal SMALL = new BigDecimal("1E-9999");
         BigDecimal TOO_SMALL = new BigDecimal("1E-10000");
 
-        for (boolean asString : new boolean[] { false, true } ) {
-            for (boolean useBytes : new boolean[] { false, true } ) {
-                JsonFactory f = JsonFactory.builder()
-                        .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
-                        .configure(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS, asString)
-                        .build();
-                JsonGenerator g;
-                if (useBytes) {
-                    g = f.createGenerator(ObjectWriteContext.empty(), new ByteArrayOutputStream());
-                } else {
-                    g = f.createGenerator(ObjectWriteContext.empty(), new StringWriter());
-                }
-
+        for (boolean asString : BOOLEANS) {
+            JsonFactory f = JsonFactory.builder()
+                    .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+                    .configure(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS, asString)
+                    .build();
+            for (boolean useBytes : BOOLEANS) {
                 // first, ok cases:
-                g.writeStartArray();
-                g.writeNumber(BIG);
-                g.writeNumber(SMALL);
-                g.writeEndArray();
-                g.close();
+                _generate(f, useBytes, g -> {
+                    g.writeStartArray();
+                    g.writeNumber(BIG);
+                    g.writeNumber(SMALL);
+                    g.writeEndArray();
+                });
 
                 // then invalid
                 for (BigDecimal input : new BigDecimal[] { TOO_BIG, TOO_SMALL }) {
-                    if (useBytes) {
-                        g = f.createGenerator(ObjectWriteContext.empty(), new ByteArrayOutputStream());
-                    } else {
-                        g = f.createGenerator(ObjectWriteContext.empty(), new StringWriter());
-                    }
                     try {
-                        g.writeNumber(input);
+                        _generate(f, useBytes, g -> g.writeNumber(input));
                         fail("Should not have written without exception: "+input);
                     } catch (StreamWriteException e) {
                         verifyException(e, "Attempt to write plain `java.math.BigDecimal`");
                         verifyException(e, "illegal scale");
                     }
-                    g.close();
                 }
             }
         }
     }
 
-    private String _writeNumbers(JsonFactory f, boolean useBytes)
-    {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        StringWriter sw = new StringWriter();
-        JsonGenerator g;
-        if (useBytes) {
-            g = f.createGenerator(ObjectWriteContext.empty(), bytes);
-        } else {
-            g = f.createGenerator(ObjectWriteContext.empty(), sw);
-        }
-
-        g.writeStartArray();
-        g.writeNumber(1);
-        g.writeNumber(2L);
-        g.writeNumber((short) 3);
-        g.writeNumber(1.25);
-        g.writeNumber(2.25f);
-        g.writeNumber(BigInteger.valueOf(3001));
-        g.writeNumber(BigDecimal.valueOf(0.5));
-        g.writeNumber("-1");
-        g.writeNumber(new char[]{'1', '2', '.', '3', '-'}, 0, 4);
-        g.writeNumber((String) null);
-        g.writeNumber((BigDecimal) null);
-        g.writeNumber((BigInteger) null);
-        g.writeEndArray();
-        g.close();
-
-        return useBytes ? utf8String(bytes) : sw.toString();
-    }
-
-    // for [core#246]
+    // [core#717]: configurable hex digits; upper-case is the default
     @Test
-    void fieldNameQuotingEnabled() throws IOException
+    void hexCase() throws Exception
     {
-        // // First, test with default factory, with quoting enabled by default
-
-        // First, default, with quotes
-        _testFieldNameQuotingEnabled(JSON_F, true, true, "{\"foo\":1}");
-        _testFieldNameQuotingEnabled(JSON_F, false, true, "{\"foo\":1}");
-
-        // then without quotes
-        _testFieldNameQuotingEnabled(JSON_F, true, false, "{foo:1}");
-        _testFieldNameQuotingEnabled(JSON_F, false, false, "{foo:1}");
-
-        // // Then with alternatively configured factory
-
-        JsonFactory f2 = JsonFactory.builder()
-                .disable(JsonWriteFeature.QUOTE_PROPERTY_NAMES)
-                .build();
-
-        _testFieldNameQuotingEnabled(f2, true, true, "{\"foo\":1}");
-        _testFieldNameQuotingEnabled(f2, false, true, "{\"foo\":1}");
-
-        // then without quotes
-        _testFieldNameQuotingEnabled(f2, true, false, "{foo:1}");
-        _testFieldNameQuotingEnabled(f2, false, false, "{foo:1}");
-    }
-
-    private void _testFieldNameQuotingEnabled(JsonFactory f, boolean useBytes,
-            boolean useQuotes, String exp)
-    {
-        if (useQuotes) {
-            f = f.rebuild()
-                    .enable(JsonWriteFeature.QUOTE_PROPERTY_NAMES)
+        for (boolean upperCase : BOOLEANS) {
+            JsonFactory f = JsonFactory.builder()
+                    .configure(JsonWriteFeature.WRITE_HEX_UPPER_CASE, upperCase)
                     .build();
-        } else {
-            f = f.rebuild()
-                    .disable(JsonWriteFeature.QUOTE_PROPERTY_NAMES)
-                    .build();
+            for (boolean useBytes : BOOLEANS) {
+                assertEquals(upperCase ? q("\\u001B") : q("\\u001b"),
+                        _generate(f, useBytes, g -> g.writeString("\u001b")));
+            }
         }
-
-        ByteArrayOutputStream bytes = useBytes ? new ByteArrayOutputStream() : null;
-        StringWriter sw = useBytes ? null : new StringWriter();
-        JsonGenerator gen = useBytes ? f.createGenerator(ObjectWriteContext.empty(),bytes)
-                : f.createGenerator(ObjectWriteContext.empty(), sw);
-
-        gen.writeStartObject();
-        gen.writeName("foo");
-        gen.writeNumber(1);
-        gen.writeEndObject();
-        gen.close();
-
-        String json = useBytes ? utf8String(bytes) : sw.toString();
-        assertEquals(exp, json);
     }
 
     /*
@@ -298,142 +229,15 @@ class GeneratorFeaturesTest
     /**********************************************************
      */
 
-    private void _testFieldNameQuoting(JsonFactory f, boolean quoted)
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), sw);
-        g.writeStartObject();
-        g.writeName("foo");
-        g.writeNumber(1);
-        g.writeEndObject();
-        g.close();
-
-        String result = sw.toString();
-        if (quoted) {
-            assertEquals("{\"foo\":1}", result);
-        } else {
-            assertEquals("{foo:1}", result);
-        }
-    }
-
-    private void _testNonNumericQuoting(JsonFactory f)
-    {
-        // by default, quoting should be enabled
-        assertTrue(f.isEnabled(JsonWriteFeature.WRITE_NAN_AS_STRINGS));
-        _testNonNumericQuoting(f, true);
-        // can disable it
-        f = f.rebuild().disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
-                .build();
-        _testNonNumericQuoting(f, false);
-        // and (re)enable:
-        f = f.rebuild()
-                .enable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
-                .build();
-        _testNonNumericQuoting(f, true);
-    }
-
-    private void _testNonNumericQuoting(JsonFactory f, boolean quoted)
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), sw);
-        g.writeStartObject();
-        g.writeName("double");
-        g.writeNumber(Double.NaN);
-        g.writeEndObject();
-        g.writeStartObject();
-        g.writeName("float");
-        g.writeNumber(Float.NaN);
-        g.writeEndObject();
-        g.close();
-
-        String result = sw.toString();
-        if (quoted) {
-            assertEquals("{\"double\":\"NaN\"} {\"float\":\"NaN\"}", result);
-        } else {
-            assertEquals("{\"double\":NaN} {\"float\":NaN}", result);
-        }
-    }
-
-    private void _testNonNumericQuotingUtf8(JsonFactory f) throws IOException
-    {
-        // by default, quoting should be enabled
-        assertTrue(f.isEnabled(JsonWriteFeature.WRITE_NAN_AS_STRINGS));
-        _testNonNumericQuotingUtf8(f, true);
-        // can disable it
-        f = f.rebuild().disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
-                .build();
-        _testNonNumericQuotingUtf8(f, false);
-        // and (re)enable:
-        f = f.rebuild()
-                .enable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
-                .build();
-        _testNonNumericQuotingUtf8(f, true);
-    }
-
-    private void _testNonNumericQuotingUtf8(JsonFactory f, boolean quoted) throws IOException
-    {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), bytes);
-        g.writeStartObject();
-        g.writeName("double");
-        g.writeNumber(Double.NaN);
-        g.writeName("float");
-        g.writeNumber(Float.NaN);
-        g.writeName("inf");
-        g.writeNumber(Double.POSITIVE_INFINITY);
-        g.writeName("negInf");
-        g.writeNumber(Double.NEGATIVE_INFINITY);
-        g.writeEndObject();
-        g.close();
-
-        String result = bytes.toString("UTF-8");
-        if (quoted) {
-            assertEquals("{\"double\":\"NaN\",\"float\":\"NaN\",\"inf\":\"Infinity\",\"negInf\":\"-Infinity\"}", result);
-        } else {
-            assertEquals("{\"double\":NaN,\"float\":NaN,\"inf\":Infinity,\"negInf\":-Infinity}", result);
-        }
-    }
-
-    // [core#717]: configurable hex digits; lower-case
-    @Test
-    void hexLowercase() throws Exception {
-        JsonFactory f = JsonFactory.builder()
-                .disable(JsonWriteFeature.WRITE_HEX_UPPER_CASE)
-                .build();
-        _testHexOutput(f, false, "\u001b", q("\\u001b"));
-        _testHexOutput(f, true, "\u001b", q("\\u001b"));
-    }
-
-    // [core#717]: configurable hex digits; upper-case (default)
-    @Test
-    void hexUppercase() throws Exception
-    {
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonWriteFeature.WRITE_HEX_UPPER_CASE)
-                .build();
-        _testHexOutput(f, false, "\u001b", q("\\u001B"));
-        _testHexOutput(f, true, "\u001b", q("\\u001B"));
-    }
-
-    private void _testHexOutput(JsonFactory f, boolean useBytes,
-            String input, String exp) throws Exception
+    private String _generate(JsonFactory f, boolean useBytes, Consumer<JsonGenerator> writes)
     {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         StringWriter sw = new StringWriter();
-        JsonGenerator g;
-        if (useBytes) {
-            g = f.createGenerator(ObjectWriteContext.empty(), bytes);
-        } else {
-            g = f.createGenerator(ObjectWriteContext.empty(), sw);
+        try (JsonGenerator g = useBytes
+                ? f.createGenerator(ObjectWriteContext.empty(), bytes)
+                : f.createGenerator(ObjectWriteContext.empty(), sw)) {
+            writes.accept(g);
         }
-
-        g.writeString(input);
-        g.flush();
-        g.close();
-
-        String result = useBytes ? utf8String(bytes) : sw.toString();
-        assertEquals(exp, result);
-
-        g.close();
+        return useBytes ? utf8String(bytes) : sw.toString();
     }
 }

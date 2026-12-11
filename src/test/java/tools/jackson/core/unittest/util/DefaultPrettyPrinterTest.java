@@ -9,126 +9,49 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.PrettyPrinter;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
 import tools.jackson.core.util.Separators;
 import tools.jackson.core.util.Separators.Spacing;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
 class DefaultPrettyPrinterTest extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
-
     @Test
-    void systemLinefeed() throws Exception
+    void indentsAndLinefeeds() throws Exception
     {
-        PrettyPrinter pp = new DefaultPrettyPrinter();
-        String LF = System.getProperty("line.separator");
-        String EXP = "{" + LF +
-            "  \"name\" : \"John Doe\"," + LF +
-            "  \"age\" : 3.14" + LF +
-            "}";
-        assertEquals(EXP, _printTestData(pp, false));
-        assertEquals(EXP, _printTestData(pp, true));
-    }
-
-    @Test
-    void withLineFeed() throws Exception
-    {
-        PrettyPrinter pp = new DefaultPrettyPrinter()
-        .withObjectIndenter(new DefaultIndenter().withLinefeed("\n"));
-        String EXP = "{\n" +
-            "  \"name\" : \"John Doe\",\n" +
-            "  \"age\" : 3.14\n" +
-            "}";
-        assertEquals(EXP, _printTestData(pp, false));
-        assertEquals(EXP, _printTestData(pp, true));
-    }
-
-    @Test
-    void withIndent() throws Exception
-    {
-        PrettyPrinter pp = new DefaultPrettyPrinter()
-        .withObjectIndenter(new DefaultIndenter().withLinefeed("\n").withIndent(" "));
-        String EXP = "{\n" +
-            " \"name\" : \"John Doe\",\n" +
-            " \"age\" : 3.14\n" +
-            "}";
-        assertEquals(EXP, _printTestData(pp, false));
-        assertEquals(EXP, _printTestData(pp, true));
-    }
-
-    @Test
-    void unixLinefeed() throws Exception
-    {
-        PrettyPrinter pp = new DefaultPrettyPrinter()
-                .withObjectIndenter(new DefaultIndenter("  ", "\n"));
-        String EXP = "{\n" +
-            "  \"name\" : \"John Doe\",\n" +
-            "  \"age\" : 3.14\n" +
-            "}";
-        assertEquals(EXP, _printTestData(pp, false));
-        assertEquals(EXP, _printTestData(pp, true));
-    }
-
-    @Test
-    void windowsLinefeed() throws Exception
-    {
-        PrettyPrinter pp = new DefaultPrettyPrinter()
-        .withObjectIndenter(new DefaultIndenter("  ", "\r\n"));
-        String EXP = "{\r\n" +
-            "  \"name\" : \"John Doe\",\r\n" +
-            "  \"age\" : 3.14\r\n" +
-            "}";
-        assertEquals(EXP, _printTestData(pp, false));
-        assertEquals(EXP, _printTestData(pp, true));
-    }
-
-    @Test
-    void tabIndent() throws Exception
-    {
-        PrettyPrinter pp = new DefaultPrettyPrinter()
-        .withObjectIndenter(new DefaultIndenter("\t", "\n"));
-        String EXP = "{\n" +
-            "\t\"name\" : \"John Doe\",\n" +
-            "\t\"age\" : 3.14\n" +
-            "}";
-        assertEquals(EXP, _printTestData(pp, false));
-        assertEquals(EXP, _printTestData(pp, true));
-    }
-
-    @Test
-    void objectNameValueSpacingAfter() throws Exception
-    {
-        Separators separators = new Separators()
-                .withObjectNameValueSpacing(Spacing.AFTER);
-        PrettyPrinter pp = new DefaultPrettyPrinter()
+        final String LF = System.lineSeparator();
+        _verifyIndent(new DefaultPrettyPrinter(), "  ", LF, " : ");
+        _verifyIndent(new DefaultPrettyPrinter()
+                .withObjectIndenter(new DefaultIndenter().withLinefeed("\n")), "  ", "\n", " : ");
+        _verifyIndent(new DefaultPrettyPrinter()
+                .withObjectIndenter(new DefaultIndenter().withLinefeed("\n").withIndent(" ")),
+                " ", "\n", " : ");
+        _verifyIndent(new DefaultPrettyPrinter()
+                .withObjectIndenter(new DefaultIndenter("  ", "\n")), "  ", "\n", " : ");
+        _verifyIndent(new DefaultPrettyPrinter()
+                .withObjectIndenter(new DefaultIndenter("  ", "\r\n")), "  ", "\r\n", " : ");
+        _verifyIndent(new DefaultPrettyPrinter()
+                .withObjectIndenter(new DefaultIndenter("\t", "\n")), "\t", "\n", " : ");
+        _verifyIndent(new DefaultPrettyPrinter()
                 .withObjectIndenter(new DefaultIndenter("  ", "\n"))
-                .withSeparators(separators);
-        String EXP = "{\n" +
-                "  \"name\": \"John Doe\",\n" +
-                "  \"age\": 3.14\n" +
-                "}";
-        assertEquals(EXP, _printTestData(pp, false));
-        assertEquals(EXP, _printTestData(pp, true));
+                .withSeparators(new Separators().withObjectNameValueSpacing(Spacing.AFTER)),
+                "  ", "\n", ": ");
+        _verifyIndent(new DefaultPrettyPrinter()
+                .withObjectIndenter(new DefaultIndenter("  ", "\n"))
+                .withSeparators(new Separators().withObjectNameValueSpacing(Spacing.NONE)),
+                "  ", "\n", ":");
     }
 
-    @Test
-    void objectNameValueSpacingNone() throws Exception
+    private void _verifyIndent(PrettyPrinter pp, String indent, String lf, String nameSep)
+        throws Exception
     {
-        Separators separators = new Separators()
-                .withObjectNameValueSpacing(Spacing.NONE);
-        PrettyPrinter pp = new DefaultPrettyPrinter()
-                .withObjectIndenter(new DefaultIndenter("  ", "\n"))
-                .withSeparators(separators);
-        String EXP = "{\n" +
-                "  \"name\":\"John Doe\",\n" +
-                "  \"age\":3.14\n" +
-                "}";
+        final String EXP = "{" + lf
+                + indent + "\"name\"" + nameSep + "\"John Doe\"," + lf
+                + indent + "\"age\"" + nameSep + "3.14" + lf
+                + "}";
         assertEquals(EXP, _printTestData(pp, false));
         assertEquals(EXP, _printTestData(pp, true));
     }
@@ -171,15 +94,12 @@ class DefaultPrettyPrinterTest extends JacksonCoreTestBase
     }
 
     @Test
-    void withoutSeparatorsNew() throws Exception
+    void withoutSeparatorsAndEmptyContainers() throws Exception
     {
         Separators separators = new Separators()
                 .withRootSeparator(null)
                 .withObjectNameValueSpacing(Spacing.NONE);
-        DefaultPrettyPrinter pp = new DefaultPrettyPrinter()
-                .withSeparators(separators)
-                .withArrayIndenter(null)
-                .withObjectIndenter(null);
+        DefaultPrettyPrinter pp = _withoutIndenters(separators);
 
         ThrowingConsumer<JsonGenerator> writeTestData = gen -> {
             gen.writeNumber(1);
@@ -193,98 +113,39 @@ class DefaultPrettyPrinterTest extends JacksonCoreTestBase
         };
         // no root separator, nor array, object
         assertEquals("1[2]{\"a\":3}", _printTestData(pp, false, writeTestData));
-    }
 
-    @Test
-    void objectEmptySeparatorDefault() throws Exception
-    {
-        Separators separators = new Separators()
-            .withRootSeparator(null)
-            .withObjectNameValueSpacing(Spacing.NONE);
-        DefaultPrettyPrinter pp = new DefaultPrettyPrinter()
-                .withSeparators(separators)
-                .withArrayIndenter(null)
-                .withObjectIndenter(null);
-
-        ThrowingConsumer<JsonGenerator> writeTestData = gen -> {
-            gen.writeStartObject();
-            gen.writeName("objectEmptySeparatorDefault");
-            gen.writeStartObject();
-            gen.writeEndObject();
-            gen.writeEndObject();
-        };
-        
-        assertEquals("{\"objectEmptySeparatorDefault\":{ }}", _printTestData(pp, false, writeTestData));
-    }
-
-    @Test
-    void objectEmptySeparatorCustom() throws Exception
-    {
-        Separators separators = new Separators()
-            .withRootSeparator(null)
-            .withObjectNameValueSpacing(Spacing.NONE)
-            .withObjectEmptySeparator("    ");
-        DefaultPrettyPrinter pp = new DefaultPrettyPrinter()
-                .withSeparators(separators)
-                .withArrayIndenter(null)
-                .withObjectIndenter(null);
-
-        ThrowingConsumer<JsonGenerator> writeTestData = gen -> {
-            gen.writeStartObject();
-            gen.writeName("objectEmptySeparatorCustom");
-            gen.writeStartObject();
-            gen.writeEndObject();
-            gen.writeEndObject();
-        };
-        
+        assertEquals("{\"objectEmptySeparatorDefault\":{ }}",
+                _printTestData(pp, false, _emptyContainerIn("objectEmptySeparatorDefault", false)));
+        assertEquals("{\"arrayEmptySeparatorDefault\":[ ]}",
+                _printTestData(pp, false, _emptyContainerIn("arrayEmptySeparatorDefault", true)));
         assertEquals("{\"objectEmptySeparatorCustom\":{    }}",
-                _printTestData(pp, false, writeTestData));
-    }
-
-    @Test
-    void arrayEmptySeparatorDefault() throws Exception
-    {
-        Separators separators = new Separators()
-            .withRootSeparator(null)
-            .withObjectNameValueSpacing(Spacing.NONE);
-        DefaultPrettyPrinter pp = new DefaultPrettyPrinter()
-                .withSeparators(separators)
-                .withArrayIndenter(null)
-                .withObjectIndenter(null);
-
-        ThrowingConsumer<JsonGenerator> writeTestData = gen -> {
-            gen.writeStartObject();
-            gen.writeName("arrayEmptySeparatorDefault");
-            gen.writeStartArray();
-            gen.writeEndArray();
-            gen.writeEndObject();
-        };
-        
-        assertEquals("{\"arrayEmptySeparatorDefault\":[ ]}", _printTestData(pp, false, writeTestData));
-    }
-
-    @Test
-    void arrayEmptySeparatorCustom() throws Exception
-    {
-        Separators separators = new Separators()
-            .withRootSeparator(null)
-            .withObjectNameValueSpacing(Spacing.NONE)
-            .withArrayEmptySeparator("    ");
-        DefaultPrettyPrinter pp = new DefaultPrettyPrinter()
-                .withSeparators(separators)
-                .withArrayIndenter(null)
-                .withObjectIndenter(null);
-
-        ThrowingConsumer<JsonGenerator> writeTestData = gen -> {
-            gen.writeStartObject();
-            gen.writeName("arrayEmptySeparatorCustom");
-            gen.writeStartArray();
-            gen.writeEndArray();
-            gen.writeEndObject();
-        };
-        
+                _printTestData(_withoutIndenters(separators.withObjectEmptySeparator("    ")), false,
+                        _emptyContainerIn("objectEmptySeparatorCustom", false)));
         assertEquals("{\"arrayEmptySeparatorCustom\":[    ]}",
-                _printTestData(pp, false, writeTestData));
+                _printTestData(_withoutIndenters(separators.withArrayEmptySeparator("    ")), false,
+                        _emptyContainerIn("arrayEmptySeparatorCustom", true)));
+    }
+
+    private static DefaultPrettyPrinter _withoutIndenters(Separators separators) {
+        return new DefaultPrettyPrinter()
+                .withSeparators(separators)
+                .withArrayIndenter(null)
+                .withObjectIndenter(null);
+    }
+
+    private static ThrowingConsumer<JsonGenerator> _emptyContainerIn(String name, boolean array) {
+        return gen -> {
+            gen.writeStartObject();
+            gen.writeName(name);
+            if (array) {
+                gen.writeStartArray();
+                gen.writeEndArray();
+            } else {
+                gen.writeStartObject();
+                gen.writeEndObject();
+            }
+            gen.writeEndObject();
+        };
     }
 
     private String _printTestData(final PrettyPrinter pp, boolean useBytes) throws Exception
@@ -311,11 +172,11 @@ class DefaultPrettyPrinterTest extends JacksonCoreTestBase
         if (useBytes) {
             sw = null;
             bytes = new ByteArrayOutputStream();
-            gen = JSON_F.createGenerator(ppContext, bytes);
+            gen = JSON_FACTORY.createGenerator(ppContext, bytes);
         } else {
             sw = new StringWriter();
             bytes = null;
-            gen = JSON_F.createGenerator(ppContext, sw);
+            gen = JSON_FACTORY.createGenerator(ppContext, sw);
         }
 
         writeTestData.accept(gen);
@@ -325,6 +186,50 @@ class DefaultPrettyPrinterTest extends JacksonCoreTestBase
             return bytes.toString("UTF-8");
         }
         return sw.toString();
+    }
+
+    // Unit tests for DefaultIndenter: "with" methods return same instance if no change
+    @Test
+    void defaultIndenterWithMethods()
+    {
+        DefaultIndenter indenter = new DefaultIndenter();
+        DefaultIndenter indenterTwo = indenter.withLinefeed("-XG'#x");
+        DefaultIndenter indenterThree = indenterTwo.withLinefeed("-XG'#x");
+        assertEquals("-XG'#x", indenterThree.getEol());
+        assertNotSame(indenterThree, indenter);
+        assertSame(indenterThree, indenterTwo);
+
+        indenterTwo = indenter.withIndent("9Qh/6,~n");
+        indenterThree = indenterTwo.withIndent("9Qh/6,~n");
+        assertEquals(System.lineSeparator(), indenterThree.getEol());
+        assertNotSame(indenterThree, indenter);
+        assertSame(indenterThree, indenterTwo);
+    }
+
+    // Unit tests for Separators: "with" methods return same instance if no change
+    @Test
+    void separatorsWithMethods()
+    {
+        Separators separators = new Separators('5', '5', '5');
+        assertSame(separators, separators.withArrayElementSeparator('5'));
+        assertSame(separators, separators.withObjectNameValueSeparator('5'));
+        assertSame(separators, separators.withObjectEntrySeparator('5'));
+
+        _verifySeparators(separators.withArrayElementSeparator('6'), '5', '5', '6');
+        _verifySeparators(separators.withObjectNameValueSeparator('6'), '5', '6', '5');
+        Separators separatorsTwo = separators.withObjectEntrySeparator('!');
+        assertSame(separatorsTwo, separatorsTwo.withObjectEntrySeparator('!'));
+        _verifySeparators(separatorsTwo, '!', '5', '5');
+        // original not modified
+        _verifySeparators(separators, '5', '5', '5');
+    }
+
+    private static void _verifySeparators(Separators separators,
+            char objectEntry, char objectNameValue, char arrayElement)
+    {
+        assertEquals(objectEntry, separators.getObjectEntrySeparator());
+        assertEquals(objectNameValue, separators.getObjectNameValueSeparator());
+        assertEquals(arrayElement, separators.getArrayElementSeparator());
     }
 
     // [core#502]: Force sub-classes to reimplement `createInstance`

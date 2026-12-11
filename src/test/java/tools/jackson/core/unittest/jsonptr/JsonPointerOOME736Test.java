@@ -19,7 +19,7 @@ class JsonPointerOOME736Test extends JacksonCoreTestBase
     void deepJsonPointer() throws Exception {
         int MAX_DEPTH = 120_000;
         // Create nesting of 120k arrays
-        String INPUT = new String(new char[MAX_DEPTH]).replace("\0", "[");
+        String INPUT = "[".repeat(MAX_DEPTH);
         final JsonFactory f = JsonFactory.builder()
                 .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(Integer.MAX_VALUE).build())
                 .build();
@@ -33,7 +33,7 @@ class JsonPointerOOME736Test extends JacksonCoreTestBase
             TokenStreamContext parsingContext = parser.streamReadContext();
             JsonPointer jsonPointer = parsingContext.pathAsPointer(); // OOME
             String pointer = jsonPointer.toString();
-            String expected = new String(new char[MAX_DEPTH - 1]).replace("\0", "/0");
+            String expected = "/0".repeat(MAX_DEPTH - 1);
             assertEquals(expected, pointer);
         }
         parser.close();

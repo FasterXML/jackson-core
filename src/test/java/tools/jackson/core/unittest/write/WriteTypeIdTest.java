@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class WriteTypeIdTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = sharedStreamFactory();
+    private final static JsonFactory JSON_F = sharedStreamFactory();
 
     @Test
     void noNativeTypeIdForJson() throws Exception
@@ -37,93 +37,69 @@ class WriteTypeIdTest
     @Test
     void basicTypeIdWriteForObject() throws Exception
     {
-        final Object data = new Object();
-
         // First: value of Object type
 
         // using "As-property"
-        WritableTypeId typeId = new WritableTypeId(data, JsonToken.START_OBJECT, "typeId");
-        typeId.include = WritableTypeId.Inclusion.METADATA_PROPERTY;
+        WritableTypeId typeId = _typeId(JsonToken.START_OBJECT, WritableTypeId.Inclusion.METADATA_PROPERTY);
         typeId.asProperty = "type";
-
-        StringWriter sw = new StringWriter();
-        JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        gen.writeTypePrefix(typeId);
-        gen.writeNumberProperty("value", 13);
-        gen.writeTypeSuffix(typeId);
-        gen.close();
-        assertEquals("{\"type\":\"typeId\",\"value\":13}", sw.toString());
+        assertEquals("{\"type\":\"typeId\",\"value\":13}", _writeObjectValue(typeId));
 
         // using "Wrapper array"
-        typeId = new WritableTypeId(data, JsonToken.START_OBJECT, "typeId");
-        typeId.include = WritableTypeId.Inclusion.WRAPPER_ARRAY;
-        sw = new StringWriter();
-        gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        gen.writeTypePrefix(typeId);
-        gen.writeNumberProperty("value", 13);
-        gen.writeTypeSuffix(typeId);
-        gen.close();
-
-        assertEquals("[\"typeId\",{\"value\":13}]", sw.toString());
+        typeId = _typeId(JsonToken.START_OBJECT, WritableTypeId.Inclusion.WRAPPER_ARRAY);
+        assertEquals("[\"typeId\",{\"value\":13}]", _writeObjectValue(typeId));
 
         // using "Wrapper object"
-        typeId = new WritableTypeId(data, JsonToken.START_OBJECT, "typeId");
-        typeId.include = WritableTypeId.Inclusion.WRAPPER_OBJECT;
-        sw = new StringWriter();
-        gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        gen.writeTypePrefix(typeId);
-        gen.writeNumberProperty("value", 13);
-        gen.writeTypeSuffix(typeId);
-        gen.close();
-        assertEquals("{\"typeId\":{\"value\":13}}", sw.toString());
+        typeId = _typeId(JsonToken.START_OBJECT, WritableTypeId.Inclusion.WRAPPER_OBJECT);
+        assertEquals("{\"typeId\":{\"value\":13}}", _writeObjectValue(typeId));
 
         // and finally "external property"
-        typeId = new WritableTypeId(data, JsonToken.START_OBJECT, "typeId");
-        typeId.include = WritableTypeId.Inclusion.PARENT_PROPERTY;
-        typeId.asProperty = "extId";
-        sw = new StringWriter();
-        gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        gen.writeStartObject();
-        gen.writeName("value");
-        gen.writeTypePrefix(typeId);
-        gen.writeNumberProperty("number", 42);
-        gen.writeTypeSuffix(typeId);
-        gen.writeEndObject();
-        gen.close();
-        assertEquals("{\"value\":{\"number\":42},\"extId\":\"typeId\"}", sw.toString());
+        final WritableTypeId extTypeId = _typeId(JsonToken.START_OBJECT,
+                WritableTypeId.Inclusion.PARENT_PROPERTY);
+        extTypeId.asProperty = "extId";
+        assertEquals("{\"value\":{\"number\":42},\"extId\":\"typeId\"}",
+                WriteTestHelper.write(JSON_F, false, gen -> {
+                    gen.writeStartObject();
+                    gen.writeName("value");
+                    gen.writeTypePrefix(extTypeId);
+                    gen.writeNumberProperty("number", 42);
+                    gen.writeTypeSuffix(extTypeId);
+                    gen.writeEndObject();
+                }));
     }
 
     @Test
     void basicTypeIdWriteForArray() throws Exception
     {
-        final Object data = new Object();
-
-        // First: value of Object type
-
         // using "Wrapper object"
-        WritableTypeId typeId = new WritableTypeId(data, JsonToken.START_ARRAY, "typeId");
-        typeId.include = WritableTypeId.Inclusion.WRAPPER_OBJECT;
-
-        StringWriter sw = new StringWriter();
-        JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        gen.writeTypePrefix(typeId);
-        gen.writeNumber(13);
-        gen.writeNumber(42);
-        gen.writeTypeSuffix(typeId);
-        gen.close();
-        assertEquals("{\"typeId\":[13,42]}", sw.toString());
+        WritableTypeId typeId = _typeId(JsonToken.START_ARRAY, WritableTypeId.Inclusion.WRAPPER_OBJECT);
+        assertEquals("{\"typeId\":[13,42]}", _writeArrayValue(typeId));
 
         // and then try using "As property" which can't succeed here:
-        typeId = new WritableTypeId(data, JsonToken.START_ARRAY, "typeId");
-        typeId.include = WritableTypeId.Inclusion.PAYLOAD_PROPERTY;
+        typeId = _typeId(JsonToken.START_ARRAY, WritableTypeId.Inclusion.PAYLOAD_PROPERTY);
         typeId.asProperty = "type";
-        sw = new StringWriter();
-        gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        gen.writeTypePrefix(typeId);
-        gen.writeNumber(13);
-        gen.writeNumber(42);
-        gen.writeTypeSuffix(typeId);
-        gen.close();
-        assertEquals("[\"typeId\",[13,42]]", sw.toString());
+        assertEquals("[\"typeId\",[13,42]]", _writeArrayValue(typeId));
+    }
+
+    private WritableTypeId _typeId(JsonToken valueShape, WritableTypeId.Inclusion incl) {
+        WritableTypeId typeId = new WritableTypeId(new Object(), valueShape, "typeId");
+        typeId.include = incl;
+        return typeId;
+    }
+
+    private String _writeObjectValue(WritableTypeId typeId) {
+        return WriteTestHelper.write(JSON_F, false, gen -> {
+            gen.writeTypePrefix(typeId);
+            gen.writeNumberProperty("value", 13);
+            gen.writeTypeSuffix(typeId);
+        });
+    }
+
+    private String _writeArrayValue(WritableTypeId typeId) {
+        return WriteTestHelper.write(JSON_F, false, gen -> {
+            gen.writeTypePrefix(typeId);
+            gen.writeNumber(13);
+            gen.writeNumber(42);
+            gen.writeTypeSuffix(typeId);
+        });
     }
 }

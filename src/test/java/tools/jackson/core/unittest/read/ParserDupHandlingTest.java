@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ParserDupHandlingTest
     extends JacksonCoreTestBase
 {
-    private final String[] DUP_DOCS = new String[] {
+    private final static String[] DUP_DOCS = new String[] {
             """
             { "a":1, "a":2 }""",
             """
@@ -29,49 +29,28 @@ class ParserDupHandlingTest
             {"b":1,"array":[{"b":3}],"ob":{"b":4,"x":0,"y":3,"a":true,"a":false }}""",
     };
 
+    private final static JsonFactory DUP_F = JsonFactory.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+
     @Test
     void simpleDupCheckDisabled() throws Exception
     {
         // first: verify no problems if detection NOT enabled
-        final JsonFactory f = new JsonFactory();
-        assertFalse(f.isEnabled(StreamReadFeature.STRICT_DUPLICATE_DETECTION));
+        assertFalse(JSON_FACTORY.isEnabled(StreamReadFeature.STRICT_DUPLICATE_DETECTION));
         for (String doc : DUP_DOCS) {
-            _testSimpleDupsOk(doc, f, MODE_INPUT_STREAM);
-            _testSimpleDupsOk(doc, f, MODE_INPUT_STREAM_THROTTLED);
-            _testSimpleDupsOk(doc, f, MODE_READER);
-            _testSimpleDupsOk(doc, f, MODE_DATA_INPUT);
+            for (int mode : ALL_MODES) {
+                _testSimpleDupsOk(doc, JSON_FACTORY, mode);
+            }
         }
     }
 
     @Test
-    void simpleDupsBytes() throws Exception
+    void simpleDups() throws Exception
     {
-        JsonFactory dupF = JsonFactory.builder()
-                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
         for (String doc : DUP_DOCS) {
-            _testSimpleDupsFail(doc, dupF, MODE_INPUT_STREAM, "a");
-
-            _testSimpleDupsFail(doc, dupF, MODE_INPUT_STREAM_THROTTLED, "a");
-        }
-    }
-
-    @Test
-    void simpleDupsDataInput() throws Exception
-    {
-        JsonFactory dupF = JsonFactory.builder()
-                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
-        for (String doc : DUP_DOCS) {
-            _testSimpleDupsFail(doc, dupF, MODE_DATA_INPUT, "a");
-        }
-    }
-
-    @Test
-    void simpleDupsChars() throws Exception
-    {
-        JsonFactory dupF = JsonFactory.builder()
-                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
-        for (String doc : DUP_DOCS) {
-            _testSimpleDupsFail(doc, dupF, MODE_READER, "a");
+            for (int mode : ALL_MODES) {
+                _testSimpleDupsFail(doc, DUP_F, mode, "a");
+            }
         }
     }
 

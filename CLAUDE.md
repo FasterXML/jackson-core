@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository
-on branches of the 3.x line (`3.1`, `3.2`, `3.x`).
+on branches of the 3.x line (`3.1`, `3.2`, `3.3`, `3.x`).
 
 ## Project
 
@@ -25,7 +25,7 @@ across the whole ecosystem** — treat `JsonParser`, `JsonGenerator`, `TokenStre
 Use the Maven wrapper (`./mvnw`), not a system `mvn`.
 
 ```bash
-./mvnw verify                       # full build: compile, test, JaCoCo agent + enforcer checks
+./mvnw verify                       # full build: compile, test, JaCoCo agent + report, enforcer checks
 ./mvnw test                         # tests only
 ./mvnw -B -ff -ntp verify           # exactly what CI runs (batch, fail-fast, no transfer log)
 
@@ -33,13 +33,14 @@ Use the Maven wrapper (`./mvnw`), not a system `mvn`.
 ./mvnw test -Dtest=UTF8StreamJsonParserTest#testFoo      # single test method
 ./mvnw test -Dtest='*Filtering*'                         # pattern
 
-./mvnw test jacoco:report                   # coverage report (separate goal; not part of `verify`)
+./mvnw test jacoco:report                   # coverage report without the rest of `verify`
 ./mvnw clean package animal-sniffer:check   # verify Android SDK API compatibility (34; 26 on `3.1`)
 ```
 
-Note `verify` binds the JaCoCo *agent* and an enforcer rule that requires `jacoco.exec` to exist —
-it does not produce the coverage report. CI generates that in a separate `test jacoco:report` step,
-and runs `animal-sniffer:check` only on the release-build matrix entry.
+Note `verify` binds the JaCoCo agent, its `report` goal (writes `target/site/jacoco/`) and an
+enforcer rule that requires `jacoco.exec` to exist — all inherited from the `jackson-base` parent
+pom. CI's coverage step therefore runs only `jacoco:report` (no second test run), and CI runs
+`animal-sniffer:check` only on the release-build matrix entry.
 
 Baseline is **JDK 17** (source/target); CI builds on 17, 21, and 25 (plus 17 on Windows). Normal
 development works on JDK 17, but *releases* must be built with **JDK 21+** — the enforcer plugin
@@ -55,18 +56,18 @@ This repo maintains many live branches. Fixes go to the **oldest branch that sho
 then get merged forward:
 
 ```
-2.21 → 2.22 → 2.x → 3.1 → 3.2 → 3.x
+2.21 → 2.22 → 2.23 → 2.x → 3.1 → 3.2 → 3.3 → 3.x
 ```
 
-`2.x` merges into `3.1`, so 2.x fixes flow into the 3.x line. `3.1` is the current patch branch
-(3.1.7-SNAPSHOT), `3.2` the current minor branch (3.2.3-SNAPSHOT), `3.x` the dev branch
-(3.3.0-SNAPSHOT). The `3.0` branch still exists (3.0.5-SNAPSHOT) but is dormant — fully merged into
-`3.1`, no commits since 3.0.4 shipped, and no unreleased section in `release-notes/VERSION`. Start
-from `3.1`, not `3.0`, unless told otherwise.
+`2.x` merges into `3.1`, so 2.x fixes flow into the 3.x line. `3.1` (3.1.10-SNAPSHOT), `3.2`
+(3.2.5-SNAPSHOT) and `3.3` (3.3.1-SNAPSHOT) are patch branches, `3.3` being the latest minor;
+`3.x` is the dev branch (3.4.0-SNAPSHOT). The `3.0` branch still exists (3.0.5-SNAPSHOT) but is
+dormant — fully merged into `3.1`, no commits since 3.0.4 shipped, and no unreleased section in
+`release-notes/VERSION`. Start from `3.1`, not `3.0`, unless told otherwise.
 
 Don't commit a fix only to `3.x` if it belongs in a patch branch. Propagate with forward merges
-(`git merge 3.1` into `3.2`, then `3.2` into `3.x`) rather than cherry-picks — that is the pattern
-throughout the history.
+(`git merge 3.1` into `3.2`, then `3.2` into `3.3`, then `3.3` into `3.x`) rather than
+cherry-picks — that is the pattern throughout the history.
 
 Every user-visible change gets an entry in `release-notes/VERSION` under the unreleased version,
 formatted as `#<issue>: <summary>` with `(reported by @user)` / `(contributed by @user)` lines, and
@@ -217,6 +218,10 @@ START_OBJECT been emitted yet?" bookkeeping that makes this work.
   loop over `ALL_MODES` (or a relevant subset like `ALL_BINARY_MODES` / `ALL_TEXT_MODES`) so every
   input backend gets exercised — this is how the parallel-implementation problem above is caught.
   Async tests use `AsyncTestBase` (`asyncForBytes(factory, bytesPerRead, data, padding)`).
+- Test classes run **concurrently** (JUnit parallel execution, configured in surefire in `pom.xml`;
+  methods within a class run sequentially). A test that changes JVM-wide state — e.g.
+  `StreamReadConstraints.overrideDefaultStreamReadConstraints()` or other `override*Default*()`
+  calls — must be annotated `@Isolated`, or it will cause flaky failures in unrelated tests.
 - `src/test/.../unittest/testutil/` holds fakes (`ThrottledInputStream`, `ThrottledReader`,
   `MockDataInput`) that force buffer-boundary splits; use them when a fix concerns content spanning a
   buffer edge.

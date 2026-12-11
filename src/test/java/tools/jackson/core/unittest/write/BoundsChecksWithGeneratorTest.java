@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.exc.StreamWriteException;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.fail;
@@ -15,28 +14,6 @@ import static org.junit.jupiter.api.Assertions.fail;
 class BoundsChecksWithGeneratorTest
     extends JacksonCoreTestBase
 {
-    final static JsonFactory JSON_F = new JsonFactory();
-
-    interface GeneratorCreator {
-        JsonGenerator create() throws Exception;
-    }
-
-    private final GeneratorCreator BYTE_GENERATOR_CREATOR = new GeneratorCreator() {
-        @Override
-        public JsonGenerator create() throws Exception {
-            return JSON_F.createGenerator(ObjectWriteContext.empty(),
-                    new ByteArrayOutputStream());
-        }
-    };
-
-    private final GeneratorCreator CHAR_GENERATOR_CREATOR = new GeneratorCreator() {
-        @Override
-        public JsonGenerator create() throws Exception {
-            return JSON_F.createGenerator(ObjectWriteContext.empty(),
-                    new StringWriter());
-        }
-    };
-
     interface ByteBackedOperation {
         void call(JsonGenerator g, byte[] data, int offset, int len) throws Exception;
     }
@@ -46,7 +23,19 @@ class BoundsChecksWithGeneratorTest
     }
 
     interface StringBackedOperation {
-        public void call(JsonGenerator g, String data, int offset, int len) throws Exception;
+        void call(JsonGenerator g, String data, int offset, int len) throws Exception;
+    }
+
+    // Invalid offset/length combinations (incl. integer overflow) for content of length 10
+    private final static int[][] INVALID_BOUNDS = {
+            { -1, 1 }, { 4, -1 }, { 4, -6 }, { 9, 5 },
+            { Integer.MAX_VALUE, 4 }, { Integer.MAX_VALUE, Integer.MAX_VALUE }
+    };
+
+    private JsonGenerator _generator(boolean byteBacked) {
+        return byteBacked
+                ? JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), new ByteArrayOutputStream())
+                : JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), new StringWriter());
     }
 
     /*
@@ -55,69 +44,36 @@ class BoundsChecksWithGeneratorTest
     /**********************************************************************
      */
 
-    // // // Individual generator calls to check, byte[]-backed
-
-    private final ByteBackedOperation WRITE_BINARY_FROM_BYTES = new ByteBackedOperation() {
-        @Override
-        public void call(JsonGenerator g, byte[] data, int offset, int len) throws Exception {
-            g.writeBinary(data, offset, len);
-        }
-    };
-
-    private final ByteBackedOperation WRITE_RAW_UTF8_FROM_BYTES = new ByteBackedOperation() {
-        @Override
-        public void call(JsonGenerator g, byte[] data, int offset, int len) throws Exception {
-            g.writeRawUTF8String(data, offset, len);
-        }
-    };
-
-    private final ByteBackedOperation WRITE_UTF8_STRING_FROM_BYTES = new ByteBackedOperation() {
-        @Override
-        public void call(JsonGenerator g, byte[] data, int offset, int len) throws Exception {
-            g.writeUTF8String(data, offset, len);
-        }
-    };
-
     @Test
-    void boundsWithByteArrayInputFromBytes() throws Exception {
-        _testBoundsWithByteArrayInput(BYTE_GENERATOR_CREATOR, true);
-    }
-
-    @Test
-    void boundsWithByteArrayInputFromChars() throws Exception {
-        _testBoundsWithByteArrayInput(CHAR_GENERATOR_CREATOR, false);
-    }
-
-    private void _testBoundsWithByteArrayInput(GeneratorCreator genc, boolean byteBacked)
-            throws Exception {
-        _testBoundsWithByteArrayInput(genc, WRITE_BINARY_FROM_BYTES);
-        // NOTE: byte[] writes of pre-encoded UTF-8 not supported for Writer-backed
-        // generator, so:
-        if (byteBacked) {
-            _testBoundsWithByteArrayInput(genc, WRITE_RAW_UTF8_FROM_BYTES);
-            _testBoundsWithByteArrayInput(genc, WRITE_UTF8_STRING_FROM_BYTES);
+    void boundsWithByteArrayInput() throws Exception {
+        for (boolean byteBacked : new boolean[] { true, false }) {
+            _testBoundsWithByteArrayInput(byteBacked, (g, data, offset, len) -> g.writeBinary(data, offset, len));
+            // NOTE: byte[] writes of pre-encoded UTF-8 not supported for Writer-backed
+            // generator, so:
+            if (byteBacked) {
+                _testBoundsWithByteArrayInput(byteBacked,
+                        (g, data, offset, len) -> g.writeRawUTF8String(data, offset, len));
+                _testBoundsWithByteArrayInput(byteBacked,
+                        (g, data, offset, len) -> g.writeUTF8String(data, offset, len));
+            }
         }
     }
 
-    private void _testBoundsWithByteArrayInput(GeneratorCreator genc,
+    private void _testBoundsWithByteArrayInput(boolean byteBacked,
             ByteBackedOperation oper) throws Exception {
         final byte[] BYTES10 = new byte[10];
-        _testBoundsWithByteArrayInput(genc, oper, BYTES10, -1, 1);
-        _testBoundsWithByteArrayInput(genc, oper, BYTES10, 4, -1);
-        _testBoundsWithByteArrayInput(genc, oper, BYTES10, 4, -6);
-        _testBoundsWithByteArrayInput(genc, oper, BYTES10, 9, 5);
-        // and the integer overflow, too
-        _testBoundsWithByteArrayInput(genc, oper, BYTES10, Integer.MAX_VALUE, 4);
-        _testBoundsWithByteArrayInput(genc, oper, BYTES10, Integer.MAX_VALUE, Integer.MAX_VALUE);
+        for (int[] bounds : INVALID_BOUNDS) {
+            _testBoundsWithByteArrayInput(byteBacked, oper, BYTES10, bounds[0], bounds[1]);
+        }
         // and null checks too
-        _testBoundsWithByteArrayInput(genc, oper, null, 0, 3);
+        _testBoundsWithByteArrayInput(byteBacked, oper, null, 0, 3);
     }
 
-    private void _testBoundsWithByteArrayInput(GeneratorCreator genc,
+    private void _testBoundsWithByteArrayInput(boolean byteBacked,
             ByteBackedOperation oper,
             byte[] data, int offset, int len) throws Exception
     {
-        try (JsonGenerator gen = genc.create()) {
+        try (JsonGenerator gen = _generator(byteBacked)) {
             try {
                 oper.call(gen, data, offset, len);
                 fail("Should not pass");
@@ -139,62 +95,29 @@ class BoundsChecksWithGeneratorTest
     /**********************************************************************
      */
 
-    // // // Individual generator calls to check, char[]-backed
-
-    private final CharBackedOperation WRITE_NUMBER_FROM_CHARS = new CharBackedOperation() {
-        @Override
-        public void call(JsonGenerator g, char[] data, int offset, int len) throws Exception {
-            g.writeNumber(data, offset, len);
-        }
-    };
-
-    private final CharBackedOperation WRITE_RAW_FROM_CHARS = new CharBackedOperation() {
-        @Override
-        public void call(JsonGenerator g, char[] data, int offset, int len) throws Exception {
-            g.writeRaw(data, offset, len);
-        }
-    };
-
-    private final CharBackedOperation WRITE_RAWVALUE_FROM_CHARS = new CharBackedOperation() {
-        @Override
-        public void call(JsonGenerator g, char[] data, int offset, int len) throws Exception {
-            g.writeRawValue(data, offset, len);
-        }
-    };
-
     @Test
-    void boundsWithCharArrayInputFromBytes() throws Exception {
-        _testBoundsWithCharArrayInput(BYTE_GENERATOR_CREATOR);
+    void boundsWithCharArrayInput() throws Exception {
+        for (boolean byteBacked : new boolean[] { true, false }) {
+            _testBoundsWithCharArrayInput(byteBacked, (g, data, offset, len) -> g.writeNumber(data, offset, len));
+            _testBoundsWithCharArrayInput(byteBacked, (g, data, offset, len) -> g.writeRaw(data, offset, len));
+            _testBoundsWithCharArrayInput(byteBacked, (g, data, offset, len) -> g.writeRawValue(data, offset, len));
+        }
     }
 
-    @Test
-    void boundsWithCharArrayInputFromChars() throws Exception {
-        _testBoundsWithCharArrayInput(CHAR_GENERATOR_CREATOR);
-    }
-
-    private void _testBoundsWithCharArrayInput(GeneratorCreator genc) throws Exception {
-        _testBoundsWithCharArrayInput(genc, WRITE_NUMBER_FROM_CHARS);
-        _testBoundsWithCharArrayInput(genc, WRITE_RAW_FROM_CHARS);
-        _testBoundsWithCharArrayInput(genc, WRITE_RAWVALUE_FROM_CHARS);
-    }
-
-    private void _testBoundsWithCharArrayInput(GeneratorCreator genc,
+    private void _testBoundsWithCharArrayInput(boolean byteBacked,
             CharBackedOperation oper) throws Exception {
         final char[] CHARS10 = new char[10];
-        _testBoundsWithCharArrayInput(genc, oper, CHARS10, -1, 1);
-        _testBoundsWithCharArrayInput(genc, oper, CHARS10, 4, -1);
-        _testBoundsWithCharArrayInput(genc, oper, CHARS10, 4, -6);
-        _testBoundsWithCharArrayInput(genc, oper, CHARS10, 9, 5);
-        _testBoundsWithCharArrayInput(genc, oper, CHARS10, Integer.MAX_VALUE, 4);
-        _testBoundsWithCharArrayInput(genc, oper, CHARS10, Integer.MAX_VALUE, Integer.MAX_VALUE);
-        _testBoundsWithCharArrayInput(genc, oper, null, 0, 3);
+        for (int[] bounds : INVALID_BOUNDS) {
+            _testBoundsWithCharArrayInput(byteBacked, oper, CHARS10, bounds[0], bounds[1]);
+        }
+        _testBoundsWithCharArrayInput(byteBacked, oper, null, 0, 3);
     }
 
-    private void _testBoundsWithCharArrayInput(GeneratorCreator genc,
+    private void _testBoundsWithCharArrayInput(boolean byteBacked,
             CharBackedOperation oper,
             char[] data, int offset, int len) throws Exception
     {
-        try (JsonGenerator gen = genc.create()) {
+        try (JsonGenerator gen = _generator(byteBacked)) {
             try {
                 oper.call(gen, data, offset, len);
                 fail("Should not pass");
@@ -216,56 +139,29 @@ class BoundsChecksWithGeneratorTest
     /**********************************************************************
      */
 
-    // // // Individual generator calls to check, String-backed.
-    // // //
-    // // // Only two methods (and one seems to delegate to the other)
-
-    private final StringBackedOperation WRITE_RAW_FROM_STRING = new StringBackedOperation() {
-        @Override
-        public void call(JsonGenerator g, String data, int offset, int len) throws Exception {
-            g.writeRaw(data, offset, len);
-        }
-    };
-
-    private final StringBackedOperation WRITE_RAWVALUE_FROM_STRING = new StringBackedOperation() {
-        @Override
-        public void call(JsonGenerator g, String data, int offset, int len) throws Exception {
-            g.writeRawValue(data, offset, len);
-        }
-    };
-
+    // Only two methods (and one seems to delegate to the other)
     @Test
-    void boundsWithStringInputFromBytes() throws Exception {
-        _testBoundsWithStringInput(BYTE_GENERATOR_CREATOR);
+    void boundsWithStringInput() throws Exception {
+        for (boolean byteBacked : new boolean[] { true, false }) {
+            _testBoundsWithStringInput(byteBacked, (g, data, offset, len) -> g.writeRaw(data, offset, len));
+            _testBoundsWithStringInput(byteBacked, (g, data, offset, len) -> g.writeRawValue(data, offset, len));
+        }
     }
 
-    @Test
-    void boundsWithStringInputFromChar() throws Exception {
-        _testBoundsWithStringInput(CHAR_GENERATOR_CREATOR);
-    }
-
-    private void _testBoundsWithStringInput(GeneratorCreator genc) throws Exception {
-        _testBoundsWithStringInput(genc, WRITE_RAW_FROM_STRING);
-        _testBoundsWithStringInput(genc, WRITE_RAWVALUE_FROM_STRING);
-    }
-
-    private void _testBoundsWithStringInput(GeneratorCreator genc,
+    private void _testBoundsWithStringInput(boolean byteBacked,
             StringBackedOperation oper) throws Exception {
         final String STRING10 = new String(new char[10]);
-        _testBoundsWithStringInput(genc, oper, STRING10, -1, 1);
-        _testBoundsWithStringInput(genc, oper, STRING10, 4, -1);
-        _testBoundsWithStringInput(genc, oper, STRING10, 4, -6);
-        _testBoundsWithStringInput(genc, oper, STRING10, 9, 5);
-        _testBoundsWithStringInput(genc, oper, STRING10, Integer.MAX_VALUE, 4);
-        _testBoundsWithStringInput(genc, oper, STRING10, Integer.MAX_VALUE, Integer.MAX_VALUE);
-        _testBoundsWithStringInput(genc, oper, null, 0, 3);
+        for (int[] bounds : INVALID_BOUNDS) {
+            _testBoundsWithStringInput(byteBacked, oper, STRING10, bounds[0], bounds[1]);
+        }
+        _testBoundsWithStringInput(byteBacked, oper, null, 0, 3);
     }
 
-    private void _testBoundsWithStringInput(GeneratorCreator genc,
+    private void _testBoundsWithStringInput(boolean byteBacked,
             StringBackedOperation oper,
             String data, int offset, int len) throws Exception
     {
-        try (JsonGenerator gen = genc.create()) {
+        try (JsonGenerator gen = _generator(byteBacked)) {
             try {
                 oper.call(gen, data, offset, len);
                 fail("Should not pass");
@@ -280,5 +176,4 @@ class BoundsChecksWithGeneratorTest
             }
         }
     }
-
 }

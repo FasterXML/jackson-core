@@ -749,10 +749,9 @@ public final class BinaryNameMatcher
     /**********************************************************************
      */
 
-    // // Copied straight frmo big quads canonicalizer: look comments there
+    // // Variations of hashing by `ByteQuadsCanonicalizer`: see comments there
 
     private final static int MULT = 33;
-    private final static int MULT2 = 65599;
     private final static int MULT3 = 31;
 
     public int calcHash(int q1)
@@ -780,29 +779,9 @@ public final class BinaryNameMatcher
 
     public int calcHash(int[] q, int qlen)
     {
-        if (qlen < 4) {
-            throw new IllegalArgumentException();
-        }
-        // And then change handling again for "multi-quad" case
-        int hash = q[0];
-        hash += (hash >>> 9);
-        hash += q[1];
-        hash += (hash >>> 15);
-        hash *= MULT;
-        hash ^= q[2];
-        hash += (hash >>> 4);
-
-        for (int i = 3; i < qlen; ++i) {
-            int next = q[i];
-            next = next ^ (next >> 21);
-            hash += next;
-        }
-        hash *= MULT2;
-
-        // and finally shuffle some more once done
-        hash += (hash >>> 19);
-        hash ^= (hash << 5);
-        return hash;
+        // 30-Nov-2026, pjfanning: [core#1840] same hashing as `ByteQuadsCanonicalizer`,
+        //   just without seed
+        return ByteQuadsCanonicalizer._calcLongNameHash(q, qlen, 0);
     }
 
     @Override

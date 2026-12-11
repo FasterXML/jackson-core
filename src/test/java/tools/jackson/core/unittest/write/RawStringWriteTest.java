@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class RawStringWriteTest extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = sharedStreamFactory();
+    private final static JsonFactory JSON_F = sharedStreamFactory();
 
     /**
      * Unit test for "JsonGenerator.writeRawUTF8String()"
@@ -29,7 +29,13 @@ class RawStringWriteTest extends JacksonCoreTestBase
     void utf8RawStrings() throws Exception
     {
         // Let's create set of Strings to output; no ctrl chars as we do raw
-        List<byte[]> strings = generateStrings(new Random(28), 750000, false);
+        // 10-Dec-2026, tatu: Reduced from 750000 for faster test runs
+        Random rnd = new Random(28);
+        List<byte[]> strings = generateStrings(rnd, 200000, false);
+        // plus enough short Strings to ensure some do not fit in remaining buffer
+        for (int i = 0; i < 100; ++i) {
+            strings.add(generateString(rnd, 100, false).getBytes("UTF-8"));
+        }
         ByteArrayOutputStream out = new ByteArrayOutputStream(16000);
         JsonGenerator g = JSON_F.createGenerator(ObjectWriteContext.empty(), out, JsonEncoding.UTF8);
         g.writeStartArray();
@@ -62,7 +68,8 @@ class RawStringWriteTest extends JacksonCoreTestBase
     void utf8StringsWithEscaping() throws Exception
     {
         // Let's create set of Strings to output; do include control chars too:
-        List<byte[]> strings = generateStrings(new Random(28), 720000, true);
+        // 10-Dec-2026, tatu: Reduced from 720000 for faster test runs
+        List<byte[]> strings = generateStrings(new Random(28), 200000, true);
         ByteArrayOutputStream out = new ByteArrayOutputStream(16000);
         JsonGenerator g = JSON_F.createGenerator(ObjectWriteContext.empty(), out, JsonEncoding.UTF8);
         g.writeStartArray();
@@ -93,41 +100,66 @@ class RawStringWriteTest extends JacksonCoreTestBase
     @Test
     void writeRawWithSerializable() throws Exception
     {
-        _testWriteRawWithSerializable(JSON_F, true);
-        _testWriteRawWithSerializable(JSON_F, false);
+        for (boolean useBytes : new boolean[] { false, true }) {
+            String json = WriteTestHelper.write(JSON_F, useBytes, g -> {
+                g.writeStartArray();
+                g.writeRawValue(new SerializedString("\"foo\""));
+                g.writeRawValue(new SerializedString("12"));
+                g.writeRaw(new SerializedString(", false"));
+                g.writeEndArray();
+            });
+            try (JsonParser p = createParser(JSON_F, useBytes ? MODE_INPUT_STREAM : MODE_READER, json)) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals("foo", p.getString());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(12, p.getIntValue());
+                assertToken(JsonToken.VALUE_FALSE, p.nextToken());
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+            }
+        }
     }
 
-    private void _testWriteRawWithSerializable(JsonFactory f, boolean useBytes) throws Exception
+    @Test
+    void raw() throws Exception
     {
-        JsonGenerator g;
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        StringWriter sw = new StringWriter();
-
-        if (useBytes) {
-            g = f.createGenerator(ObjectWriteContext.empty(), bytes, JsonEncoding.UTF8);
-        } else {
-            g = f.createGenerator(ObjectWriteContext.empty(), sw);
+        String json = WriteTestHelper.write(JSON_F, false, g -> {
+            g.writeStartArray();
+            g.writeRaw("-123, true");
+            g.writeRaw(", \"x\"  ");
+            g.writeEndArray();
+        });
+        try (JsonParser p = createParserUsingReader(JSON_F, json)) {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(-123, p.getIntValue());
+            assertToken(JsonToken.VALUE_TRUE, p.nextToken());
+            assertToken(JsonToken.VALUE_STRING, p.nextToken());
+            assertEquals("x", p.getString());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
         }
+    }
 
-        g.writeStartArray();
-        g.writeRawValue(new SerializedString("\"foo\""));
-        g.writeRawValue(new SerializedString("12"));
-        g.writeRaw(new SerializedString(", false"));
-        g.writeEndArray();
-        g.close();
-
-        JsonParser p = useBytes
-                ? f.createParser(ObjectReadContext.empty(), bytes.toByteArray())
-                : f.createParser(ObjectReadContext.empty(), sw.toString());
-
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertEquals("foo", p.getString());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(12, p.getIntValue());
-        assertToken(JsonToken.VALUE_FALSE, p.nextToken());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        p.close();
+    @Test
+    void rawValue() throws Exception
+    {
+        String json = WriteTestHelper.write(JSON_F, false, g -> {
+            g.writeStartArray();
+            g.writeRawValue("7");
+            g.writeRawValue("[ null ]");
+            g.writeRawValue("false");
+            g.writeEndArray();
+        });
+        try (JsonParser p = createParserUsingReader(JSON_F, json)) {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(7, p.getIntValue());
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NULL, p.nextToken());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_FALSE, p.nextToken());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        }
     }
 
     /*

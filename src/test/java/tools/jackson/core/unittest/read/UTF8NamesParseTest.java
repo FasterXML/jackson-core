@@ -46,9 +46,9 @@ public class UTF8NamesParseTest
     @Test
     void emptyName() throws Exception
     {
-        _testEmptyName(MODE_INPUT_STREAM);
-        _testEmptyName(MODE_INPUT_STREAM_THROTTLED);
-        _testEmptyName(MODE_DATA_INPUT);
+        for (int mode : ALL_BINARY_MODES) {
+            _testEmptyName(mode);
+        }
     }
 
     private void _testEmptyName(int mode) throws Exception
@@ -65,11 +65,12 @@ public class UTF8NamesParseTest
     }
 
     @Test
-    void utf8Name2Bytes() throws Exception
+    void utf8Names() throws Exception
     {
-        _testUtf8Name2Bytes(MODE_INPUT_STREAM);
-        _testUtf8Name2Bytes(MODE_INPUT_STREAM_THROTTLED);
-        _testUtf8Name2Bytes(MODE_DATA_INPUT);
+        for (int mode : ALL_BINARY_MODES) {
+            _testUtf8Name2Bytes(mode);
+            _testUtf8Name3Bytes(mode);
+        }
     }
 
     private void _testUtf8Name2Bytes(int mode) throws Exception
@@ -100,15 +101,7 @@ public class UTF8NamesParseTest
         }
     }
 
-    @Test
-    void utf8Name3Bytes() throws Exception
-    {
-        _testUtf8Name3Bytes(MODE_INPUT_STREAM);
-        _testUtf8Name3Bytes(MODE_DATA_INPUT);
-        _testUtf8Name3Bytes(MODE_INPUT_STREAM_THROTTLED);
-    }
-
-    public void _testUtf8Name3Bytes(int mode) throws Exception
+    private void _testUtf8Name3Bytes(int mode) throws Exception
     {
         final String[] NAMES = UTF8_3BYTE_STRINGS;
 
@@ -135,12 +128,12 @@ public class UTF8NamesParseTest
     @Test
     void utf8StringTrivial() throws Exception
     {
-        _testUtf8StringTrivial(MODE_INPUT_STREAM);
-        _testUtf8StringTrivial(MODE_DATA_INPUT);
-        _testUtf8StringTrivial(MODE_INPUT_STREAM_THROTTLED);
+        for (int mode : ALL_BINARY_MODES) {
+            _testUtf8StringTrivial(mode);
+        }
     }
 
-    public void _testUtf8StringTrivial(int mode) throws Exception
+    private void _testUtf8StringTrivial(int mode) throws Exception
     {
         String[] VALUES = UTF8_2BYTE_STRINGS;
         for (int i = 0; i < VALUES.length; ++i) {
@@ -174,16 +167,13 @@ public class UTF8NamesParseTest
     @Test
     void utf8StringValue() throws Exception
     {
-        _testUtf8StringValue(MODE_INPUT_STREAM, 2900);
-        _testUtf8StringValue(MODE_DATA_INPUT, 2900);
-        _testUtf8StringValue(MODE_INPUT_STREAM_THROTTLED, 2900);
-
-        _testUtf8StringValue(MODE_INPUT_STREAM, 5300);
-        _testUtf8StringValue(MODE_DATA_INPUT, 5300);
-        _testUtf8StringValue(MODE_INPUT_STREAM_THROTTLED, 5300);
+        for (int mode : ALL_BINARY_MODES) {
+            _testUtf8StringValue(mode, 2900);
+            _testUtf8StringValue(mode, 5300);
+        }
     }
 
-    public void _testUtf8StringValue(int mode, int len) throws Exception
+    private void _testUtf8StringValue(int mode, int len) throws Exception
     {
         Random r = new Random(13);
         StringBuilder sb = new StringBuilder(len + 20);
@@ -250,18 +240,16 @@ public class UTF8NamesParseTest
     @Test
     void nextFieldName() throws IOException
     {
-		ByteArrayOutputStream os = new ByteArrayOutputStream();
-		os.write('{');
-		for (int i = 0; i < 3994; i++) {
-			os.write(' ');
-		}
-		os.write("\"id\":2".getBytes("UTF-8"));
-		os.write('}');
-		byte[] data = os.toByteArray();
+        ByteArrayOutputStream os = new ByteArrayOutputStream();
+        os.write('{');
+        os.write(utf8Bytes(" ".repeat(3994)));
+        os.write(utf8Bytes("\"id\":2"));
+        os.write('}');
+        byte[] data = os.toByteArray();
 
-		_testNextFieldName(MODE_INPUT_STREAM, data);
-          _testNextFieldName(MODE_DATA_INPUT, data);
-          _testNextFieldName(MODE_INPUT_STREAM_THROTTLED, data);
+        for (int mode : ALL_BINARY_MODES) {
+            _testNextFieldName(mode, data);
+        }
     }
 
     private void _testNextFieldName(int mode, byte[] doc) throws IOException
@@ -273,5 +261,24 @@ public class UTF8NamesParseTest
         assertEquals(parser.nextToken(), JsonToken.VALUE_NUMBER_INT);
         assertEquals(parser.nextToken(), JsonToken.END_OBJECT);
         parser.close();
+    }
+
+    // https://github.com/FasterXML/jackson-dataformats-text/issues/497
+    // (merged from former `UTF8ParsingTest`)
+    @Test
+    void utf8Char3BytesAfterLongPrefix() throws Exception
+    {
+        final String value = "a".repeat(4000) + "\u5496";
+        final String json = "{ \"value\": \"" + value + "\" }";
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, json)) {
+                assertToken(JsonToken.START_OBJECT, p.nextToken());
+                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                assertEquals("value", p.currentName());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals(value, p.getString());
+                assertToken(JsonToken.END_OBJECT, p.nextToken());
+            }
+        }
     }
 }

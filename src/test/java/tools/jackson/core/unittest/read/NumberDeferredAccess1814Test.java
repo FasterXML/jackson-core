@@ -34,7 +34,7 @@ class NumberDeferredAccess1814Test extends JacksonCoreTestBase
             "type", "int", "long", "bigInteger", "float", "double", "bigDecimal"
     };
 
-    private final JsonFactory F = newStreamFactory();
+    private final static JsonFactory F = JSON_FACTORY;
 
     @FunctionalInterface
     interface NumberSource {
@@ -117,16 +117,29 @@ class NumberDeferredAccess1814Test extends JacksonCoreTestBase
     }
 
     // Every accessor sequence of length 3 must give same results as a fresh parser
+    // 10-Dec-2026, tatu: Full sequences only verified for non-throttled modes (one per
+    //   parser implementation) for faster test runs; throttled modes only verify that
+    //   results from fresh parsers are same as with other modes
     @Test
     void accessOrderIndependence() throws Exception
     {
         for (String value : VALUES) {
+            Map<String, Object> firstExpected = null;
             for (int mode : ALL_MODES) {
-                _verifyAccessOrder(value, () -> {
+                NumberSource src = () -> {
                     JsonParser p = createParser(F, mode, value+" ");
                     p.nextToken();
                     return p;
-                });
+                };
+                Map<String, Object> expected = _expectedResults(src);
+                if (firstExpected == null) {
+                    firstExpected = expected;
+                } else {
+                    assertEquals(firstExpected, expected, "Value '"+value+"', mode "+mode);
+                }
+                if ((mode != MODE_INPUT_STREAM_THROTTLED) && (mode != MODE_READER_THROTTLED)) {
+                    _verifyAccessOrder(value, src, expected);
+                }
             }
         }
     }
@@ -136,22 +149,24 @@ class NumberDeferredAccess1814Test extends JacksonCoreTestBase
     {
         for (String value : VALUES) {
             final byte[] doc = utf8Bytes("["+value+"]");
-            _verifyAccessOrder(value, () -> {
+            NumberSource src = () -> {
                 AsyncReaderWrapper w = AsyncTestBase.asyncForBytes(F, 1, doc, 0);
                 w.nextToken();
                 w.nextToken();
                 return w.parser();
-            });
-            _verifyAccessOrder(value, () -> {
+            };
+            _verifyAccessOrder(value, src, _expectedResults(src));
+            src = () -> {
                 AsyncReaderWrapper w = AsyncTestBase.asyncForByteBuffer(F, 1, doc, 0);
                 w.nextToken();
                 w.nextToken();
                 return w.parser();
-            });
+            };
+            _verifyAccessOrder(value, src, _expectedResults(src));
         }
     }
 
-    private void _verifyAccessOrder(String value, NumberSource src)
+    private Map<String, Object> _expectedResults(NumberSource src)
     {
         Map<String, Object> expected = new HashMap<>();
         for (String op : OPS) {
@@ -159,6 +174,11 @@ class NumberDeferredAccess1814Test extends JacksonCoreTestBase
                 expected.put(op, _access(p, op));
             }
         }
+        return expected;
+    }
+
+    private void _verifyAccessOrder(String value, NumberSource src, Map<String, Object> expected)
+    {
         for (String op1 : OPS) {
             for (String op2 : OPS) {
                 for (String op3 : OPS) {
@@ -171,7 +191,7 @@ class NumberDeferredAccess1814Test extends JacksonCoreTestBase
                                 continue;
                             }
                             assertEquals(expected.get(op), _access(p, op),
-                                    "Value '"+value+"', accessors "+seq+": wrong result for '"+op+"'");
+                                    () -> "Value '"+value+"', accessors "+seq+": wrong result for '"+op+"'");
                         }
                     }
                 }

@@ -858,7 +858,9 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
                 "[5,{'empty_array':[],'filtered_array':[5]}]",
         };
         for (String doc : docs) {
-            FilteringParserDelegate p = _filter(doc, INCLUDE_EMPTY, ONLY_ALL, true);
+            JsonParser p = new FilteringParserDelegate(
+                    JSON_F.createParser(ObjectReadContext.empty(), a2q(doc)),
+                    INCLUDE_EMPTY, ONLY_ALL, true);
             JsonToken t;
             while ((t = p.nextToken()) != null) {
                 assertSame(t, p.currentToken(), "Doc "+a2q(doc));
@@ -867,10 +869,13 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
         }
 
         // ... and so the filtered stream stays copyable
-        _assert(docs[0], INCLUDE_EMPTY, ONLY_ALL, true, "{} {}", -1);
-        _assert(docs[1], INCLUDE_EMPTY, ONLY_ALL, true, "[] []", -1);
-        _assert(docs[2], INCLUDE_EMPTY, ONLY_ALL, true, "[] []", -1);
-        _assert(docs[3], INCLUDE_EMPTY, ONLY_ALL, true, "[] [] []", -1);
+        final String[] exps = new String[] { "{} {}", "[] []", "[] []", "[] [] []" };
+        for (int i = 0; i < docs.length; ++i) {
+            JsonParser p = new FilteringParserDelegate(
+                    JSON_F.createParser(ObjectReadContext.empty(), a2q(docs[i])),
+                    INCLUDE_EMPTY, ONLY_ALL, true);
+            assertEquals(a2q(exps[i]), readAndWrite(JSON_F, p));
+        }
     }
 
     @Test

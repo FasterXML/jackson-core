@@ -38,14 +38,10 @@ class AsyncNonStdParsingTest extends AsyncTestBase
         sb.append("]");
         String doc = sb.toString();
 
-        _testLargeUnquoted(f, REPS, doc, 0, 99);
-        _testLargeUnquoted(f, REPS, doc, 0, 5);
-        _testLargeUnquoted(f, REPS, doc, 0, 3);
-        _testLargeUnquoted(f, REPS, doc, 0, 2);
-        _testLargeUnquoted(f, REPS, doc, 0, 1);
-
-        _testLargeUnquoted(f, REPS, doc, 1, 99);
-        _testLargeUnquoted(f, REPS, doc, 1, 1);
+        for (int[] mode : new int[][] { { 0, 99 }, { 0, 5 }, { 0, 3 }, { 0, 2 }, { 0, 1 },
+                { 1, 99 }, { 1, 1 } }) {
+            _testLargeUnquoted(f, REPS, doc, mode[0], mode[1]);
+        }
     }
 
     private void _testLargeUnquoted(JsonFactory f, int reps, String doc,
@@ -70,15 +66,10 @@ class AsyncNonStdParsingTest extends AsyncTestBase
         final JsonFactory f = JsonFactory.builder()
                 .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
                 .build();
-        _testSimpleUnquoted(f, 0, 99);
-        _testSimpleUnquoted(f, 0, 5);
-        _testSimpleUnquoted(f, 0, 3);
-        _testSimpleUnquoted(f, 0, 2);
-        _testSimpleUnquoted(f, 0, 1);
-
-        _testSimpleUnquoted(f, 1, 99);
-        _testSimpleUnquoted(f, 1, 3);
-        _testSimpleUnquoted(f, 1, 1);
+        for (int[] mode : new int[][] { { 0, 99 }, { 0, 5 }, { 0, 3 }, { 0, 2 }, { 0, 1 },
+                { 1, 99 }, { 1, 3 }, { 1, 1 } }) {
+            _testSimpleUnquoted(f, mode[0], mode[1]);
+        }
     }
 
     private void _testSimpleUnquoted(JsonFactory f,
@@ -134,13 +125,9 @@ class AsyncNonStdParsingTest extends AsyncTestBase
     void aposQuotingDisabled() throws Exception
     {
         JsonFactory f = new JsonFactory();
-        _testSingleQuotesDefault(f, 0, 99);
-        _testSingleQuotesDefault(f, 0, 5);
-        _testSingleQuotesDefault(f, 0, 3);
-        _testSingleQuotesDefault(f, 0, 1);
-
-        _testSingleQuotesDefault(f, 1, 99);
-        _testSingleQuotesDefault(f, 1, 1);
+        for (int[] mode : new int[][] { { 0, 99 }, { 0, 5 }, { 0, 3 }, { 0, 1 }, { 1, 99 }, { 1, 1 } }) {
+            _testSingleQuotesDefault(f, mode[0], mode[1]);
+        }
     }
 
     private void _testSingleQuotesDefault(JsonFactory f,
@@ -183,15 +170,10 @@ class AsyncNonStdParsingTest extends AsyncTestBase
         final JsonFactory f = JsonFactory.builder()
                 .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
                 .build();
-        _testAposQuotingEnabled(f, 0, 99);
-        _testAposQuotingEnabled(f, 0, 5);
-        _testAposQuotingEnabled(f, 0, 3);
-        _testAposQuotingEnabled(f, 0, 2);
-        _testAposQuotingEnabled(f, 0, 1);
-
-        _testAposQuotingEnabled(f, 1, 99);
-        _testAposQuotingEnabled(f, 2, 1);
-        _testAposQuotingEnabled(f, 1, 1);
+        for (int[] mode : new int[][] { { 0, 99 }, { 0, 5 }, { 0, 3 }, { 0, 2 }, { 0, 1 },
+                { 1, 99 }, { 2, 1 }, { 1, 1 } }) {
+            _testAposQuotingEnabled(f, mode[0], mode[1]);
+        }
     }
 
     private void _testAposQuotingEnabled(JsonFactory f,
@@ -282,13 +264,9 @@ class AsyncNonStdParsingTest extends AsyncTestBase
         final JsonFactory f = JsonFactory.builder()
                 .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
                 .build();
-        _testSingleQuotesEscaped(f, 0, 99);
-        _testSingleQuotesEscaped(f, 0, 5);
-        _testSingleQuotesEscaped(f, 0, 3);
-        _testSingleQuotesEscaped(f, 0, 1);
-
-        _testSingleQuotesEscaped(f, 1, 99);
-        _testSingleQuotesEscaped(f, 1, 1);
+        for (int[] mode : new int[][] { { 0, 99 }, { 0, 5 }, { 0, 3 }, { 0, 1 }, { 1, 99 }, { 1, 1 } }) {
+            _testSingleQuotesEscaped(f, mode[0], mode[1]);
+        }
     }
 
     private void _testSingleQuotesEscaped(JsonFactory f,
@@ -310,13 +288,9 @@ class AsyncNonStdParsingTest extends AsyncTestBase
         final JsonFactory f = JsonFactory.builder()
                 .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
                 .build();
-        _testNonStandardNameChars(f, 0, 99);
-        _testNonStandardNameChars(f, 0, 6);
-        _testNonStandardNameChars(f, 0, 3);
-        _testNonStandardNameChars(f, 0, 1);
-
-        _testNonStandardNameChars(f, 1, 99);
-        _testNonStandardNameChars(f, 2, 1);
+        for (int[] mode : new int[][] { { 0, 99 }, { 0, 6 }, { 0, 3 }, { 0, 1 }, { 1, 99 }, { 2, 1 } }) {
+            _testNonStandardNameChars(f, mode[0], mode[1]);
+        }
     }
 
     private void _testNonStandardNameChars(JsonFactory f,
@@ -359,13 +333,9 @@ class AsyncNonStdParsingTest extends AsyncTestBase
     @Test
     void nonStandarBackslashQuotingForValues() throws Exception
     {
-        _testNonStandarBackslashQuoting(0, 99);
-        _testNonStandarBackslashQuoting(0, 6);
-        _testNonStandarBackslashQuoting(0, 3);
-        _testNonStandarBackslashQuoting(0, 1);
-
-        _testNonStandarBackslashQuoting(2, 99);
-        _testNonStandarBackslashQuoting(1, 1);
+        for (int[] mode : new int[][] { { 0, 99 }, { 0, 6 }, { 0, 3 }, { 0, 1 }, { 2, 99 }, { 1, 1 } }) {
+            _testNonStandarBackslashQuoting(mode[0], mode[1]);
+        }
     }
 
     private void _testNonStandarBackslashQuoting(

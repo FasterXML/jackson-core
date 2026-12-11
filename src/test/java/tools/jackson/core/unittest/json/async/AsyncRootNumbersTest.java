@@ -1,6 +1,6 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.io.IOException;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -13,119 +13,66 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AsyncRootNumbersTest extends AsyncTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
+
+    // {padding, bytesPerRead}
+    private final static int[][] READ_MODES = {
+            { 0, 90 }, { 0, 3 }, { 0, 2 }, { 0, 1 }, { 1, 90 }, { 1, 3 }, { 1, 1 }
+    };
 
     @Test
-    void rootInts() throws Exception {
+    void rootInts() throws Exception
+    {
         _testRootInts("10", 10);
-        _testRootInts(" 10", 10);
-        _testRootInts("10   ", 10);
-
         _testRootInts("0", 0);
-        _testRootInts("    0", 0);
-        _testRootInts("0 ", 0);
-
         _testRootInts("-1234", -1234);
-        _testRootInts("  -1234", -1234);
-        _testRootInts(" -1234  ", -1234);
-    }
-
-    private void _testRootInts(String doc, int value) throws Exception
-    {
-        byte[] input = _jsonDoc(doc);
-        JsonFactory f = JSON_F;
-        _testRootInts(value, f, input, 0, 90);
-        _testRootInts(value, f, input, 0, 3);
-        _testRootInts(value, f, input, 0, 2);
-        _testRootInts(value, f, input, 0, 1);
-
-        _testRootInts(value, f, input, 1, 90);
-        _testRootInts(value, f, input, 1, 3);
-        _testRootInts(value, f, input, 1, 1);
-    }
-
-    private void _testRootInts(int value, JsonFactory f,
-            byte[] data, int offset, int readSize) throws IOException
-    {
-        AsyncReaderWrapper r = asyncForBytes(f, readSize, data, offset);
-        assertNull(r.currentToken());
-
-        assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-        assertEquals(value, r.getIntValue());
-        assertNull(r.nextToken());
-        assertTrue(r.isClosed());
     }
 
     @Test
-    void rootDoublesSimple() throws Exception {
+    void rootDoublesSimple() throws Exception
+    {
         _testRootDoubles("10.0", 10.0);
-        _testRootDoubles(" 10.0", 10.0);
-        _testRootDoubles("10.0   ", 10.0);
-
         _testRootDoubles("-1234.25", -1234.25);
-        _testRootDoubles("  -1234.25", -1234.25);
-        _testRootDoubles(" -1234.25  ", -1234.25);
-
         _testRootDoubles("0.25", 0.25);
-        _testRootDoubles(" 0.25", 0.25);
-        _testRootDoubles("0.25   ", 0.25);
     }
 
     @Test
     void rootDoublesScientific() throws Exception
     {
         _testRootDoubles("9e3", 9e3);
-        _testRootDoubles("  9e3", 9e3);
-        _testRootDoubles("9e3  ", 9e3);
-
         _testRootDoubles("9e-2", 9e-2);
-        _testRootDoubles("  9e-2", 9e-2);
-        _testRootDoubles("9e-2  ", 9e-2);
-
         _testRootDoubles("-12.5e3", -12.5e3);
-        _testRootDoubles("  -12.5e3", -12.5e3);
-        _testRootDoubles(" -12.5e3  ", -12.5e3);
-
         _testRootDoubles("-12.5E3", -12.5e3);
-        _testRootDoubles("  -12.5E3", -12.5e3);
-        _testRootDoubles("-12.5E3  ", -12.5e3);
-
         _testRootDoubles("-12.5E-2", -12.5e-2);
-        _testRootDoubles("  -12.5E-2", -12.5e-2);
-        _testRootDoubles(" -12.5E-2  ", -12.5e-2);
-
         _testRootDoubles("0e-05", 0e-5);
-        _testRootDoubles("0e-5  ", 0e-5);
-        _testRootDoubles("  0e-5", 0e-5);
-
+        _testRootDoubles("0e-5", 0e-5);
         _testRootDoubles("0e1", 0e1);
-        _testRootDoubles("0e1  ", 0e1);
-        _testRootDoubles("  0e1", 0e1);
     }
 
-    private void _testRootDoubles(String doc, double value) throws Exception
+    private void _testRootInts(String value, int exp) throws Exception
     {
-        byte[] input = _jsonDoc(doc);
-        JsonFactory f = JSON_F;
-        _testRootDoubles(value, f, input, 0, 90);
-        _testRootDoubles(value, f, input, 0, 3);
-        _testRootDoubles(value, f, input, 0, 2);
-        _testRootDoubles(value, f, input, 0, 1);
-
-        _testRootDoubles(value, f, input, 1, 90);
-        _testRootDoubles(value, f, input, 1, 3);
-        _testRootDoubles(value, f, input, 1, 1);
+        _testRoot(value, JsonToken.VALUE_NUMBER_INT, r -> assertEquals(exp, r.getIntValue()));
     }
 
-    private void _testRootDoubles(double value, JsonFactory f,
-            byte[] data, int offset, int readSize) throws IOException
+    private void _testRootDoubles(String value, double exp) throws Exception
     {
-        AsyncReaderWrapper r = asyncForBytes(f, readSize, data, offset);
-        assertNull(r.currentToken());
+        _testRoot(value, JsonToken.VALUE_NUMBER_FLOAT, r -> assertEquals(exp, r.getDoubleValue()));
+    }
 
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, r.nextToken());
-        assertEquals(value, r.getDoubleValue());
-        assertNull(r.nextToken());
-        assertTrue(r.isClosed());
+    // Verifies value as is, and with leading and/or trailing white space
+    private void _testRoot(String value, JsonToken expToken,
+            Consumer<AsyncReaderWrapper> check) throws Exception
+    {
+        for (String doc : new String[] { value, "  " + value, value + "  ", " " + value + "  " }) {
+            byte[] data = _jsonDoc(doc);
+            for (int[] mode : READ_MODES) {
+                AsyncReaderWrapper r = asyncForBytes(JSON_F, mode[1], data, mode[0]);
+                assertNull(r.currentToken());
+                assertToken(expToken, r.nextToken());
+                check.accept(r);
+                assertNull(r.nextToken());
+                assertTrue(r.isClosed());
+            }
+        }
     }
 }

@@ -22,163 +22,93 @@ public class ByteArrayUtilTest extends JacksonCoreTestBase
 
     /*
     /**********************************************************************
-    /* Test methods, reading
+    /* Test methods, reading and writing
     /**********************************************************************
      */
 
+    private final static ByteOrder[] ORDERS = { ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN };
+
     @Test
-    void getShortLE()
+    void getAndSetShort()
     {
-        for (byte[] input : _inputs(2)) {
-            final short exp = ByteBuffer.wrap(input, OFFSET, 2)
-                    .order(ByteOrder.LITTLE_ENDIAN).getShort();
-            assertEquals(exp, ByteArrayUtil.getShortLE(input, OFFSET),
-                    "for input "+Arrays.toString(input));
+        for (ByteOrder order : ORDERS) {
+            final boolean le = (order == ByteOrder.LITTLE_ENDIAN);
+            for (byte[] input : _inputs(2)) {
+                final short exp = ByteBuffer.wrap(input, OFFSET, 2).order(order).getShort();
+                assertEquals(exp, le ? ByteArrayUtil.getShortLE(input, OFFSET)
+                        : ByteArrayUtil.getShortBE(input, OFFSET),
+                        order+" for input "+Arrays.toString(input));
+            }
+            for (short value : _shortValues()) {
+                byte[] exp = new byte[OFFSET+2];
+                ByteBuffer.wrap(exp, OFFSET, 2).order(order).putShort(value);
+
+                byte[] act = new byte[OFFSET+2];
+                if (le) {
+                    ByteArrayUtil.setShortLE(act, OFFSET, value);
+                } else {
+                    ByteArrayUtil.setShortBE(act, OFFSET, value);
+                }
+                assertArrayEquals(exp, act, order+" for value "+value);
+                assertEquals(value, le ? ByteArrayUtil.getShortLE(act, OFFSET)
+                        : ByteArrayUtil.getShortBE(act, OFFSET));
+            }
         }
     }
 
     @Test
-    void getShortBE()
+    void getAndSetInt()
     {
-        for (byte[] input : _inputs(2)) {
-            final short exp = ByteBuffer.wrap(input, OFFSET, 2)
-                    .order(ByteOrder.BIG_ENDIAN).getShort();
-            assertEquals(exp, ByteArrayUtil.getShortBE(input, OFFSET),
-                    "for input "+Arrays.toString(input));
+        for (ByteOrder order : ORDERS) {
+            final boolean le = (order == ByteOrder.LITTLE_ENDIAN);
+            for (byte[] input : _inputs(4)) {
+                final int exp = ByteBuffer.wrap(input, OFFSET, 4).order(order).getInt();
+                assertEquals(exp, le ? ByteArrayUtil.getIntLE(input, OFFSET)
+                        : ByteArrayUtil.getIntBE(input, OFFSET),
+                        order+" for input "+Arrays.toString(input));
+            }
+            for (int value : _intValues()) {
+                byte[] exp = new byte[OFFSET+4];
+                ByteBuffer.wrap(exp, OFFSET, 4).order(order).putInt(value);
+
+                byte[] act = new byte[OFFSET+4];
+                if (le) {
+                    ByteArrayUtil.setIntLE(act, OFFSET, value);
+                } else {
+                    ByteArrayUtil.setIntBE(act, OFFSET, value);
+                }
+                assertArrayEquals(exp, act, order+" for value "+value);
+                assertEquals(value, le ? ByteArrayUtil.getIntLE(act, OFFSET)
+                        : ByteArrayUtil.getIntBE(act, OFFSET));
+            }
         }
     }
 
     @Test
-    void getIntLE()
+    void getAndSetLong()
     {
-        for (byte[] input : _inputs(4)) {
-            final int exp = ByteBuffer.wrap(input, OFFSET, 4)
-                    .order(ByteOrder.LITTLE_ENDIAN).getInt();
-            assertEquals(exp, ByteArrayUtil.getIntLE(input, OFFSET),
-                    "for input "+Arrays.toString(input));
-        }
-    }
+        for (ByteOrder order : ORDERS) {
+            final boolean le = (order == ByteOrder.LITTLE_ENDIAN);
+            for (byte[] input : _inputs(8)) {
+                final long exp = ByteBuffer.wrap(input, OFFSET, 8).order(order).getLong();
+                assertEquals(exp, le ? ByteArrayUtil.getLongLE(input, OFFSET)
+                        : ByteArrayUtil.getLongBE(input, OFFSET),
+                        order+" for input "+Arrays.toString(input));
+            }
+            for (long value : _longValues()) {
+                byte[] exp = new byte[OFFSET+8];
+                ByteBuffer.wrap(exp, OFFSET, 8).order(order).putLong(value);
 
-    @Test
-    void getIntBE()
-    {
-        for (byte[] input : _inputs(4)) {
-            final int exp = ByteBuffer.wrap(input, OFFSET, 4)
-                    .order(ByteOrder.BIG_ENDIAN).getInt();
-            assertEquals(exp, ByteArrayUtil.getIntBE(input, OFFSET),
-                    "for input "+Arrays.toString(input));
-        }
-    }
-
-    @Test
-    void getLongLE()
-    {
-        for (byte[] input : _inputs(8)) {
-            final long exp = ByteBuffer.wrap(input, OFFSET, 8)
-                    .order(ByteOrder.LITTLE_ENDIAN).getLong();
-            assertEquals(exp, ByteArrayUtil.getLongLE(input, OFFSET),
-                    "for input "+Arrays.toString(input));
-        }
-    }
-
-    @Test
-    void getLongBE()
-    {
-        for (byte[] input : _inputs(8)) {
-            final long exp = ByteBuffer.wrap(input, OFFSET, 8)
-                    .order(ByteOrder.BIG_ENDIAN).getLong();
-            assertEquals(exp, ByteArrayUtil.getLongBE(input, OFFSET),
-                    "for input "+Arrays.toString(input));
-        }
-    }
-
-    /*
-    /**********************************************************************
-    /* Test methods, writing
-    /**********************************************************************
-     */
-
-    @Test
-    void setShortLE()
-    {
-        for (short value : _shortValues()) {
-            byte[] exp = new byte[OFFSET+2];
-            ByteBuffer.wrap(exp, OFFSET, 2).order(ByteOrder.LITTLE_ENDIAN).putShort(value);
-
-            byte[] act = new byte[OFFSET+2];
-            ByteArrayUtil.setShortLE(act, OFFSET, value);
-            assertArrayEquals(exp, act, "for value "+value);
-            assertEquals(value, ByteArrayUtil.getShortLE(act, OFFSET));
-        }
-    }
-
-    @Test
-    void setShortBE()
-    {
-        for (short value : _shortValues()) {
-            byte[] exp = new byte[OFFSET+2];
-            ByteBuffer.wrap(exp, OFFSET, 2).order(ByteOrder.BIG_ENDIAN).putShort(value);
-
-            byte[] act = new byte[OFFSET+2];
-            ByteArrayUtil.setShortBE(act, OFFSET, value);
-            assertArrayEquals(exp, act, "for value "+value);
-            assertEquals(value, ByteArrayUtil.getShortBE(act, OFFSET));
-        }
-    }
-
-    @Test
-    void setIntLE()
-    {
-        for (int value : _intValues()) {
-            byte[] exp = new byte[OFFSET+4];
-            ByteBuffer.wrap(exp, OFFSET, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(value);
-
-            byte[] act = new byte[OFFSET+4];
-            ByteArrayUtil.setIntLE(act, OFFSET, value);
-            assertArrayEquals(exp, act, "for value "+value);
-            assertEquals(value, ByteArrayUtil.getIntLE(act, OFFSET));
-        }
-    }
-
-    @Test
-    void setIntBE()
-    {
-        for (int value : _intValues()) {
-            byte[] exp = new byte[OFFSET+4];
-            ByteBuffer.wrap(exp, OFFSET, 4).order(ByteOrder.BIG_ENDIAN).putInt(value);
-
-            byte[] act = new byte[OFFSET+4];
-            ByteArrayUtil.setIntBE(act, OFFSET, value);
-            assertArrayEquals(exp, act, "for value "+value);
-            assertEquals(value, ByteArrayUtil.getIntBE(act, OFFSET));
-        }
-    }
-
-    @Test
-    void setLongLE()
-    {
-        for (long value : _longValues()) {
-            byte[] exp = new byte[OFFSET+8];
-            ByteBuffer.wrap(exp, OFFSET, 8).order(ByteOrder.LITTLE_ENDIAN).putLong(value);
-
-            byte[] act = new byte[OFFSET+8];
-            ByteArrayUtil.setLongLE(act, OFFSET, value);
-            assertArrayEquals(exp, act, "for value "+value);
-            assertEquals(value, ByteArrayUtil.getLongLE(act, OFFSET));
-        }
-    }
-
-    @Test
-    void setLongBE()
-    {
-        for (long value : _longValues()) {
-            byte[] exp = new byte[OFFSET+8];
-            ByteBuffer.wrap(exp, OFFSET, 8).order(ByteOrder.BIG_ENDIAN).putLong(value);
-
-            byte[] act = new byte[OFFSET+8];
-            ByteArrayUtil.setLongBE(act, OFFSET, value);
-            assertArrayEquals(exp, act, "for value "+value);
-            assertEquals(value, ByteArrayUtil.getLongBE(act, OFFSET));
+                byte[] act = new byte[OFFSET+8];
+                if (le) {
+                    ByteArrayUtil.setLongLE(act, OFFSET, value);
+                } else {
+                    ByteArrayUtil.setLongBE(act, OFFSET, value);
+                }
+                assertArrayEquals(exp, act, order+" for value "+value);
+                assertEquals(value, le ? ByteArrayUtil.getLongLE(act, OFFSET)
+                        : ByteArrayUtil.getLongBE(act, OFFSET));
+            }
         }
     }
 

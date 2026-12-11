@@ -1,11 +1,18 @@
 package tools.jackson.core.unittest.util;
 
-import java.nio.charset.StandardCharsets;
-
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
+import tools.jackson.core.ErrorReportConfiguration;
+import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.StreamWriteConstraints;
+import tools.jackson.core.exc.StreamConstraintsException;
+import tools.jackson.core.io.IOContext;
 import tools.jackson.core.util.BufferRecycler;
 import tools.jackson.core.util.TextBuffer;
 
@@ -108,15 +115,15 @@ class TextBufferTest
     }
 
     @Test
-    void resetWithAndSetCurrentAndReturn() throws Exception {
+    void setCurrentAndReturn() throws Exception {
         TextBuffer textBuffer = new TextBuffer(null);
         textBuffer.resetWith('l');
-        textBuffer.setCurrentAndReturn(349);
-    }
+        String str = textBuffer.setCurrentAndReturn(349);
+        assertEquals(349, str.length());
+        assertEquals('l', str.charAt(0));
+        assertEquals(349, textBuffer.size());
 
-    @Test
-    void getCurrentSegment() throws Exception {
-        TextBuffer textBuffer = new TextBuffer(null);
+        textBuffer = new TextBuffer(null);
         textBuffer.emptyAndGetCurrentSegment();
         // 26-Aug-2019, tatu: Value depends on "minimum segment size":
         textBuffer.setCurrentAndReturn(500);
@@ -125,98 +132,59 @@ class TextBufferTest
         assertEquals(500, textBuffer.size());
     }
 
+    // Sequences of calls on new buffers, each checking resulting state
     @Test
-    void appendTakingTwoAndThreeInts() throws Exception {
-        BufferRecycler bufferRecycler = new BufferRecycler();
-        TextBuffer textBuffer = new TextBuffer(bufferRecycler);
+    void segmentAndSharingState() throws Exception {
+        TextBuffer textBuffer = new TextBuffer(new BufferRecycler());
         textBuffer.ensureNotShared();
         char[] charArray = textBuffer.getTextBuffer();
         textBuffer.append(charArray, 0, 200);
         textBuffer.append("5rmk0rx(C@aVYGN@Q", 2, 3);
-
         assertEquals(3, textBuffer.getCurrentSegmentSize());
-    }
 
-    @Test
-    void ensureNotSharedAndResetWithString() throws Exception {
-        BufferRecycler bufferRecycler = new BufferRecycler();
-        TextBuffer textBuffer = new TextBuffer(bufferRecycler);
+        textBuffer = new TextBuffer(new BufferRecycler());
         textBuffer.resetWithString("");
-
         assertFalse(textBuffer.hasTextAsCharacters());
-
         textBuffer.ensureNotShared();
-
         assertEquals(0, textBuffer.getCurrentSegmentSize());
-    }
 
-    @Test
-    void getTextBufferAndEmptyAndGetCurrentSegmentAndFinishCurrentSegment() throws Exception {
-        BufferRecycler bufferRecycler = new BufferRecycler();
-        TextBuffer textBuffer = new TextBuffer(bufferRecycler);
+        textBuffer = new TextBuffer(new BufferRecycler());
         textBuffer.emptyAndGetCurrentSegment();
         textBuffer.finishCurrentSegment();
         textBuffer.getTextBuffer();
-
         assertEquals(200, textBuffer.size());
-    }
 
-    @Test
-    void getTextBufferAndAppendTakingCharAndContentsAsArray() throws Exception {
-        BufferRecycler bufferRecycler = new BufferRecycler();
-        TextBuffer textBuffer = new TextBuffer(bufferRecycler);
+        textBuffer = new TextBuffer(new BufferRecycler());
         textBuffer.append('(');
         textBuffer.contentsAsArray();
         textBuffer.getTextBuffer();
-
         assertEquals(1, textBuffer.getCurrentSegmentSize());
-    }
 
-    @Test
-    void getTextBufferAndResetWithString() throws Exception {
-        BufferRecycler bufferRecycler = new BufferRecycler();
-        TextBuffer textBuffer = new TextBuffer(bufferRecycler);
+        textBuffer = new TextBuffer(new BufferRecycler());
         textBuffer.resetWithString("");
-
         assertFalse(textBuffer.hasTextAsCharacters());
-
         textBuffer.getTextBuffer();
-
         assertTrue(textBuffer.hasTextAsCharacters());
-    }
 
-    @Test
-    void resetWithString() throws Exception {
-        BufferRecycler bufferRecycler = new BufferRecycler();
-        TextBuffer textBuffer = new TextBuffer(bufferRecycler);
+        textBuffer = new TextBuffer(new BufferRecycler());
         textBuffer.ensureNotShared();
         textBuffer.finishCurrentSegment();
-
         assertEquals(200, textBuffer.size());
-
         textBuffer.resetWithString("asdf");
-
         assertEquals(0, textBuffer.getTextOffset());
     }
 
     // 3.1
     @Test
-    void resetWithAsciiBytes() throws Exception {
-        BufferRecycler bufferRecycler = new BufferRecycler();
-        TextBuffer textBuffer = new TextBuffer(bufferRecycler);
+    void resetWithBytes() throws Exception {
+        TextBuffer textBuffer = new TextBuffer(new BufferRecycler());
 
         assertEquals("abc", textBuffer.resetWithASCII(new byte[] { 'a', 'b', 'c' }, 0, 3));
         assertEquals(0, textBuffer.getTextOffset());
         assertEquals("abc", textBuffer.contentsAsString());
-    }
 
-    // 3.1
-    @Test
-    void resetWithUTF8Bytes() throws Exception {
-        BufferRecycler bufferRecycler = new BufferRecycler();
-        TextBuffer textBuffer = new TextBuffer(bufferRecycler);
-
-        final String UTF8_STR = "\u00E9\u00E8\u00E0"; // "éèà"
+        textBuffer = new TextBuffer(new BufferRecycler());
+        final String UTF8_STR = "\u00E9\u00E8\u00E0";
         final byte[] BYTES = UTF8_STR.getBytes(StandardCharsets.UTF_8);
         assertEquals(6, BYTES.length);
         assertEquals(UTF8_STR, textBuffer.resetWithUTF8(BYTES, 0, BYTES.length));
@@ -224,29 +192,20 @@ class TextBufferTest
     }
 
     @Test
-    void getCurrentSegmentSizeResetWith() {
+    void resetWithChar() throws Exception {
         TextBuffer textBuffer = new TextBuffer(null);
         textBuffer.resetWith('.');
         textBuffer.resetWith('q');
-
         assertEquals(1, textBuffer.getCurrentSegmentSize());
-    }
 
-    @Test
-    void getSizeFinishCurrentSegmentAndResetWith() throws Exception {
-        TextBuffer textBuffer = new TextBuffer(null);
+        textBuffer = new TextBuffer(null);
         textBuffer.resetWith('.');
         textBuffer.finishCurrentSegment();
         textBuffer.resetWith('q');
-
         assertEquals(1, textBuffer.size());
-    }
 
-    @Test
-    void sizeAfterResetWithChar() throws Exception {
-        TextBuffer textBuffer = new TextBuffer(null);
+        textBuffer = new TextBuffer(null);
         textBuffer.resetWith('q');
-
         assertEquals(1, textBuffer.size());
         assertArrayEquals(new char[] { 'q' }, textBuffer.contentsAsArray());
         StringWriter w = new StringWriter();
@@ -255,30 +214,44 @@ class TextBufferTest
     }
 
     @Test
-    void contentsAsFloat() throws Exception {
-        TextBuffer textBuffer = new TextBuffer(null);
-        textBuffer.resetWithString("1.2345678");
-        assertEquals(1.2345678f,  textBuffer.contentsAsFloat(false));
+    void contentsAsFloatAndDouble() throws Exception {
+        for (boolean useFastParser : new boolean[] { false, true }) {
+            TextBuffer textBuffer = new TextBuffer(null);
+            textBuffer.resetWithString("1.2345678");
+            assertEquals(1.2345678f, textBuffer.contentsAsFloat(useFastParser));
+
+            textBuffer = new TextBuffer(null);
+            textBuffer.resetWithString("1.234567890123456789");
+            assertEquals(1.234567890123456789d, textBuffer.contentsAsDouble(useFastParser));
+        }
     }
 
+    // Read-constrained buffer must fail once content exceeds max String length,
+    // whichever append method is used
     @Test
-    void contentsAsFloatFastParser() throws Exception {
-        TextBuffer textBuffer = new TextBuffer(null);
-        textBuffer.resetWithString("1.2345678");
-        assertEquals(1.2345678f,  textBuffer.contentsAsFloat(true));
-    }
-
-    @Test
-    void contentsAsDouble() throws Exception {
-        TextBuffer textBuffer = new TextBuffer(null);
-        textBuffer.resetWithString("1.234567890123456789");
-        assertEquals(1.234567890123456789d,  textBuffer.contentsAsDouble(false));
-    }
-
-    @Test
-    void contentsAsDoubleFastParser() throws Exception {
-        TextBuffer textBuffer = new TextBuffer(null);
-        textBuffer.resetWithString("1.234567890123456789");
-        assertEquals(1.234567890123456789d,  textBuffer.contentsAsDouble(true));
+    void readConstrainedAppend() throws Exception {
+        final int segmentSize = TextBuffer.MIN_SEGMENT_LEN;
+        final char[] chars = new char[segmentSize];
+        Arrays.fill(chars, 'A');
+        final Consumer<TextBuffer> appendChars = tb -> tb.append(chars, 0, segmentSize);
+        final Consumer<TextBuffer> appendString = tb -> tb.append(new String(chars), 0, segmentSize);
+        // pairs of (initial append up to the limit, append past the limit)
+        final List<List<Consumer<TextBuffer>>> cases = List.of(
+                List.of(appendChars, appendChars),
+                List.of(appendString, appendString),
+                List.of(appendChars, tb -> tb.append('x')));
+        for (int i = 0; i < cases.size(); ++i) {
+            try (IOContext ioContext = testIOContext(StreamReadConstraints.builder()
+                    .maxStringLength(segmentSize).build(),
+                    StreamWriteConstraints.defaults(), ErrorReportConfiguration.defaults())) {
+                final TextBuffer constrained = ioContext.constructReadConstrainedTextBuffer();
+                final List<Consumer<TextBuffer>> appends = cases.get(i);
+                appends.get(0).accept(constrained);
+                assertThrows(StreamConstraintsException.class, () -> {
+                    appends.get(1).accept(constrained);
+                    constrained.contentsAsString();
+                }, "case #" + i);
+            }
+        }
     }
 }

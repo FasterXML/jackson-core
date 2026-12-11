@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest.io.xjb;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import tools.jackson.core.io.xjb.XJBWriter;
 
 import java.util.Random;
@@ -11,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Round-trip correctness tests for XJB float/double to string conversion.
  * Verifies that parsing the string back yields the exact same bit pattern.
  */
+@ExtendWith(RandomSeed.class)
 public class XJBRoundTripTest {
 
   @Test
@@ -48,7 +50,7 @@ public class XJBRoundTripTest {
 
   @Test
   public void floatRandomFinite() {
-    Random r = new Random(42);
+    Random r = RandomSeed.random(42);
     // 09-Dec-2026, tatu: Reduced from 2M for faster test runs
     // 10-Dec-2026, tatu: Further reduced from 500k
     for (int i = 0; i < 125_000; i++) {
@@ -62,7 +64,7 @@ public class XJBRoundTripTest {
 
   @Test
   public void doubleRandomFinite() {
-    Random r = new Random(42);
+    Random r = RandomSeed.random(42);
     // 09-Dec-2026, tatu: Reduced from 2M for faster test runs
     // 10-Dec-2026, tatu: Further reduced from 500k
     for (int i = 0; i < 125_000; i++) {
@@ -76,7 +78,7 @@ public class XJBRoundTripTest {
 
   @Test
   public void randomNiceDecimals() {
-    Random r = new Random(42);
+    Random r = RandomSeed.random(42);
     // 09-Dec-2026, tatu: Reduced from 500k for faster test runs
     // 10-Dec-2026, tatu: Further reduced from 125k
     for (int i = 0; i < 30_000; i++) {

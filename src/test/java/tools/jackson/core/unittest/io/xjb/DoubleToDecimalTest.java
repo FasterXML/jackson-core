@@ -1,14 +1,15 @@
 package tools.jackson.core.unittest.io.xjb;
 
-import java.util.Random;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import static java.lang.Double.longBitsToDouble;
 import static java.lang.StrictMath.scalb;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static tools.jackson.core.unittest.io.xjb.DoubleToDecimalChecker.*;
 
+@ExtendWith(RandomSeed.class)
 class DoubleToDecimalTest {
     @Test
     void extremeValues() {
@@ -138,7 +139,7 @@ class DoubleToDecimalTest {
     void randomNumberTests() {
         // 29-Nov-2022, tatu: Reduce from 1M due to slowness
         // 09-Dec-2026, tatu: Reduced from 250k for faster test runs
-        // 10-Dec-2026, tatu: Further reduced from 62.5k (unseeded, so varies per run)
-        DoubleToDecimalChecker.randomNumberTests(15_000, new Random());
+        // 10-Dec-2026, tatu: Further reduced from 62.5k (varies per run, see `RandomSeed`)
+        DoubleToDecimalChecker.randomNumberTests(15_000, RandomSeed.random(1));
     }
 }

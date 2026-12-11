@@ -1,14 +1,15 @@
 package tools.jackson.core.unittest.io.xjb;
 
-import java.util.Random;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import static java.lang.Float.intBitsToFloat;
 import static java.lang.StrictMath.scalb;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static tools.jackson.core.unittest.io.xjb.FloatToDecimalChecker.*;
 
+@ExtendWith(RandomSeed.class)
 class FloatToDecimalTest {
     /*
     MIN_NORMAL is incorrectly rendered by the JDK.
@@ -114,7 +115,7 @@ class FloatToDecimalTest {
     @Test
     void randomNumberTests() {
         // 09-Dec-2026, tatu: Reduced from 1M for faster test runs
-        // 10-Dec-2026, tatu: Further reduced from 250k (unseeded, so varies per run)
-        FloatToDecimalChecker.randomNumberTests(60_000, new Random());
+        // 10-Dec-2026, tatu: Further reduced from 250k (varies per run, see `RandomSeed`)
+        FloatToDecimalChecker.randomNumberTests(60_000, RandomSeed.random(2));
     }
 }

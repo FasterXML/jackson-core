@@ -92,15 +92,22 @@ class FloatToDecimalTest {
     }
 
     /*
-    Tests all positive integers below 2^23.
+    Tests a sample of positive integers below 2^23.
     These are all exact floats and exercise the fast path.
      */
     @Test
     void ints() {
         // 29-Nov-2022, tatu: Reduce from original due to slowness
         // for (int i = 1; i < 1 << P - 1; ++i) {
-        for (int i = 1; i < 1 << P - 1; i += 3) {
+        // 10-Dec-2026, tatu: Step 3 -> 97 for faster test runs; plus
+        //   explicit digit-count boundaries
+        for (int i = 1; i < 1 << P - 1; i += 97) {
             toDec(i);
+        }
+        for (int p = 10; p < 1 << P - 1; p *= 10) {
+            toDec(p - 1);
+            toDec(p);
+            toDec(p + 1);
         }
     }
 

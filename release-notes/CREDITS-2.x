@@ -601,6 +601,9 @@ Ubeddulla Khan (@ubeddulla)
   (2.21.9)
  * Contributed #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
   (2.24.0)
+ * Contributed #1905: Stale `currentToken()` in `FilteringParserDelegate` for empty
+   Array/Object
+  (2.24.0)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for

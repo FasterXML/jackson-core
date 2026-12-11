@@ -659,7 +659,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
                             boolean includeEmpty = f.includeEmptyArray(_headContext.hasCurrentIndex());
                             if (includeEmpty) {
                                 _headContext._needToHandleName = false;
-                                return _nextBuffered(_headContext);
+                                return (_currToken = _nextBuffered(_headContext));
                             }
                         }
                     }
@@ -680,7 +680,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
                             boolean includeEmpty = f.includeEmptyObject(_headContext.hasCurrentName());
                             if (includeEmpty) {
                                 _headContext._needToHandleName = false;
-                                return _nextBuffered(_headContext);
+                                return (_currToken = _nextBuffered(_headContext));
                             }
                         }
                     }

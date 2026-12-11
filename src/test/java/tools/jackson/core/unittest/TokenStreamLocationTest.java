@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.ErrorReportConfiguration;
 import tools.jackson.core.JsonParser;
-import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.TokenStreamLocation;
@@ -112,50 +111,11 @@ class TokenStreamLocationTest
                 "\\u0009", "\\u0000"), sourceDesc);
     }
 
-    // for [jackson-core#356]
-    @Test
-    void disableSourceInclusion() throws Exception
-    {
-        JsonFactory f = JsonFactory.builder()
-                .disable(StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION)
-                .build();
-
-        try (JsonParser p = f.createParser(ObjectReadContext.empty(), "[ foobar ]")) {
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            try {
-                p.nextToken();
-                fail("Shouldn't have passed");
-            } catch (StreamReadException e) {
-                _verifyContentDisabled(e);
-            }
-        }
-
-        // and verify same works for byte-based too
-        try (JsonParser p = f.createParser(ObjectReadContext.empty(), utf8Bytes("[ foobar ]"))) {
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            try {
-                p.nextToken();
-                fail("Shouldn't have passed");
-            } catch (StreamReadException e) {
-                _verifyContentDisabled(e);
-            }
-        }
-    }
-
-    private void _verifyContentDisabled(StreamReadException e) {
-        verifyException(e, "unrecognized token");
-        TokenStreamLocation loc = e.getLocation();
-        assertNull(loc.contentReference().getRawContent());
-        assertTrue(loc.contentReference().hasTextualContent());
-        assertThat(loc.sourceDescription()).startsWith("REDACTED");
-        assertEquals("line: 1, column: 3", loc.offsetDescription());
-    }
-
-    // for [jackson-core#1833]
+    // for [jackson-core#356], [jackson-core#1833]
     @Test
     void redactedLocationPreservesTextualLineAndColumn() throws Exception
     {
-        final String DOC = "{\n  \"a\": 1,\n  \"b\": x\n}";
+        final String DOC = "{\n  \"a\": 1,\n  \"b\": foobar\n}";
         final JsonFactory fDisabled = JsonFactory.builder()
                 .disable(StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION)
                 .build();
@@ -264,33 +224,12 @@ class TokenStreamLocationTest
         assertNotEquals(loc2, loc1);
     }
 
-    private ContentReference _sourceRef(String rawSrc) {
-        return ContentReference.construct(true, rawSrc, 0, rawSrc.length(),
-                ErrorReportConfiguration.defaults());
-    }
-
-    private ContentReference _sourceRef(char[] rawSrc) {
-        return ContentReference.construct(true, rawSrc, 0, rawSrc.length,
-                ErrorReportConfiguration.defaults());
-    }
-
-    private ContentReference _sourceRef(byte[] rawSrc) {
-        return ContentReference.construct(true, rawSrc, 0, rawSrc.length,
-                ErrorReportConfiguration.defaults());
+    private ContentReference _sourceRef(Object rawSrc) {
+        return ContentReference.construct(true, rawSrc, ErrorReportConfiguration.defaults());
     }
 
     private ContentReference _sourceRef(byte[] rawSrc, int offset, int length) {
         return ContentReference.construct(true, rawSrc, offset, length,
-                ErrorReportConfiguration.defaults());
-    }
-
-    private ContentReference _sourceRef(InputStream rawSrc) {
-        return ContentReference.construct(true, rawSrc, -1, -1,
-                ErrorReportConfiguration.defaults());
-    }
-
-    private ContentReference _sourceRef(File rawSrc) {
-        return ContentReference.construct(true, rawSrc, -1, -1,
                 ErrorReportConfiguration.defaults());
     }
 

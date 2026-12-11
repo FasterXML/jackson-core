@@ -845,6 +845,39 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
         return sw.toString();
     }
 
+    // `nextToken()` must leave `currentToken()` pointing at the token it just
+    // returned, also for empty Array/Object replayed from buffered context
+    @Test
+    void includeEmptyCurrentToken() throws Exception
+    {
+        final Inclusion ONLY_ALL = Inclusion.ONLY_INCLUDE_ALL;
+        final String[] docs = new String[] {
+                "{'empty_object':{},'filtered_object':{'foo':5}}",
+                "{'empty_array':[],'filtered_array':[5]}",
+                "['skipped',[],['skipped']]",
+                "[5,{'empty_array':[],'filtered_array':[5]}]",
+        };
+        for (String doc : docs) {
+            JsonParser p = new FilteringParserDelegate(
+                    JSON_F.createParser(ObjectReadContext.empty(), a2q(doc)),
+                    INCLUDE_EMPTY, ONLY_ALL, true);
+            JsonToken t;
+            while ((t = p.nextToken()) != null) {
+                assertSame(t, p.currentToken(), "Doc "+a2q(doc));
+            }
+            p.close();
+        }
+
+        // ... and so the filtered stream stays copyable
+        final String[] exps = new String[] { "{} {}", "[] []", "[] []", "[] [] []" };
+        for (int i = 0; i < docs.length; ++i) {
+            JsonParser p = new FilteringParserDelegate(
+                    JSON_F.createParser(ObjectReadContext.empty(), a2q(docs[i])),
+                    INCLUDE_EMPTY, ONLY_ALL, true);
+            assertEquals(a2q(exps[i]), readAndWrite(JSON_F, p));
+        }
+    }
+
     @Test
     void includeEmptyArrayIfNotFiltered() throws Exception {
         JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), a2q(

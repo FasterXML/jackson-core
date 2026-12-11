@@ -29,6 +29,8 @@ JSON library.
  (contributed by @ubeddulla)
 #1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
  (contributed by @ubeddulla)
+#1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
+ (contributed by @ubeddulla)
 
 3.1.9 (24-Nov-2026)
 

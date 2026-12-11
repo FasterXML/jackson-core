@@ -11,89 +11,47 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BigDecimalParserTest extends JacksonCoreTestBase
 {
-    @Test
-    void longInvalidStringParse() {
-        try {
-            BigDecimalParser.parse(genLongInvalidString());
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            assertTrue(nfe.getMessage().startsWith("Value \"AAAAA"), "exception message starts as expected?");
-            assertTrue(nfe.getMessage().contains("truncated"), "exception message value contains truncated");
-        }
-    }
+    private final static String LONG_INVALID = "A".repeat(1500);
 
     @Test
-    void longInvalidStringFastParse() {
-        try {
-            BigDecimalParser.parseWithFastParser(genLongInvalidString());
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            assertTrue(nfe.getMessage().startsWith("Value \"AAAAA"), "exception message starts as expected?");
-            assertTrue(nfe.getMessage().contains("truncated"), "exception message value contains truncated");
-        }
+    void longInvalidStringParse() {
+        _verifyLongInvalid(assertThrows(NumberFormatException.class,
+                () -> BigDecimalParser.parse(LONG_INVALID)));
+        _verifyLongInvalid(assertThrows(NumberFormatException.class,
+                () -> BigDecimalParser.parseWithFastParser(LONG_INVALID)));
     }
 
     @Test
     void longValidStringParse() {
-        String num = genLongValidString(500);
-        final BigDecimal EXP = new BigDecimal(num);
-
-        // Parse from String first, then char[]
-
-        assertEquals(EXP, BigDecimalParser.parse(num));
-        assertEquals(EXP, BigDecimalParser.parse(num.toCharArray(), 0, num.length()));
-    }
-
-    @Test
-    void validLongDecimalParse() {
-        final int length = 250;
-        String num = genLongValidString(length -3);
-        final BigDecimal exp = new BigDecimal(num);
-
-        assertEquals(length, num.length());
-        assertEquals(exp, BigDecimalParser.parse(num));
-        assertEquals(exp, BigDecimalParser.parse(num.toCharArray(), 0, num.length()));
-    }
-
-    @Test
-    void longValidStringFastParse() {
-        String num = genLongValidString(500);
-        final BigDecimal EXP = new BigDecimal(num);
-
-        // Parse from String first, then char[]
-        assertEquals(EXP, BigDecimalParser.parseWithFastParser(num));
-        assertEquals(EXP, BigDecimalParser.parseWithFastParser(num.toCharArray(), 0, num.length()));
+        String num = genLongValidString(247);
+        assertEquals(250, num.length());
+        _verifyParse(num);
+        _verifyParse(genLongValidString(500));
     }
 
     @Test
     void issueDatabind4694() {
-        final String str = "-11000.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
-        final BigDecimal expected = new BigDecimal(str);
         // 12-Jan-2025, tatu: Cannot easily expose FastBigDecimalParser yet, leave out
         // assertEquals(expected, JavaBigDecimalParser.parseBigDecimal(str));
-        assertEquals(expected, BigDecimalParser.parse(str));
-        assertEquals(expected, BigDecimalParser.parseWithFastParser(str));
-        final char[] arr = str.toCharArray();
-        assertEquals(expected, BigDecimalParser.parse(arr, 0, arr.length));
-        assertEquals(expected, BigDecimalParser.parseWithFastParser(arr, 0, arr.length));
+        _verifyParse("-11000." + "0".repeat(652));
     }
 
-    static String genLongInvalidString() {
-        final int len = 1500;
-        final StringBuilder sb = new StringBuilder(len);
-        for (int i = 0; i < len; i++) {
-            sb.append("A");
-        }
-        return sb.toString();
+    private void _verifyLongInvalid(NumberFormatException nfe) {
+        assertTrue(nfe.getMessage().startsWith("Value \"AAAAA"), "exception message starts as expected?");
+        assertTrue(nfe.getMessage().contains("truncated"), "exception message value contains truncated");
     }
 
-    static String genLongValidString(int len) {
-        final StringBuilder sb = new StringBuilder(len+5);
-        sb.append("0.");
-        for (int i = 0; i < len; i++) {
-            sb.append('0');
-        }
-        sb.append('1');
-        return sb.toString();
+    // Parse from String and char[], with both default and fast parser
+    private void _verifyParse(String num) {
+        final BigDecimal exp = new BigDecimal(num);
+        final char[] arr = num.toCharArray();
+        assertEquals(exp, BigDecimalParser.parse(num));
+        assertEquals(exp, BigDecimalParser.parse(arr, 0, arr.length));
+        assertEquals(exp, BigDecimalParser.parseWithFastParser(num));
+        assertEquals(exp, BigDecimalParser.parseWithFastParser(arr, 0, arr.length));
+    }
+
+    private static String genLongValidString(int len) {
+        return "0." + "0".repeat(len) + "1";
     }
 }

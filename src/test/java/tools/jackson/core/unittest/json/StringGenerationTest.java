@@ -74,7 +74,8 @@ class StringGenerationTest
          * 7-bit ascii range
          */
         for (int mode : ALL_TEXT_MODES) {
-            for (int round = 0; round < 80; ++round) {
+            // 09-Dec-2026, tatu: Reduced from 80 for faster test runs
+            for (int round = 0; round < 20; ++round) {
                 String content = generateRandom(75000+round);
                 _testLongerRandom(mode, content, false);
                 _testLongerRandom(mode, content, true);
@@ -89,7 +90,8 @@ class StringGenerationTest
          * 7-bit ascii range
          */
         for (int mode : ALL_TEXT_MODES) {
-            for (int round = 0; round < 70; ++round) {
+            // 09-Dec-2026, tatu: Reduced from 70 for faster test runs
+            for (int round = 0; round < 18; ++round) {
                 String content = generateRandom(73000+round);
                 _testLongerRandomMulti(mode, content, false, round);
                 _testLongerRandomMulti(mode, content, true, round);

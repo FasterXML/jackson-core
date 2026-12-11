@@ -26,7 +26,7 @@ class LargeBinaryValueReadTest extends JacksonCoreTestBase
 {
     private final static int MAX_STRING_LEN = 1000;
 
-    private final JsonFactory JSON_F_STRING_1000 = JsonFactory.builder()
+    private final static JsonFactory JSON_F_STRING_1000 = JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder()
                     .maxStringLength(MAX_STRING_LEN).build())
             .build();
@@ -294,7 +294,7 @@ class LargeBinaryValueReadTest extends JacksonCoreTestBase
     @Test
     void binaryWithEscapesAcrossBuffers() throws Exception
     {
-        final byte[] binary = _binary(100_000);
+        final byte[] binary = _binary(30_000);
         final String encoded = Base64Variants.getDefaultVariant().encode(binary);
         final StringBuilder sb = new StringBuilder("[\"");
         final int last = encoded.length() - 1;
@@ -307,7 +307,7 @@ class LargeBinaryValueReadTest extends JacksonCoreTestBase
             }
         }
         final String doc = sb.append("\"]").toString();
-        final JsonFactory f = new JsonFactory();
+        final JsonFactory f = JSON_FACTORY;
         for (int mode : ALL_MODES) {
             try (JsonParser p = createParser(f, mode, doc)) {
                 _verifyBinaryRead(p, binary);

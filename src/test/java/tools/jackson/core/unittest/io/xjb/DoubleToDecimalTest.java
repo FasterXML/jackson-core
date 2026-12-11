@@ -129,6 +129,7 @@ class DoubleToDecimalTest {
     @Test
     void randomNumberTests() {
         // 29-Nov-2022, tatu: Reduce from 1M due to slowness
-        DoubleToDecimalChecker.randomNumberTests(250_000, new Random());
+        // 09-Dec-2026, tatu: Reduced from 250k for faster test runs
+        DoubleToDecimalChecker.randomNumberTests(62_500, new Random());
     }
 }

@@ -3,6 +3,7 @@ package tools.jackson.core.unittest.util;
 import java.io.*;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 
 import org.junit.jupiter.api.Test;
@@ -16,13 +17,17 @@ import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.StreamReadFeature;
+import tools.jackson.core.StreamWriteConstraints;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.TreeNode;
+import tools.jackson.core.filter.FilteringParserDelegate;
+import tools.jackson.core.filter.TokenFilter;
 import tools.jackson.core.JsonParser.NumberType;
 import tools.jackson.core.JsonParser.NumberTypeFP;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.JsonGeneratorDelegate;
+import tools.jackson.core.util.JsonpCharacterEscapes;
 import tools.jackson.core.util.JsonParserDelegate;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -240,6 +245,49 @@ class DelegatesTest extends JacksonCoreTestBase
         assertTrue(parser.isClosed());
 
         parser.close();
+    }
+
+    // [core#1869]: releaseBuffered() must be delegated
+    @Test
+    void parserDelegateReleaseBuffered() throws IOException
+    {
+        final String DOC = "[1]  {\"a\":2}";
+        final String TRAILING = "  {\"a\":2}";
+
+        for (boolean filtering : new boolean[] { false, true }) {
+            // byte-based input
+            try (JsonParser p = _wrapParser(JSON_F.createParser(ObjectReadContext.empty(),
+                    new ByteArrayInputStream(utf8Bytes(DOC))), filtering)) {
+                _readOneElementArray(p);
+                assertEquals(-1, p.releaseBuffered(new StringWriter()));
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                assertEquals(TRAILING.length(), p.releaseBuffered(bytes));
+                assertEquals(TRAILING, bytes.toString(StandardCharsets.UTF_8));
+            }
+            // char-based input
+            try (JsonParser p = _wrapParser(JSON_F.createParser(ObjectReadContext.empty(),
+                    new StringReader(DOC)), filtering)) {
+                _readOneElementArray(p);
+                assertEquals(-1, p.releaseBuffered(new ByteArrayOutputStream()));
+                StringWriter sw = new StringWriter();
+                assertEquals(TRAILING.length(), p.releaseBuffered(sw));
+                assertEquals(TRAILING, sw.toString());
+            }
+        }
+    }
+
+    private JsonParser _wrapParser(JsonParser p, boolean filtering) {
+        if (filtering) {
+            return new FilteringParserDelegate(p, TokenFilter.INCLUDE_ALL,
+                    TokenFilter.Inclusion.INCLUDE_ALL_AND_PATH, false);
+        }
+        return new JsonParserDelegate(p);
+    }
+
+    private void _readOneElementArray(JsonParser p) {
+        assertToken(JsonToken.START_ARRAY, p.nextToken());
+        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        assertToken(JsonToken.END_ARRAY, p.nextToken());
     }
 
     /**
@@ -677,6 +725,45 @@ class DelegatesTest extends JacksonCoreTestBase
         assertEquals(g0.getCharacterEscapes(), del.getCharacterEscapes());
         assertEquals(g0.getPrettyPrinter(), del.getPrettyPrinter());
         assertEquals(g0.streamWriteFeatures(), del.streamWriteFeatures());
+
+        del.close();
+        g0.close();
+    }
+
+    @Test
+    void generatorDelegateSetCharacterEscapes() throws IOException
+    {
+        // Built at runtime since javac decodes "\\u" escapes before lexing
+        final String value = "a" + ((char) 0x2028) + "b";
+
+        StringWriter sw = new StringWriter();
+        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
+
+        assertSame(del, del.setCharacterEscapes(JsonpCharacterEscapes.instance()));
+        assertSame(JsonpCharacterEscapes.instance(), del.getCharacterEscapes());
+
+        del.writeStartArray();
+        del.writeString(value);
+        del.writeEndArray();
+        del.close();
+
+        assertEquals("[\"a\\u2028b\"]", sw.toString());
+        g0.close();
+    }
+
+    @Test
+    void generatorDelegateStreamWriteConstraints() throws IOException
+    {
+        JsonFactory f = JsonFactory.builder()
+                .streamWriteConstraints(StreamWriteConstraints.builder()
+                        .maxNestingDepth(7).build())
+                .build();
+        StringWriter sw = new StringWriter();
+        JsonGenerator g0 = f.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
+
+        assertEquals(7, del.streamWriteConstraints().getMaxNestingDepth());
 
         del.close();
         g0.close();

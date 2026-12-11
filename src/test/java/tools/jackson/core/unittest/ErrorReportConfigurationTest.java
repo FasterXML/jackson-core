@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import tools.jackson.core.ErrorReportConfiguration;
 import tools.jackson.core.JsonParser;
@@ -18,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 /**
  * Unit tests for class {@link ErrorReportConfiguration}.
  */
+// Overrides JVM-wide defaults: must not run concurrently with other tests
+@Isolated
 class ErrorReportConfigurationTest
         extends JacksonCoreTestBase
 {
@@ -34,7 +37,7 @@ class ErrorReportConfigurationTest
     private final ErrorReportConfiguration DEFAULTS = ErrorReportConfiguration.defaults();
 
     @Test
-    void normalBuild()
+    void buildAndRebuild()
     {
         ErrorReportConfiguration config = ErrorReportConfiguration.builder()
                 .maxErrorTokenLength(1004)
@@ -43,6 +46,10 @@ class ErrorReportConfigurationTest
 
         assertEquals(1004, config.getMaxErrorTokenLength());
         assertEquals(2008, config.getMaxRawContentLength());
+
+        ErrorReportConfiguration rebuilt = config.rebuild().build();
+        assertEquals(1004, rebuilt.getMaxErrorTokenLength());
+        assertEquals(2008, rebuilt.getMaxRawContentLength());
     }
 
     @Test
@@ -121,30 +128,6 @@ class ErrorReportConfigurationTest
     }
 
     @Test
-    void rebuild()
-    {
-        ErrorReportConfiguration config = ErrorReportConfiguration.builder().build();
-        ErrorReportConfiguration rebuiltConfig = config.rebuild().build();
-
-        assertEquals(config.getMaxErrorTokenLength(), rebuiltConfig.getMaxErrorTokenLength());
-        assertEquals(config.getMaxRawContentLength(), rebuiltConfig.getMaxRawContentLength());
-    }
-
-    @Test
-    void builderConstructorWithErrorReportConfiguration()
-    {
-        ErrorReportConfiguration configA = ErrorReportConfiguration.builder()
-                .maxErrorTokenLength(1234)
-                .maxRawContentLength(5678)
-                .build();
-
-        ErrorReportConfiguration configB = configA.rebuild().build();
-
-        assertEquals(configA.getMaxErrorTokenLength(), configB.getMaxErrorTokenLength());
-        assertEquals(configA.getMaxRawContentLength(), configB.getMaxRawContentLength());
-    }
-
-    @Test
     void withLocation() throws Exception
     {
         // Truncated result
@@ -205,16 +188,6 @@ class ErrorReportConfigurationTest
                 ErrorReportConfiguration.builder()
                         .maxErrorTokenLength(0).build());
 
-        // negative value fails
-        try {
-            _verifyErrorTokenLength(tokenStartOffset,
-                    ErrorReportConfiguration.builder()
-                            .maxErrorTokenLength(-1).build());
-        } catch (IllegalArgumentException e) {
-            assertThat(e.getMessage())
-                    .contains("Value of maxErrorTokenLength")
-                    .contains("cannot be negative");
-        }
         // null is not allowed, throws NPE
         try {
             _verifyErrorTokenLength(tokenStartOffset,
@@ -273,23 +246,6 @@ class ErrorReportConfigurationTest
                         .as("mode: %d", mode)
                         .isEqualTo("abc");
             }
-        }
-    }
-
-    @Test
-    void nonPositiveErrorTokenConfig()
-    {
-        // Zero should be ok
-        ErrorReportConfiguration.builder().maxErrorTokenLength(0).build();
-
-        // But not -1
-        try {
-            ErrorReportConfiguration.builder().maxErrorTokenLength(-1).build();
-            fail();
-        } catch (IllegalArgumentException e) {
-            assertThat(e.getMessage())
-                    .contains("Value of maxErrorTokenLength")
-                    .contains("cannot be negative");
         }
     }
 

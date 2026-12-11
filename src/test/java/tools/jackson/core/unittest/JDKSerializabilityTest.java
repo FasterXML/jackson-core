@@ -107,8 +107,7 @@ class JDKSerializabilityTest
     @Test
     void location() throws Exception
     {
-        JsonFactory jf = new JsonFactory();
-        JsonParser jp = jf.createParser(ObjectReadContext.empty(), "  { }");
+        JsonParser jp = JSON_FACTORY.createParser(ObjectReadContext.empty(), "  { }");
         assertToken(JsonToken.START_OBJECT, jp.nextToken());
         TokenStreamLocation loc = jp.currentLocation();
 
@@ -240,8 +239,7 @@ class JDKSerializabilityTest
     @Test
     void parseException() throws Exception
     {
-        JsonFactory jf = new JsonFactory();
-        JsonParser p = jf.createParser(ObjectReadContext.empty(), "  { garbage! }");
+        JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), "  { garbage! }");
         StreamReadException exc = null;
         try {
             p.nextToken();
@@ -264,8 +262,7 @@ class JDKSerializabilityTest
     void generationException() throws Exception
     {
         StreamWriteException exc = null;
-        JsonFactory f = new JsonFactory();
-        try (JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), new ByteArrayOutputStream())) {
+        try (JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), new ByteArrayOutputStream())) {
             g.writeStartObject();
             try {
                 g.writeNumber(4);
@@ -286,44 +283,24 @@ class JDKSerializabilityTest
      */
 
     @Test
-    void pointerSerializationNonEmpty() throws Exception
+    void pointerSerialization() throws Exception
     {
-        // First, see that we can write and read a general JsonPointer
-        final String INPUT = "/Image/15/name";
-        JsonPointer original = JsonPointer.compile(INPUT);
-        byte[] ser = jdkSerialize(original);
-        JsonPointer copy = jdkDeserialize(ser);
-        assertNotSame(copy, original);
-        assertEquals(original, copy);
-        assertEquals(original.hashCode(), copy.hashCode());
-
+        JsonPointer ptr = JsonPointer.compile("/Image/15/name");
         // 11-Oct-2022, tatu: Let's verify sub-path serializations too,
         //   since 2.14 has rewritten internal implementation
-        JsonPointer branch = original.tail();
-        assertEquals("/15/name", branch.toString());
-        ser = jdkSerialize(branch);
-        copy = jdkDeserialize(ser);
-        assertEquals("/15/name", copy.toString());
-        assertEquals(branch, copy);
-        assertEquals(branch.hashCode(), copy.hashCode());
+        for (String exp : new String[] { "/Image/15/name", "/15/name", "/name" }) {
+            assertEquals(exp, ptr.toString());
+            JsonPointer copy = jdkDeserialize(jdkSerialize(ptr));
+            assertNotSame(ptr, copy);
+            assertEquals(exp, copy.toString());
+            assertEquals(ptr, copy);
+            assertEquals(ptr.hashCode(), copy.hashCode());
+            ptr = ptr.tail();
+        }
 
-        JsonPointer leaf = branch.tail();
-        assertEquals("/name", leaf.toString());
-        ser = jdkSerialize(leaf);
-        copy = jdkDeserialize(ser);
-        assertEquals("/name", copy.toString());
-        assertEquals(leaf, copy);
-        assertEquals(leaf.hashCode(), copy.hashCode());
-    }
-
-    @Test
-    void pointerSerializationEmpty() throws Exception
-    {
         // and then verify that "empty" instance gets canonicalized
         final JsonPointer emptyP = JsonPointer.empty();
-        byte[] ser = jdkSerialize(emptyP);
-        JsonPointer result = jdkDeserialize(ser);
-        assertSame(emptyP, result,
+        assertSame(emptyP, jdkDeserialize(jdkSerialize(emptyP)),
                 "Should get same 'empty' instance when JDK serialize+deserialize");
     }
 

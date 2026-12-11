@@ -43,6 +43,23 @@ JSON library.
   `[` or `{`
  (reported by @yppp)
  (fix by @akasakariko)
+#1857: Speed up `float`/`double` writing with `USE_FAST_DOUBLE_WRITER`: fast path
+  for short decimals, faster digit output for byte-backed generators
+ (suggested by @plokhotnyuk)
+ (contributed by @pjfanning, w/ Claude code)
+#1861: Non-blocking parser returns `NOT_AVAILABLE` after `endOfInput()` for
+  content ending mid-token
+ (reported, fix by @ubeddulla)
+#1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space
+  positions (within Arrays/Objects, in/after comments, past input buffer boundary)
+ (contributed by @ubeddulla)
+#1867: `JsonGeneratorDelegate` does not delegate `writeRawValue(SerializableString)`,
+  `copyCurrentXxxExact()`, `writeBinary()` methods
+  (also: subclasses overriding only `writeRawValue(String)` or `writeBinary(Base64Variant, ...)`
+  no longer see calls to `writeRawValue(SerializableString)` or `writeBinary()` without variant)
+ (fix by @cowtowncoder, w/ Claude code)
+#1869: `JsonParserDelegate` does not delegate `releaseBuffered()`
+ (fix by @cowtowncoder, w/ Claude code)
 
 3.3.1 (not yet released)
 
@@ -70,6 +87,11 @@ JSON library.
  (contributed by @ubeddulla)
 #1851: Make `BinaryNameMatcher` long-name hash consistent with `ByteQuadsCanonicalizer`
  (contributed by @pjfanning)
+#1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
+ (contributed by @ubeddulla)
+#1866: Non-blocking `nextNameMatch()` returns `MATCH_END_OBJECT` on `NOT_AVAILABLE`
+  after nested Object end
+ (contributed by @ubeddulla)
 
 3.3.0 (07-Nov-2026)
 

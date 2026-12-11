@@ -4,24 +4,28 @@ import java.io.*;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
-import java.util.Collection;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.UnaryOperator;
 
+import org.assertj.core.api.ThrowingConsumer;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
-import tools.jackson.core.JsonPointer;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.JsonTokenId;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.ObjectWriteContext;
+import tools.jackson.core.SerializableString;
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.StreamReadFeature;
+import tools.jackson.core.StreamWriteCapability;
 import tools.jackson.core.StreamWriteConstraints;
 import tools.jackson.core.StreamWriteFeature;
-import tools.jackson.core.TreeNode;
 import tools.jackson.core.filter.FilteringParserDelegate;
 import tools.jackson.core.filter.TokenFilter;
+import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.JsonParser.NumberType;
 import tools.jackson.core.JsonParser.NumberTypeFP;
 import tools.jackson.core.json.JsonFactory;
@@ -34,104 +38,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DelegatesTest extends JacksonCoreTestBase
 {
-    static class POJO {
-        public int x = 3;
-    }
-
-    static class BogusTree implements TreeNode {
-        @Override
-        public JsonToken asToken() {
-            return null;
-        }
-
-        @Override
-        public NumberType numberType() {
-            return null;
-        }
-
-        @Override
-        public int size() {
-            return 0;
-        }
-
-        @Override
-        public boolean isValueNode() {
-            return false;
-        }
-
-        @Override
-        public boolean isContainer() {
-            return false;
-        }
-
-        @Override
-        public boolean isMissingNode() {
-            return false;
-        }
-
-        @Override
-        public boolean isEmbeddedValue() {
-            return false;
-        }
-
-        @Override
-        public boolean isArray() {
-            return false;
-        }
-
-        @Override
-        public boolean isObject() {
-            return false;
-        }
-
-        @Override
-        public boolean isNull() {
-            return false;
-        }
-
-        @Override
-        public TreeNode get(String fieldName) {
-            return null;
-        }
-
-        @Override
-        public TreeNode get(int index) {
-            return null;
-        }
-
-        @Override
-        public TreeNode path(String fieldName) {
-            return null;
-        }
-
-        @Override
-        public TreeNode path(int index) {
-            return null;
-        }
-
-        @Override
-        public Collection<String> propertyNames() {
-            return null;
-        }
-
-        @Override
-        public TreeNode at(JsonPointer ptr) {
-            return null;
-        }
-
-        @Override
-        public TreeNode at(String jsonPointerExpression) {
-            return null;
-        }
-
-        @Override
-        public JsonParser traverse(ObjectReadContext readCtxt) {
-            return null;
-        }
-    }
-
-    private final JsonFactory JSON_F = new JsonFactory();
-
     /**
      * Test default, non-overridden parser delegate.
      */
@@ -256,7 +162,7 @@ class DelegatesTest extends JacksonCoreTestBase
 
         for (boolean filtering : new boolean[] { false, true }) {
             // byte-based input
-            try (JsonParser p = _wrapParser(JSON_F.createParser(ObjectReadContext.empty(),
+            try (JsonParser p = _wrapParser(JSON_FACTORY.createParser(ObjectReadContext.empty(),
                     new ByteArrayInputStream(utf8Bytes(DOC))), filtering)) {
                 _readOneElementArray(p);
                 assertEquals(-1, p.releaseBuffered(new StringWriter()));
@@ -265,7 +171,7 @@ class DelegatesTest extends JacksonCoreTestBase
                 assertEquals(TRAILING, bytes.toString(StandardCharsets.UTF_8));
             }
             // char-based input
-            try (JsonParser p = _wrapParser(JSON_F.createParser(ObjectReadContext.empty(),
+            try (JsonParser p = _wrapParser(JSON_FACTORY.createParser(ObjectReadContext.empty(),
                     new StringReader(DOC)), filtering)) {
                 _readOneElementArray(p);
                 assertEquals(-1, p.releaseBuffered(new ByteArrayOutputStream()));
@@ -299,7 +205,7 @@ class DelegatesTest extends JacksonCoreTestBase
         final String TOKEN ="foo";
 
         StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator g0 = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
         JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
 
         // Basic capabilities for parser:
@@ -308,19 +214,39 @@ class DelegatesTest extends JacksonCoreTestBase
         assertFalse(del.canWriteTypeId());
         assertFalse(del.canWriteComments());
         assertEquals(g0.version(), del.version());
+        assertSame(g0.streamWriteCapabilities(), del.streamWriteCapabilities());
+        for (StreamWriteCapability cap : StreamWriteCapability.values()) {
+            assertEquals(g0.has(cap), del.has(cap), "Capability " + cap + " should match");
+        }
 
         // configuration
         assertFalse(del.isEnabled(StreamWriteFeature.IGNORE_UNKNOWN));
         assertSame(g0, del.delegate());
+        assertEquals(g0.getHighestNonEscapedChar(), del.getHighestNonEscapedChar());
+        assertEquals(g0.getCharacterEscapes(), del.getCharacterEscapes());
+        assertEquals(g0.getPrettyPrinter(), del.getPrettyPrinter());
+        assertEquals(g0.streamWriteFeatures(), del.streamWriteFeatures());
+        assertSame(g0.objectWriteContext(), del.objectWriteContext());
+        assertSame(g0.streamWriteOutputTarget(), del.streamWriteOutputTarget());
+
+        assertFalse(del.isEnabled(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN));
+        assertSame(del, del.configure(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN, true),
+                "configure() should return the delegate, not the underlying generator");
+        assertTrue(del.isEnabled(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN));
+        assertTrue(g0.isEnabled(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN));
+        del.configure(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN, false);
 
         // initial state
         assertNull(del.getSchema());
+        assertSame(g0.streamWriteContext(), del.streamWriteContext());
 
         del.writeStartArray();
 
         assertEquals(1, del.streamWriteOutputBuffered());
+        assertSame(g0.streamWriteContext(), del.streamWriteContext());
 
         del.writeNumber(13);
+        assertEquals(g0.streamWriteOutputBuffered(), del.streamWriteOutputBuffered());
         del.writeNumber(BigInteger.ONE);
         del.writeNumber(new BigDecimal(0.5));
         del.writeNumber("137");
@@ -340,9 +266,14 @@ class DelegatesTest extends JacksonCoreTestBase
         del.writeStartArray(0);
         del.writeEndArray();
 
+        del.flush();
+        assertFalse(del.isClosed());
+        assertFalse(g0.isClosed());
+        // Should be flushed to output
+        assertTrue(sw.toString().startsWith("[13,"));
+
         del.writeEndArray();
 
-        del.flush();
         del.close();
         assertTrue(del.isClosed());
         assertTrue(g0.isClosed());
@@ -351,59 +282,150 @@ class DelegatesTest extends JacksonCoreTestBase
         g0.close();
     }
 
+    // Verify that all write methods return the delegate (this), not the underlying generator
     @Test
-    void generatorDelegateArrays() throws IOException
+    void generatorDelegateReturnValues() throws IOException
     {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
+        assertEquals("[1,\"test\",true,null] {\"field\":2}", _write(true, del -> {
+            assertSame(del, del.writeStartArray());
+            assertSame(del, del.writeNumber(1));
+            assertSame(del, del.writeString("test"));
+            assertSame(del, del.writeBoolean(true));
+            assertSame(del, del.writeNull());
+            assertSame(del, del.writeEndArray());
 
-        final Object MARKER = new Object();
-        del.writeStartArray(MARKER);
-        assertSame(MARKER, del.currentValue());
-
-        del.writeArray(new int[] { 1, 2, 3 }, 0, 3);
-        del.writeArray(new long[] { 1, 123456, 2 }, 1, 1);
-        del.writeArray(new double[] { 0.25, 0.5, 0.75 }, 0, 2);
-        del.writeArray(new String[] { "Aa", "Bb", "Cc" }, 1, 2);
-
-        del.close();
-        assertEquals("[[1,2,3],[123456],[0.25,0.5],[\"Bb\",\"Cc\"]]", sw.toString());
-
-        g0.close();
+            assertSame(del, del.writeStartObject());
+            assertSame(del, del.writeName("field"));
+            assertSame(del, del.writeNumber(2));
+            assertSame(del, del.writeEndObject());
+        }));
     }
 
     @Test
-    void generatorDelegateComments() throws IOException
+    void generatorDelegateWriteMethods() throws IOException
     {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
         final Object MARKER = new Object();
-        del.writeStartArray(MARKER, 5);
-        assertSame(MARKER, del.currentValue());
+        assertEquals("[[1,2,3],[123456],[0.25,0.5],[\"Bb\",\"Cc\"]]", _write(true, del -> {
+            del.writeStartArray(MARKER);
+            assertSame(MARKER, del.currentValue());
 
-        del.writeNumber((short) 1);
-        del.writeNumber(12L);
-        del.writeNumber(0.25);
-        del.writeNumber(0.5f);
+            del.writeArray(new int[] { 1, 2, 3 }, 0, 3);
+            del.writeArray(new long[] { 1, 123456, 2 }, 1, 1);
+            del.writeArray(new double[] { 0.25, 0.5, 0.75 }, 0, 2);
+            del.writeArray(new String[] { "Aa", "Bb", "Cc" }, 1, 2);
+        }));
 
-        del.writeRawValue("/*foo*/");
-        del.writeRaw("  ");
+        assertEquals("[1,12,0.25,0.5,/*foo*/  ]", _write(true, del -> {
+            del.writeStartArray(MARKER, 5);
+            assertSame(MARKER, del.currentValue());
 
-        del.close();
-        assertEquals("[1,12,0.25,0.5,/*foo*/  ]", sw.toString());
+            del.writeNumber((short) 1);
+            del.writeNumber(12L);
+            del.writeNumber(0.25);
+            del.writeNumber(0.5f);
 
-        g0.close();
+            del.writeRawValue("/*foo*/");
+            del.writeRaw("  ");
+        }));
+
+        assertEquals("[1,2,3,4,5.0,6.0,7.5,8,123]", _write(true, del -> {
+            del.writeStartArray();
+            del.writeNumber((short) 1);
+            del.writeNumber(2);
+            del.writeNumber(3L);
+            del.writeNumber(BigInteger.valueOf(4));
+            del.writeNumber(5.0);
+            del.writeNumber(6.0f);
+            del.writeNumber(new BigDecimal("7.5"));
+            del.writeNumber("8");
+            del.writeNumber("123".toCharArray(), 0, 3);
+            del.writeEndArray();
+        }));
+
+        assertEquals("[\"test\",\"hello\",\"serialized\",\"AgME\"]", _write(true, del -> {
+            del.writeStartArray();
+            del.writeString("test");
+            del.writeString("hello world".toCharArray(), 0, 5);
+            del.writeString(new SerializedString("serialized"));
+            del.writeBinary(new byte[] { 1, 2, 3, 4, 5 }, 1, 3);
+            del.writeEndArray();
+        }));
+
+        assertEquals("[123,456,abc]", _write(true, del -> {
+            del.writeStartArray();
+            del.writeRaw("123");
+            del.writeRaw(',');
+            del.writeRaw("456789", 0, 3);
+            del.writeRaw(',');
+            del.writeRaw("abc".toCharArray(), 0, 3);
+            del.writeEndArray();
+        }));
+
+        // Omitted property should not appear in output
+        assertEquals("{\"field1\":1,\"field2\":\"value\"}", _write(true, del -> {
+            del.writeStartObject();
+            del.writeName("field1");
+            del.writeNumber(1);
+            assertSame(del, del.writeOmittedProperty("omitted"));
+            del.writeName(new SerializedString("field2"));
+            del.writeString("value");
+            del.writeEndObject();
+        }));
+
+        // null POJO, tree should write null
+        assertEquals("[null,null]", _write(true, del -> {
+            del.writeStartArray();
+            del.writePOJO(null);
+            del.writeTree(null);
+            del.writeEndArray();
+        }));
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        JsonGenerator g0 = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), out);
+        try (JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0)) {
+            del.writeStartArray();
+            byte[] utf8 = utf8Bytes("hello");
+            del.writeUTF8String(utf8, 0, utf8.length);
+            del.writeEndArray();
+        }
+        assertEquals("[\"hello\"]", out.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void generatorDelegateSetCharacterEscapes() throws IOException
+    {
+        // Built at runtime since javac decodes "\\u" escapes before lexing
+        final String value = "a" + ((char) 0x2028) + "b";
+
+        assertEquals("[\"a\\u2028b\"]", _write(true, del -> {
+            assertSame(del, del.setCharacterEscapes(JsonpCharacterEscapes.instance()));
+            assertSame(JsonpCharacterEscapes.instance(), del.getCharacterEscapes());
+
+            del.writeStartArray();
+            del.writeString(value);
+            del.writeEndArray();
+        }));
+    }
+
+    @Test
+    void generatorDelegateStreamWriteConstraints() throws IOException
+    {
+        JsonFactory f = JsonFactory.builder()
+                .streamWriteConstraints(StreamWriteConstraints.builder()
+                        .maxNestingDepth(7).build())
+                .build();
+        try (JsonGeneratorDelegate del = new JsonGeneratorDelegate(
+                f.createGenerator(ObjectWriteContext.empty(), new StringWriter()))) {
+            assertEquals(7, del.streamWriteConstraints().getMaxNestingDepth());
+        }
     }
 
     @Test
     void delegateCopyMethods() throws IOException
     {
-        JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), "[123,[true,false]]");
+        JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), "[123,[true,false]]");
         StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGenerator g0 = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
         JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
 
         assertToken(JsonToken.START_ARRAY, p.nextToken());
@@ -425,9 +447,9 @@ class DelegatesTest extends JacksonCoreTestBase
     @Test
     void notDelegateCopyMethods() throws IOException
     {
-        JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), "[{\"a\":[1,2,{\"b\":3}],\"c\":\"d\"},{\"e\":false},null]");
+        JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), "[{\"a\":[1,2,{\"b\":3}],\"c\":\"d\"},{\"e\":false},null]");
         StringWriter sw = new StringWriter();
-        JsonGenerator g = new JsonGeneratorDelegate(JSON_F.createGenerator(ObjectWriteContext.empty(), sw), false) {
+        JsonGenerator g = new JsonGeneratorDelegate(JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw), false) {
             @Override
             public JsonGenerator writeName(String name) {
                 super.writeName(name+"-test");
@@ -444,410 +466,112 @@ class DelegatesTest extends JacksonCoreTestBase
         g.close();
     }
 
+    // [core#1867]: methods with default implementations in JsonGenerator must
+    // reach overrides of the wrapped generator; with "delegateCopyMethods"
+    // disabled, copy methods are handled locally, the rest still delegated
     @Test
-    void generatorDelegateWriteString() throws IOException
+    void delegateMethodsWithDefaultImpls1867() throws Exception
     {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
+        final List<String> nonCopyCalls = List.of(
+                "writeRawValue(SerializableString)",
+                "writeBinary(byte[])",
+                "writeBinary(byte[],int,int)",
+                "writeBinary(InputStream,int)");
+        for (boolean delegateCopy : new boolean[] { true, false }) {
+            List<String> calls = new ArrayList<>();
+            assertEquals(a2q("[true,'AQID','Ag==','AQID',1.25,{'a':2.50}]"),
+                    _write(delegateCopy, g -> new RecordingGenerator(g, calls), del -> {
+                final byte[] bytes = new byte[] { 1, 2, 3 };
+                del.writeStartArray();
+                del.writeRawValue(new SerializedString("true"));
+                del.writeBinary(bytes);
+                del.writeBinary(bytes, 1, 1);
+                del.writeBinary(new ByteArrayInputStream(bytes), bytes.length);
 
-        del.writeStartArray();
-
-        // writeString(String)
-        del.writeString("test");
-
-        // writeString(char[], int, int)
-        char[] chars = "hello world".toCharArray();
-        del.writeString(chars, 0, 5);
-
-        // writeString(SerializableString)
-        del.writeString(new tools.jackson.core.io.SerializedString("serialized"));
-
-        del.writeEndArray();
-        del.close();
-
-        assertEquals("[\"test\",\"hello\",\"serialized\"]", sw.toString());
-        g0.close();
+                try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(),
+                        "[1.25,{\"a\":2.50}]")) {
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    del.copyCurrentEventExact(p);
+                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+                    del.copyCurrentStructureExact(p);
+                }
+                del.writeEndArray();
+            }));
+            List<String> exp = new ArrayList<>(nonCopyCalls);
+            if (delegateCopy) {
+                exp.add("copyCurrentEventExact");
+                exp.add("copyCurrentStructureExact");
+            }
+            assertEquals(exp, calls, "delegateCopyMethods=" + delegateCopy);
+        }
     }
 
-    @Test
-    void generatorDelegateWriteBinary() throws IOException
+    // Wrapped generator that records calls to methods of interest
+    static class RecordingGenerator extends JsonGeneratorDelegate
     {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
+        final List<String> calls;
 
-        del.writeStartArray();
-
-        byte[] data = new byte[] { 1, 2, 3, 4, 5 };
-        del.writeBinary(data, 1, 3);
-
-        del.writeEndArray();
-        del.close();
-
-        // Binary should be base64 encoded
-        assertNotNull(sw.toString());
-        assertTrue(sw.toString().contains("[\""));
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateWriteRaw() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        del.writeStartArray();
-
-        // writeRaw(String)
-        del.writeRaw("123");
-        del.writeRaw(',');
-
-        // writeRaw(String, int, int)
-        del.writeRaw("456789", 0, 3);
-        del.writeRaw(',');
-
-        // writeRaw(char[], int, int)
-        char[] chars = "abc".toCharArray();
-        del.writeRaw(chars, 0, 3);
-
-        del.writeEndArray();
-        del.close();
-
-        assertEquals("[123,456,abc]", sw.toString());
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateWriteName() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        del.writeStartObject();
-
-        // writeName(String)
-        del.writeName("field1");
-        del.writeNumber(1);
-
-        // writeName(SerializableString)
-        del.writeName(new tools.jackson.core.io.SerializedString("field2"));
-        del.writeString("value");
-
-        del.writeEndObject();
-        del.close();
-
-        assertEquals("{\"field1\":1,\"field2\":\"value\"}", sw.toString());
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateConfigure() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        assertFalse(del.isEnabled(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN));
-
-        JsonGenerator result = del.configure(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN, true);
-        assertSame(del, result, "configure() should return the delegate, not the underlying generator");
-
-        assertTrue(del.isEnabled(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN));
-        assertTrue(g0.isEnabled(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN));
-
-        del.close();
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateReturnValues() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        // Verify that all write methods return the delegate (this), not the underlying generator
-        assertSame(del, del.writeStartArray());
-        assertSame(del, del.writeNumber(1));
-        assertSame(del, del.writeString("test"));
-        assertSame(del, del.writeBoolean(true));
-        assertSame(del, del.writeNull());
-        assertSame(del, del.writeEndArray());
-
-        assertSame(del, del.writeStartObject());
-        assertSame(del, del.writeName("field"));
-        assertSame(del, del.writeNumber(2));
-        assertSame(del, del.writeEndObject());
-
-        del.close();
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateCapabilities() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        // Test capability methods
-        assertSame(g0.streamWriteCapabilities(), del.streamWriteCapabilities());
-
-        // Test has() method for various capabilities
-        for (tools.jackson.core.StreamWriteCapability cap : tools.jackson.core.StreamWriteCapability.values()) {
-            assertEquals(g0.has(cap), del.has(cap), "Capability " + cap + " should match");
+        RecordingGenerator(JsonGenerator g, List<String> calls) {
+            super(g);
+            this.calls = calls;
         }
 
-        del.close();
-        g0.close();
+        @Override
+        public JsonGenerator writeRawValue(SerializableString text) {
+            calls.add("writeRawValue(SerializableString)");
+            return super.writeRawValue(text);
+        }
+
+        @Override
+        public JsonGenerator writeBinary(byte[] data, int offset, int len) {
+            calls.add("writeBinary(byte[],int,int)");
+            return super.writeBinary(data, offset, len);
+        }
+
+        @Override
+        public JsonGenerator writeBinary(byte[] data) {
+            calls.add("writeBinary(byte[])");
+            return super.writeBinary(data);
+        }
+
+        @Override
+        public int writeBinary(InputStream data, int dataLength) {
+            calls.add("writeBinary(InputStream,int)");
+            return super.writeBinary(data, dataLength);
+        }
+
+        @Override
+        public void copyCurrentEventExact(JsonParser p) {
+            calls.add("copyCurrentEventExact");
+            super.copyCurrentEventExact(p);
+        }
+
+        @Override
+        public void copyCurrentStructureExact(JsonParser p) {
+            calls.add("copyCurrentStructureExact");
+            super.copyCurrentStructureExact(p);
+        }
     }
 
-    @Test
-    void generatorDelegateContexts() throws IOException
+    private String _write(boolean delegateCopyMethods,
+            ThrowingConsumer<JsonGeneratorDelegate> body) throws IOException
     {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        // streamWriteContext should be delegated
-        assertSame(g0.streamWriteContext(), del.streamWriteContext());
-
-        del.writeStartArray();
-        assertSame(g0.streamWriteContext(), del.streamWriteContext());
-
-        // objectWriteContext should be delegated
-        assertSame(g0.objectWriteContext(), del.objectWriteContext());
-
-        del.close();
-        g0.close();
+        return _write(delegateCopyMethods, g -> g, body);
     }
 
-    @Test
-    void generatorDelegateOutputInfo() throws IOException
+    // Writes using a delegate over a String-backed generator (optionally wrapped
+    // first), checks that closing the delegate closes the generator
+    private String _write(boolean delegateCopyMethods, UnaryOperator<JsonGenerator> wrapper,
+            ThrowingConsumer<JsonGeneratorDelegate> body) throws IOException
     {
         StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        // streamWriteOutputTarget should be delegated
-        assertSame(g0.streamWriteOutputTarget(), del.streamWriteOutputTarget());
-
-        del.writeStartArray();
-        del.writeNumber(123);
-
-        // streamWriteOutputBuffered should be delegated
-        assertEquals(g0.streamWriteOutputBuffered(), del.streamWriteOutputBuffered());
-
-        del.close();
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateWritePOJOWithDelegation() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0, true); // delegateCopyMethods = true
-
-        del.writeStartArray();
-
-        // null POJO should write null (works regardless of delegateCopyMethods)
-        del.writePOJO(null);
-
-        del.writeEndArray();
-        del.close();
-
-        assertEquals("[null]", sw.toString());
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateWriteTreeWithDelegation() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0, true); // delegateCopyMethods = true
-
-        del.writeStartArray();
-
-        // null tree should write null
-        del.writeTree(null);
-
-        del.writeEndArray();
-        del.close();
-
-        assertEquals("[null]", sw.toString());
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateNumberVariations() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        del.writeStartArray();
-
-        // Test all number writing variations
-        del.writeNumber((short) 1);
-        del.writeNumber(2);
-        del.writeNumber(3L);
-        del.writeNumber(BigInteger.valueOf(4));
-        del.writeNumber(5.0);
-        del.writeNumber(6.0f);
-        del.writeNumber(new BigDecimal("7.5"));
-        del.writeNumber("8");
-
-        // writeNumber(char[], int, int)
-        char[] numChars = "123".toCharArray();
-        del.writeNumber(numChars, 0, 3);
-
-        del.writeEndArray();
-        del.close();
-
-        assertEquals("[1,2,3,4,5.0,6.0,7.5,8,123]", sw.toString());
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateGettersAndSetters() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        // Test various getter methods
-        assertEquals(g0.getHighestNonEscapedChar(), del.getHighestNonEscapedChar());
-        assertEquals(g0.getCharacterEscapes(), del.getCharacterEscapes());
-        assertEquals(g0.getPrettyPrinter(), del.getPrettyPrinter());
-        assertEquals(g0.streamWriteFeatures(), del.streamWriteFeatures());
-
-        del.close();
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateSetCharacterEscapes() throws IOException
-    {
-        // Built at runtime since javac decodes "\\u" escapes before lexing
-        final String value = "a" + ((char) 0x2028) + "b";
-
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        assertSame(del, del.setCharacterEscapes(JsonpCharacterEscapes.instance()));
-        assertSame(JsonpCharacterEscapes.instance(), del.getCharacterEscapes());
-
-        del.writeStartArray();
-        del.writeString(value);
-        del.writeEndArray();
-        del.close();
-
-        assertEquals("[\"a\\u2028b\"]", sw.toString());
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateStreamWriteConstraints() throws IOException
-    {
-        JsonFactory f = JsonFactory.builder()
-                .streamWriteConstraints(StreamWriteConstraints.builder()
-                        .maxNestingDepth(7).build())
-                .build();
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = f.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        assertEquals(7, del.streamWriteConstraints().getMaxNestingDepth());
-
-        del.close();
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateFlushBehavior() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        del.writeStartArray();
-        del.writeNumber(1);
-
-        assertFalse(del.isClosed());
-
-        del.flush();
-        assertFalse(del.isClosed());
-        assertFalse(g0.isClosed());
-
-        // Should be flushed to output
-        assertTrue(sw.toString().startsWith("["));
-
+        JsonGenerator g0 = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
+        JsonGeneratorDelegate del = new JsonGeneratorDelegate(wrapper.apply(g0), delegateCopyMethods);
+        body.accept(del);
         del.close();
         assertTrue(del.isClosed());
         assertTrue(g0.isClosed());
-
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateUTF8Methods() throws IOException
-    {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), out);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        del.writeStartArray();
-
-        byte[] utf8 = "hello".getBytes("UTF-8");
-        del.writeUTF8String(utf8, 0, utf8.length);
-
-        del.writeEndArray();
-        del.close();
-
-        String result = out.toString("UTF-8");
-        assertEquals("[\"hello\"]", result);
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateAccess() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        // Test delegate() method
-        assertSame(g0, del.delegate());
-
-        del.close();
-        g0.close();
-    }
-
-    @Test
-    void generatorDelegateWriteOmittedProperty() throws IOException
-    {
-        StringWriter sw = new StringWriter();
-        JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-
-        del.writeStartObject();
-        del.writeName("visible");
-        del.writeNumber(1);
-
-        // writeOmittedProperty should be delegated
-        assertSame(del, del.writeOmittedProperty("omitted"));
-
-        del.writeEndObject();
-        del.close();
-
-        // Omitted property should not appear in output
-        assertEquals("{\"visible\":1}", sw.toString());
-        g0.close();
+        return sw.toString();
     }
 }

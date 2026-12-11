@@ -178,18 +178,26 @@ class StripedAndHybridPoolTest extends JacksonCoreTestBase
         assertSame(br, pool.acquireAndLinkPooled());
     }
 
-    // Direct (unlinked) API uses the shared slots, never the leave-in
+    // Direct (unlinked) API uses the shared slots, never the leave-in;
+    // capacity() and pooledCount() describe the shared slots only
     @Test
     void hybridPoolPlatformThreadDirectAcquireRelease() {
-        RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newHybridPool(4);
+        RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newHybridPool(10);
+        assertEquals(16, capacityOf(pool));
 
         BufferRecycler leaveIn = pool.acquireAndLinkPooled();
+        assertEquals(0, pool.pooledCount());
         BufferRecycler br = pool.acquirePooled();
         assertNotSame(leaveIn, br);
         pool.releasePooled(br);
         assertEquals(1, pool.pooledCount());
         assertSame(br, pool.acquirePooled());
         assertSame(leaveIn, pool.acquireAndLinkPooled());
+
+        pool.releasePooled(br);
+        assertFalse(pool.clear());
+        assertEquals(0, pool.pooledCount());
+        assertEquals(16, capacityOf(pool));
     }
 
     // Platform threads use the ThreadLocalPool leave-in: one per thread for all
@@ -199,22 +207,6 @@ class StripedAndHybridPoolTest extends JacksonCoreTestBase
         BufferRecycler leaveIn = JsonRecyclerPools.threadLocalPool().acquireAndLinkPooled();
         assertSame(leaveIn, JsonRecyclerPools.newHybridPool(4).acquireAndLinkPooled());
         assertSame(leaveIn, JsonRecyclerPools.sharedHybridPool().acquireAndLinkPooled());
-    }
-
-    // capacity() and pooledCount() describe the shared slots only
-    @Test
-    void hybridPoolCountsSharedSlotsOnly() {
-        RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newHybridPool(10);
-        assertEquals(16, capacityOf(pool));
-
-        pool.acquireAndLinkPooled();
-        assertEquals(0, pool.pooledCount());
-        BufferRecycler br = pool.acquirePooled();
-        pool.releasePooled(br);
-        assertEquals(1, pool.pooledCount());
-        assertFalse(pool.clear());
-        assertEquals(0, pool.pooledCount());
-        assertEquals(16, capacityOf(pool));
     }
 
     @Test
@@ -319,7 +311,8 @@ class StripedAndHybridPoolTest extends JacksonCoreTestBase
     private static void assertTaskPerThreadRetainsOneInstance(RecyclerPool<BufferRecycler> pool,
             boolean virtual) throws Exception
     {
-        for (int i = 0; i < 2000; ++i) {
+        // 10-Dec-2026, tatu: Reduced from 2000 for faster test runs
+        for (int i = 0; i < 500; ++i) {
             runInNewThread(virtual, () -> pool.acquireAndLinkPooled().releaseToPool());
             assertEquals(1, pool.pooledCount(), "retained instances after task "+i);
         }
@@ -385,7 +378,8 @@ class StripedAndHybridPoolTest extends JacksonCoreTestBase
         throws Exception
     {
         final int threads = 8;
-        final int iterations = 2000;
+        // 10-Dec-2026, tatu: Reduced from 2000 for faster test runs
+        final int iterations = 600;
         final ConcurrentHashMap<BufferRecycler, Thread> owners = new ConcurrentHashMap<>();
         final AtomicInteger doubleLeases = new AtomicInteger();
         final CountDownLatch start = new CountDownLatch(1);

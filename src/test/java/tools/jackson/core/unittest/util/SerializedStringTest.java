@@ -66,21 +66,14 @@ class SerializedStringTest
     }
 
     @Test
-    void testAppendQuotedUTF8() throws IOException {
-        SerializedString sstr = new SerializedString(QUOTED);
-        assertEquals(QUOTED, sstr.getValue());
-        final byte[] buffer = new byte[100];
-        final int len = sstr.appendQuotedUTF8(buffer, 3);
-        assertEquals("\\\\\\\"quo\\\\\\\\ted\\\\\\\"", new String(buffer, 3, len));
-    }
-
-    @Test
-    void testJdkSerialize() throws IOException {
-        final byte[] bytes = jdkSerialize(new SerializedString(QUOTED));
-        SerializedString sstr = jdkDeserialize(bytes);
-        assertEquals(QUOTED, sstr.getValue());
-        final byte[] buffer = new byte[100];
-        final int len = sstr.appendQuotedUTF8(buffer, 3);
-        assertEquals("\\\\\\\"quo\\\\\\\\ted\\\\\\\"", new String(buffer, 3, len));
+    void testAppendQuotedUTF8AndJdkSerialize() throws IOException {
+        final SerializedString orig = new SerializedString(QUOTED);
+        final SerializedString deser = jdkDeserialize(jdkSerialize(orig));
+        for (SerializedString sstr : new SerializedString[] { orig, deser }) {
+            assertEquals(QUOTED, sstr.getValue());
+            final byte[] buffer = new byte[100];
+            final int len = sstr.appendQuotedUTF8(buffer, 3);
+            assertEquals("\\\\\\\"quo\\\\\\\\ted\\\\\\\"", new String(buffer, 3, len));
+        }
     }
 }

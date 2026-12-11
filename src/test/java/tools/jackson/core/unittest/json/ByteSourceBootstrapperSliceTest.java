@@ -3,7 +3,6 @@ package tools.jackson.core.unittest.json;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 
@@ -22,30 +21,14 @@ class ByteSourceBootstrapperSliceTest extends JacksonCoreTestBase
 {
     private final static String BOM = "\uFEFF";
 
-    private final JsonFactory JSON_F = newStreamFactory();
-
     @Test
-    void utf16BESliceNotReadPastEnd() throws Exception
+    void utf16SliceNotReadPastEnd() throws Exception
     {
-        _testSliceNotReadPastEnd(JSON_F, StandardCharsets.UTF_16BE, "");
-    }
-
-    @Test
-    void utf16BEWithBOMSliceNotReadPastEnd() throws Exception
-    {
-        _testSliceNotReadPastEnd(JSON_F, StandardCharsets.UTF_16BE, BOM);
-    }
-
-    @Test
-    void utf16LESliceNotReadPastEnd() throws Exception
-    {
-        _testSliceNotReadPastEnd(JSON_F, StandardCharsets.UTF_16LE, "");
-    }
-
-    @Test
-    void utf16LEWithBOMSliceNotReadPastEnd() throws Exception
-    {
-        _testSliceNotReadPastEnd(JSON_F, StandardCharsets.UTF_16LE, BOM);
+        for (Charset cs : new Charset[] { StandardCharsets.UTF_16BE, StandardCharsets.UTF_16LE }) {
+            for (String prefix : new String[] { "", BOM }) {
+                _testSliceNotReadPastEnd(JSON_FACTORY, cs, prefix);
+            }
+        }
     }
 
     // UTF-8 only goes through Reader if canonicalization is disabled
@@ -61,10 +44,8 @@ class ByteSourceBootstrapperSliceTest extends JacksonCoreTestBase
     private void _testSliceNotReadPastEnd(JsonFactory f, Charset cs, String prefix) throws Exception
     {
         // Incomplete document in slice; remainder is outside of it
-        final char[] padding = new char[9000];
-        Arrays.fill(padding, ' ');
         final byte[] pre = "[0,".getBytes(cs);
-        final byte[] slice = (prefix + "[" + new String(padding) + "1").getBytes(cs);
+        final byte[] slice = (prefix + "[" + " ".repeat(9000) + "1").getBytes(cs);
         final ByteArrayOutputStream buf = new ByteArrayOutputStream();
         buf.write(pre);
         buf.write(slice);

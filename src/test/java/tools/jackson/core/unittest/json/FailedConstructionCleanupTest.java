@@ -11,23 +11,35 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.*;
 import tools.jackson.core.base.BinaryTSFactory;
 import tools.jackson.core.base.DecorableTSFactory;
+import tools.jackson.core.exc.StreamConstraintsException;
+import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.io.ContentReference;
 import tools.jackson.core.io.IOContext;
 import tools.jackson.core.io.OutputDecorator;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonFactoryBuilder;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
+import tools.jackson.core.util.BufferRecycler;
 import tools.jackson.core.util.JsonGeneratorDecorator;
 import tools.jackson.core.util.JsonGeneratorDelegate;
+import tools.jackson.core.util.JsonRecyclerPools;
+import tools.jackson.core.util.RecyclerPool;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Tests to verify that streams Jackson itself opens for {@link File} /
- * {@link java.nio.file.Path} targets get closed if construction of generator
- * fails after opening.
+ * Tests to verify that resources get cleaned up if construction of parser or
+ * generator fails:
+ *<ul>
+ * <li>streams Jackson itself opens for {@link File} / {@link java.nio.file.Path}
+ *   targets get closed if construction of generator fails after opening
+ *  </li>
+ * <li>{@link BufferRecycler} leased by {@link IOContext} gets returned to the pool
+ *   (context is otherwise only released when parser/generator that owns it is closed)
+ *  </li>
+ *</ul>
  */
-class FailedGeneratorConstructionCloseTest extends JacksonCoreTestBase
+class FailedConstructionCleanupTest extends JacksonCoreTestBase
 {
     static class CloseTrackingOutputStream extends FilterOutputStream {
         public boolean closed;
@@ -125,7 +137,8 @@ class FailedGeneratorConstructionCloseTest extends JacksonCoreTestBase
 
     /**
      * Factory that fails the way format backends can (say, when schema
-     * validation fails), that is, after source/target has been opened.
+     * validation fails), that is, after source/target (and {@link IOContext})
+     * has been opened.
      */
     static class FailingFactory extends JsonFactory {
         private static final long serialVersionUID = 1L;
@@ -150,6 +163,12 @@ class FailedGeneratorConstructionCloseTest extends JacksonCoreTestBase
             CloseTrackingOutputStream out = new CloseTrackingOutputStream(super._pathOutputStream(p));
             outputs.add(out);
             return out;
+        }
+
+        @Override
+        protected JsonParser _createParser(ObjectReadContext readCtxt, IOContext ioCtxt,
+                InputStream in) throws JacksonException {
+            throw new IllegalStateException("Test-induced construction failure");
         }
 
         @Override
@@ -341,196 +360,127 @@ class FailedGeneratorConstructionCloseTest extends JacksonCoreTestBase
         }
     }
 
-    private File _tempFile() throws IOException {
-        File f = File.createTempFile("jackson-core-test", ".json");
-        f.deleteOnExit();
-        Files.write(f.toPath(), utf8Bytes("{\"a\":1}"));
-        return f;
+    private final static JsonEncoding[] ENCODINGS = new JsonEncoding[] {
+            JsonEncoding.UTF8, JsonEncoding.UTF16_BE };
+
+    /*
+    /**********************************************************************
+    /* Test methods, closing of opened outputs
+    /**********************************************************************
+     */
+
+    @Test
+    void closesOutputStreamOnFailedGeneratorConstruction() throws Exception
+    {
+        for (Object dst : _targets()) {
+            for (JsonEncoding enc : ENCODINGS) {
+                FailingFactory f = new FailingFactory();
+                assertThrows(IllegalStateException.class,
+                        () -> _createGenerator(f, dst, enc));
+                _verifyOneClosedOutput(f.outputs, enc+" / "+dst.getClass().getSimpleName());
+            }
+        }
     }
 
     @Test
-    void closesFileOutputStreamOnFailedGeneratorConstruction() throws Exception
+    void doesNotOpenOutputStreamOnContextCreationFailure() throws Exception
     {
-        for (JsonEncoding enc : new JsonEncoding[] { JsonEncoding.UTF8, JsonEncoding.UTF16_BE }) {
-            FailingFactory f = new FailingFactory();
+        for (Object dst : _targets()) {
+            ContextFailingFactory f = new ContextFailingFactory();
+            assertThrows(IllegalStateException.class,
+                    () -> _createGenerator(f, dst, JsonEncoding.UTF8));
+            _verifyNoOutputOpened(f.outputs);
+        }
+    }
+
+    // UTF-8 decorates OutputStream; UTF-16 Writer
+    @Test
+    void closesDecoratedOutputOnFailedGeneratorConstruction() throws Exception
+    {
+        for (JsonEncoding enc : ENCODINGS) {
+            TrackingOutputDecorator dec = new TrackingOutputDecorator();
+            FailingFactory f = new FailingFactory(JsonFactory.builder()
+                    .outputDecorator(dec));
             File dst = _tempFile();
+
             assertThrows(IllegalStateException.class,
                     () -> f.createGenerator(ObjectWriteContext.empty(), dst, enc));
-            _verifyOneClosedOutput(f.outputs, enc.toString());
+            _verifyOneClosedOutput(f.outputs);
+            if (enc == JsonEncoding.UTF8) {
+                assertEquals(1, dec.outputs.size());
+                assertTrue(dec.outputs.get(0).closed,
+                        "Decorated OutputStream should have been closed");
+            } else {
+                assertEquals(1, dec.writers.size());
+                assertTrue(dec.writers.get(0).closed,
+                        "Decorated Writer should have been closed");
+            }
         }
-    }
-
-    @Test
-    void closesPathOutputStreamOnFailedGeneratorConstruction() throws Exception
-    {
-        for (JsonEncoding enc : new JsonEncoding[] { JsonEncoding.UTF8, JsonEncoding.UTF16_BE }) {
-            FailingFactory f = new FailingFactory();
-            Path dst = _tempFile().toPath();
-            assertThrows(IllegalStateException.class,
-                    () -> f.createGenerator(ObjectWriteContext.empty(), dst, enc));
-            _verifyOneClosedOutput(f.outputs, enc.toString());
-        }
-    }
-
-    @Test
-    void doesNotOpenFileOutputStreamOnContextCreationFailure() throws Exception
-    {
-        ContextFailingFactory f = new ContextFailingFactory();
-        File dst = _tempFile();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyNoOutputOpened(f.outputs);
-    }
-
-    @Test
-    void doesNotOpenPathOutputStreamOnContextCreationFailure() throws Exception
-    {
-        ContextFailingFactory f = new ContextFailingFactory();
-        Path dst = _tempFile().toPath();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyNoOutputOpened(f.outputs);
-    }
-
-    @Test
-    void closesDecoratedFileOutputStreamOnFailedGeneratorConstruction() throws Exception
-    {
-        TrackingOutputDecorator dec = new TrackingOutputDecorator();
-        FailingFactory f = new FailingFactory(JsonFactory.builder()
-                .outputDecorator(dec));
-        File dst = _tempFile();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyOneClosedOutput(f.outputs);
-        assertEquals(1, dec.outputs.size());
-        assertTrue(dec.outputs.get(0).closed,
-                "Decorated OutputStream should have been closed");
-    }
-
-    @Test
-    void closesDecoratedFileWriterOnFailedGeneratorConstruction() throws Exception
-    {
-        TrackingOutputDecorator dec = new TrackingOutputDecorator();
-        FailingFactory f = new FailingFactory(JsonFactory.builder()
-                .outputDecorator(dec));
-        File dst = _tempFile();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF16_BE));
-        _verifyOneClosedOutput(f.outputs);
-        assertEquals(1, dec.writers.size());
-        assertTrue(dec.writers.get(0).closed,
-                "Decorated Writer should have been closed");
     }
 
     @Test
     void closesRawFileOutputStreamWhenDecoratedOutputCloseFails() throws Exception
     {
-        FailingCloseOutputDecorator dec = new FailingCloseOutputDecorator();
-        FailingFactory f = new FailingFactory(JsonFactory.builder()
-                .outputDecorator(dec));
-        File dst = _tempFile();
+        for (JsonEncoding enc : ENCODINGS) {
+            FailingCloseOutputDecorator dec = new FailingCloseOutputDecorator();
+            FailingFactory f = new FailingFactory(JsonFactory.builder()
+                    .outputDecorator(dec));
+            File dst = _tempFile();
 
-        IllegalStateException e = assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyOneClosedOutput(f.outputs);
-        assertEquals(1, dec.outputs.size());
-        assertTrue(dec.outputs.get(0).closeAttempted,
-                "Decorated OutputStream close should have been attempted");
-        _verifySuppressed(e, "Test-induced output close failure");
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> f.createGenerator(ObjectWriteContext.empty(), dst, enc));
+            _verifyOneClosedOutput(f.outputs);
+            if (enc == JsonEncoding.UTF8) {
+                assertEquals(1, dec.outputs.size());
+                assertTrue(dec.outputs.get(0).closeAttempted,
+                        "Decorated OutputStream close should have been attempted");
+                _verifySuppressed(e, "Test-induced output close failure");
+            } else {
+                assertEquals(1, dec.writers.size());
+                assertTrue(dec.writers.get(0).closeAttempted,
+                        "Decorated Writer close should have been attempted");
+                _verifySuppressed(e, "Test-induced writer close failure");
+            }
+        }
     }
 
     @Test
-    void closesRawFileOutputStreamWhenDecoratedWriterCloseFails() throws Exception
+    void closesOutputStreamOnGeneratorDecorationFailureWithAutoCloseTargetDisabled() throws Exception
     {
-        FailingCloseOutputDecorator dec = new FailingCloseOutputDecorator();
-        FailingFactory f = new FailingFactory(JsonFactory.builder()
-                .outputDecorator(dec));
-        File dst = _tempFile();
-
-        IllegalStateException e = assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF16_BE));
-        _verifyOneClosedOutput(f.outputs);
-        assertEquals(1, dec.writers.size());
-        assertTrue(dec.writers.get(0).closeAttempted,
-                "Decorated Writer close should have been attempted");
-        _verifySuppressed(e, "Test-induced writer close failure");
+        for (Object dst : _targets()) {
+            for (JsonEncoding enc : ENCODINGS) {
+                TrackingFactory f = new TrackingFactory(JsonFactory.builder()
+                        .configure(StreamWriteFeature.AUTO_CLOSE_TARGET, false)
+                        .addDecorator(new FailingGeneratorDecorator()));
+                assertThrows(IllegalStateException.class,
+                        () -> _createGenerator(f, dst, enc));
+                _verifyOneClosedOutput(f.outputs);
+            }
+        }
     }
 
     @Test
-    void closesFileOutputStreamOnGeneratorDecorationFailureWithAutoCloseTargetDisabled() throws Exception
+    void binaryClosesOutputStreamOnFailedGeneratorConstruction() throws Exception
     {
-        TrackingFactory f = new TrackingFactory(JsonFactory.builder()
-                .configure(StreamWriteFeature.AUTO_CLOSE_TARGET, false)
-                .addDecorator(new FailingGeneratorDecorator()));
-        File dst = _tempFile();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyOneClosedOutput(f.outputs);
+        for (Object dst : _targets()) {
+            FailingBinaryFactory f = new FailingBinaryFactoryBuilder().build();
+            assertThrows(IllegalStateException.class,
+                    () -> _createGenerator(f, dst, JsonEncoding.UTF8));
+            _verifyOneClosedOutput(f.outputs);
+        }
     }
 
     @Test
-    void closesPathOutputStreamOnGeneratorDecorationFailureWithAutoCloseTargetDisabled() throws Exception
+    void binaryDoesNotOpenOutputStreamOnContextCreationFailure() throws Exception
     {
-        TrackingFactory f = new TrackingFactory(JsonFactory.builder()
-                .configure(StreamWriteFeature.AUTO_CLOSE_TARGET, false)
-                .addDecorator(new FailingGeneratorDecorator()));
-        Path dst = _tempFile().toPath();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF16_BE));
-        _verifyOneClosedOutput(f.outputs);
-    }
-
-    @Test
-    void binaryClosesFileOutputStreamOnFailedGeneratorConstruction() throws Exception
-    {
-        FailingBinaryFactory f = new FailingBinaryFactoryBuilder().build();
-        File dst = _tempFile();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyOneClosedOutput(f.outputs);
-    }
-
-    @Test
-    void binaryClosesPathOutputStreamOnFailedGeneratorConstruction() throws Exception
-    {
-        FailingBinaryFactory f = new FailingBinaryFactoryBuilder().build();
-        Path dst = _tempFile().toPath();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyOneClosedOutput(f.outputs);
-    }
-
-    @Test
-    void binaryDoesNotOpenFileOutputStreamOnContextCreationFailure() throws Exception
-    {
-        FailingBinaryFactory f = new FailingBinaryFactoryBuilder().build(true);
-        File dst = _tempFile();
-        Files.write(dst.toPath(), new byte[] { 'a' });
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyNoOutputOpened(f.outputs);
-        // [core#1711] Target must not be truncated if context creation fails
-        assertArrayEquals(new byte[] { 'a' }, Files.readAllBytes(dst.toPath()));
-    }
-
-    @Test
-    void binaryDoesNotOpenPathOutputStreamOnContextCreationFailure() throws Exception
-    {
-        FailingBinaryFactory f = new FailingBinaryFactoryBuilder().build(true);
-        Path dst = _tempFile().toPath();
-
-        assertThrows(IllegalStateException.class,
-                () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
-        _verifyNoOutputOpened(f.outputs);
+        for (Object dst : _targets()) {
+            FailingBinaryFactory f = new FailingBinaryFactoryBuilder().build(true);
+            assertThrows(IllegalStateException.class,
+                    () -> _createGenerator(f, dst, JsonEncoding.UTF8));
+            _verifyNoOutputOpened(f.outputs);
+            // [core#1711] Target must not be truncated if context creation fails
+            assertArrayEquals(TEMP_FILE_CONTENT, Files.readAllBytes(_path(dst)));
+        }
     }
 
     @Test
@@ -562,6 +512,107 @@ class FailedGeneratorConstructionCloseTest extends JacksonCoreTestBase
                 () -> f.createGenerator(ObjectWriteContext.empty(), dst, JsonEncoding.UTF8));
         _verifyOneClosedOutput(f.outputs);
         assertArrayEquals(new byte[] { 'H' }, Files.readAllBytes(dst.toPath()));
+    }
+
+    /*
+    /**********************************************************************
+    /* Test methods, release of BufferRecycler
+    /**********************************************************************
+     */
+
+    // Constraint violation trips before parser gets constructed
+    @Test
+    void releasesRecyclerOnFailedParserConstruction() throws Exception
+    {
+        RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(5);
+        JsonFactory f = JsonFactory.builder()
+                .recyclerPool(pool)
+                .streamReadConstraints(StreamReadConstraints.builder().maxDocumentLength(2).build())
+                .build();
+        assertEquals(0, pool.pooledCount());
+
+        byte[] doc = utf8Bytes("{\"a\":1}");
+        assertThrows(StreamConstraintsException.class,
+                () -> f.createParser(ObjectReadContext.empty(), doc));
+        assertEquals(1, pool.pooledCount());
+
+        char[] chars = "{\"a\":1}".toCharArray();
+        assertThrows(StreamConstraintsException.class,
+                () -> f.createParser(ObjectReadContext.empty(), chars, 0, chars.length));
+        assertEquals(1, pool.pooledCount());
+    }
+
+    // Caller-supplied bounds checked before parser gets constructed
+    @Test
+    void releasesRecyclerOnInvalidBounds() throws Exception
+    {
+        RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(5);
+        JsonFactory f = JsonFactory.builder().recyclerPool(pool).build();
+        assertEquals(0, pool.pooledCount());
+
+        byte[] doc = utf8Bytes("{\"a\":1}");
+        assertThrows(StreamReadException.class,
+                () -> f.createParser(ObjectReadContext.empty(), doc, 5, 100));
+        assertEquals(1, pool.pooledCount());
+    }
+
+    @Test
+    void releasesRecyclerOnFailedParserConstructionFromStream() throws Exception
+    {
+        RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(5);
+        FailingFactory f = new FailingFactory(JsonFactory.builder().recyclerPool(pool));
+        assertEquals(0, pool.pooledCount());
+
+        assertThrows(IllegalStateException.class,
+                () -> f.createParser(ObjectReadContext.empty(),
+                        new ByteArrayInputStream(TEMP_FILE_CONTENT)));
+        assertEquals(1, pool.pooledCount());
+    }
+
+    @Test
+    void releasesRecyclerOnFailedGeneratorConstruction() throws Exception
+    {
+        for (JsonEncoding enc : ENCODINGS) {
+            RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(5);
+            FailingFactory f = new FailingFactory(JsonFactory.builder().recyclerPool(pool));
+            assertEquals(0, pool.pooledCount(), enc.toString());
+
+            assertThrows(IllegalStateException.class,
+                    () -> f.createGenerator(ObjectWriteContext.empty(),
+                            new ByteArrayOutputStream(), enc));
+            assertEquals(1, pool.pooledCount(), enc.toString());
+        }
+    }
+
+    /*
+    /**********************************************************************
+    /* Helper methods
+    /**********************************************************************
+     */
+
+    private final static byte[] TEMP_FILE_CONTENT = utf8Bytes("{\"a\":1}");
+
+    private File _tempFile() throws IOException {
+        File f = File.createTempFile("jackson-core-test", ".json");
+        f.deleteOnExit();
+        Files.write(f.toPath(), TEMP_FILE_CONTENT);
+        return f;
+    }
+
+    // Both kinds of targets for which Jackson opens output itself
+    private Object[] _targets() throws IOException {
+        return new Object[] { _tempFile(), _tempFile().toPath() };
+    }
+
+    private static Path _path(Object dst) {
+        return (dst instanceof File file) ? file.toPath() : (Path) dst;
+    }
+
+    private static JsonGenerator _createGenerator(TokenStreamFactory f, Object dst, JsonEncoding enc) {
+        if (dst instanceof File file) {
+            return f.createGenerator(ObjectWriteContext.empty(), file, enc);
+        }
+        return f.createGenerator(ObjectWriteContext.empty(), (Path) dst, enc);
     }
 
     private void _verifyOneClosedOutput(List<CloseTrackingOutputStream> outputs) {

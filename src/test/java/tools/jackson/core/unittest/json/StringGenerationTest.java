@@ -19,7 +19,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Set of basic unit tests for verifying that the string
- * generation, including character escaping, works as expected.
+ * generation, including character escaping, works as expected;
+ * Strings written as {@link String}, {@code char[]} and via {@link Reader}.
  */
 class StringGenerationTest
         extends JacksonCoreTestBase
@@ -32,53 +33,46 @@ class StringGenerationTest
         "Longer text & other stuff:\twith some\r\n\r\n random linefeeds etc added in to cause some \"special\" handling \\\\ to occur...\n"
     };
 
+    // Ways to pass String value to generator
+    enum WriteMode { STRING, CHARS, READER }
+
     // 17-Sep-2024, tatu: [core#223] change to surrogates, let's use old behavior
     //   for now for simpler testing
-    private final JsonFactory FACTORY = streamFactoryBuilder()
+    private final static JsonFactory FACTORY = JsonFactory.builder()
             .disable(JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8)
             .build();
 
     @Test
     void basicEscaping() throws Exception
     {
-        doTestBasicEscaping(false);
-        doTestBasicEscaping(true);
-    }
-
-    // for [core#194]
-    @Test
-    void mediumStringsBytes() throws Exception
-    {
-        for (int mode : ALL_BINARY_MODES) {
-            for (int size : new int[] { 1100, 2300, 3800, 7500, 19000 }) {
-                _testMediumStrings(mode, size);
-            }
+        for (WriteMode wm : WriteMode.values()) {
+            _testBasicEscaping(wm);
         }
     }
 
     // for [core#194]
     @Test
-    void mediumStringsChars() throws Exception
+    void mediumStrings() throws Exception
     {
-        for (int mode : ALL_TEXT_MODES) {
-            for (int size : new int[] { 1100, 2300, 3800, 7500, 19000 }) {
-                _testMediumStrings(mode, size);
+        for (int mode : ALL_MODES) {
+            for (int size : new int[] { 1100, 2300, 3800, 7500, 19000, 33333 }) {
+                final String text = _generateMediumText(size);
+                for (WriteMode wm : WriteMode.values()) {
+                    _testMediumStrings(mode, wm, text);
+                }
             }
         }
     }
 
+    // Let's generate ~75k of pseudo-random characters, half in 7-bit ascii range
     @Test
     void longerRandomSingleChunk() throws Exception
     {
-        /* Let's first generate 100k of pseudo-random characters, favoring
-         * 7-bit ascii range
-         */
-        for (int mode : ALL_TEXT_MODES) {
-            // 09-Dec-2026, tatu: Reduced from 80 for faster test runs
-            for (int round = 0; round < 20; ++round) {
-                String content = generateRandom(75000+round);
-                _testLongerRandom(mode, content, false);
-                _testLongerRandom(mode, content, true);
+        // 09-Dec-2026, tatu: Reduced from 80 for faster test runs
+        for (int round = 0; round < 20; ++round) {
+            final String content = _generateRandom(75000+round);
+            for (WriteMode wm : WriteMode.values()) {
+                _testLongerRandom(content, wm);
             }
         }
     }
@@ -86,17 +80,27 @@ class StringGenerationTest
     @Test
     void longerRandomMultiChunk() throws Exception
     {
-        /* Let's first generate 100k of pseudo-random characters, favoring
-         * 7-bit ascii range
-         */
-        for (int mode : ALL_TEXT_MODES) {
-            // 09-Dec-2026, tatu: Reduced from 70 for faster test runs
-            for (int round = 0; round < 18; ++round) {
-                String content = generateRandom(73000+round);
-                _testLongerRandomMulti(mode, content, false, round);
-                _testLongerRandomMulti(mode, content, true, round);
+        // 09-Dec-2026, tatu: Reduced from 70 for faster test runs
+        for (int round = 0; round < 18; ++round) {
+            final String content = _generateRandom(73000+round);
+            for (WriteMode wm : WriteMode.values()) {
+                _testLongerRandomMulti(content, wm);
             }
         }
+    }
+
+    // [core#556]
+    @Test
+    void issue556() throws Exception
+    {
+        JsonGenerator g = FACTORY.createGenerator(ObjectWriteContext.empty(),
+                new ByteArrayOutputStream());
+        g.writeStartArray();
+        for (String value : new String[] { '"' + "a".repeat(7988) + '"', "b", "c" }) {
+            g.writeString(new StringReader(value), -1);
+        }
+        g.writeEndArray();
+        g.close();
     }
 
     /*
@@ -105,7 +109,24 @@ class StringGenerationTest
     /**********************************************************
      */
 
-    private String _generareMediumText(int minLen)
+    private static void _writeString(JsonGenerator g, WriteMode wm, String text, int offset)
+    {
+        switch (wm) {
+        case STRING:
+            g.writeString(text);
+            break;
+        case CHARS:
+            char[] buf = new char[text.length() + offset];
+            text.getChars(0, text.length(), buf, offset);
+            g.writeString(buf, offset, text.length());
+            break;
+        case READER:
+            g.writeString(new StringReader(text), -1);
+            break;
+        }
+    }
+
+    private String _generateMediumText(int minLen)
     {
         StringBuilder sb = new StringBuilder(minLen + 1000);
         Random rnd = new Random(minLen);
@@ -128,7 +149,7 @@ class StringGenerationTest
         return sb.toString();
     }
 
-    private String generateRandom(int len)
+    private String _generateRandom(int len)
     {
         StringBuilder sb = new StringBuilder(len+1000); // pad for surrogates
         Random r = new Random(len);
@@ -152,16 +173,15 @@ class StringGenerationTest
         return sb.toString();
     }
 
-    private void _testMediumStrings(int readMode, int length) throws Exception
+    private void _testMediumStrings(int readMode, WriteMode wm, String text) throws Exception
     {
-        String text = _generareMediumText(length);
         StringWriter sw = new StringWriter();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
         JsonGenerator gen = (readMode != MODE_READER) ? FACTORY.createGenerator(ObjectWriteContext.empty(), bytes)
                 : FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
         gen.writeStartArray();
-        gen.writeString(text);
+        _writeString(gen, wm, text, 0);
         gen.writeEndArray();
         gen.close();
 
@@ -178,24 +198,18 @@ class StringGenerationTest
         p.close();
     }
 
-    private void doTestBasicEscaping(boolean charArray) throws Exception
+    private void _testBasicEscaping(WriteMode wm) throws Exception
     {
         for (int i = 0; i < SAMPLES.length; ++i) {
             String VALUE = SAMPLES[i];
             StringWriter sw = new StringWriter();
             JsonGenerator gen = FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
             gen.writeStartArray();
-            if (charArray) {
-                char[] buf = new char[VALUE.length() + i];
-                VALUE.getChars(0, VALUE.length(), buf, i);
-                gen.writeString(buf, i, VALUE.length());
-            } else {
-                gen.writeString(VALUE);
-            }
+            _writeString(gen, wm, VALUE, i);
             gen.writeEndArray();
             gen.close();
             String docStr = sw.toString();
-            JsonParser p = createParserUsingReader(docStr);
+            JsonParser p = createParserUsingReader(FACTORY, docStr);
             assertEquals(JsonToken.START_ARRAY, p.nextToken());
             JsonToken t = p.nextToken();
             assertEquals(JsonToken.VALUE_STRING, t);
@@ -206,57 +220,32 @@ class StringGenerationTest
         }
     }
 
-    private void _testLongerRandom(int readMode, String text, boolean charArray)
-        throws Exception
+    private void _testLongerRandom(String text, WriteMode wm) throws Exception
     {
         ByteArrayOutputStream bow = new ByteArrayOutputStream(text.length());
         JsonGenerator gen = FACTORY.createGenerator(ObjectWriteContext.empty(), bow, JsonEncoding.UTF8);
-
         gen.writeStartArray();
-        if (charArray) {
-            char[] buf = new char[text.length()];
-            text.getChars(0, text.length(), buf, 0);
-            gen.writeString(buf, 0, text.length());
-        } else {
-            gen.writeString(text);
-        }
+        _writeString(gen, wm, text, 0);
         gen.writeEndArray();
         gen.close();
-        byte[] docData = bow.toByteArray();
-        JsonParser p = createParser(FACTORY, readMode, docData);
-        assertEquals(JsonToken.START_ARRAY, p.nextToken());
-        JsonToken t = p.nextToken();
-        assertEquals(JsonToken.VALUE_STRING, t);
-        String act = p.getString();
-        if (!text.equals(act)) {
-            if (text.length() != act.length()) {
-                fail("Expected string length "+text.length()+", actual "+act.length());
-            }
-            int i = 0;
-            for (int len = text.length(); i < len; ++i) {
-                if (text.charAt(i) != act.charAt(i)) {
-                    break;
-                }
-            }
-            fail("Strings differ at position #"+i+" (len "+text.length()+"): expected char 0x"+Integer.toHexString(text.charAt(i))+", actual 0x"+Integer.toHexString(act.charAt(i)));
+        final byte[] docData = bow.toByteArray();
+
+        for (int readMode : ALL_TEXT_MODES) {
+            JsonParser p = createParser(FACTORY, readMode, docData);
+            assertEquals(JsonToken.START_ARRAY, p.nextToken());
+            assertEquals(JsonToken.VALUE_STRING, p.nextToken());
+            String act = p.getString();
+            assertEquals(text.length(), act.length(), "String length");
+            _verifySegment(text, 0, act);
+            assertEquals(JsonToken.END_ARRAY, p.nextToken());
+            p.close();
         }
-        assertEquals(JsonToken.END_ARRAY, p.nextToken());
-        p.close();
     }
 
-    private void _testLongerRandomMulti(int readMode, String text, boolean charArray, int round)
-        throws Exception
+    private void _testLongerRandomMulti(String text, WriteMode wm) throws Exception
     {
         ByteArrayOutputStream bow = new ByteArrayOutputStream(text.length());
         JsonGenerator gen = FACTORY.createGenerator(ObjectWriteContext.empty(), bow, JsonEncoding.UTF8);
-        gen.writeStartArray();
-
-        gen.writeString(text);
-        gen.writeEndArray();
-        gen.close();
-
-        gen = FACTORY.createGenerator(ObjectWriteContext.empty(), bow, JsonEncoding.UTF8);
-        gen.writeStartArray();
         gen.writeStartArray();
 
         Random rnd = new Random(text.length());
@@ -268,48 +257,52 @@ class StringGenerationTest
             if ((offset + len) >= text.length()) {
                 len = text.length() - offset;
             } else {
-            	// Need to avoid splitting surrogates though
-            	char c = text.charAt(offset+len-1);
-            	if (c >= 0xD800 && c < 0xDC00) {
-            		++len;
-            	}
+                // Need to avoid splitting surrogates though
+                char c = text.charAt(offset+len-1);
+                if (c >= 0xD800 && c < 0xDC00) {
+                    ++len;
+                }
             }
-            if (charArray) {
-                char[] buf = new char[len];
-                text.getChars(offset, offset+len, buf, 0);
-                gen.writeString(buf, 0, len);
-            } else {
-                gen.writeString(text.substring(offset, offset+len));
-            }
+            _writeString(gen, wm, text.substring(offset, offset+len), 0);
             offset += len;
         }
 
         gen.writeEndArray();
         gen.close();
-        byte[] docData = bow.toByteArray();
-        JsonParser p = createParser(FACTORY, readMode, docData);
-        assertEquals(JsonToken.START_ARRAY, p.nextToken());
+        final byte[] docData = bow.toByteArray();
 
-        offset = 0;
-        while (p.nextToken() == JsonToken.VALUE_STRING) {
+        for (int readMode : ALL_TEXT_MODES) {
+            JsonParser p = createParser(FACTORY, readMode, docData);
+            assertEquals(JsonToken.START_ARRAY, p.nextToken());
+
             // Let's verify, piece by piece
-            String act = p.getString();
-            String exp = text.substring(offset, offset+act.length());
-            if (act.length() != exp.length()) {
-                fail("String segment ["+offset+" - "+(offset+act.length())+"[ differs; exp length "+exp+", actual "+act);
+            offset = 0;
+            while (p.nextToken() == JsonToken.VALUE_STRING) {
+                String act = p.getString();
+                _verifySegment(text, offset, act);
+                offset += act.length();
             }
-            if (!act.equals(exp)) {
-                int i = 0;
-                while (act.charAt(i) == exp.charAt(i)) {
-                    ++i;
-                }
-                fail("String segment ["+offset+" - "+(offset+act.length())+"[ different at offset #"+i
-                        +"; exp char 0x"+Integer.toHexString(exp.charAt(i))
-                        +", actual 0x"+Integer.toHexString(act.charAt(i)));
-            }
-            offset += act.length();
+            assertEquals(JsonToken.END_ARRAY, p.currentToken());
+            assertEquals(text.length(), offset);
+            p.close();
         }
-        assertEquals(JsonToken.END_ARRAY, p.currentToken());
-        p.close();
+    }
+
+    // Verify that `act` matches `text` at `offset`; fail with details of first difference
+    private static void _verifySegment(String text, int offset, String act)
+    {
+        if (text.regionMatches(offset, act, 0, act.length())) {
+            return;
+        }
+        if (offset + act.length() > text.length()) {
+            fail("String segment ["+offset+" - "+(offset+act.length())+"[ exceeds expected length "+text.length());
+        }
+        int i = 0;
+        while (text.charAt(offset+i) == act.charAt(i)) {
+            ++i;
+        }
+        fail("String segment ["+offset+" - "+(offset+act.length())+"[ differs at offset #"+i
+                +"; expected char 0x"+Integer.toHexString(text.charAt(offset+i))
+                +", actual 0x"+Integer.toHexString(act.charAt(i)));
     }
 }

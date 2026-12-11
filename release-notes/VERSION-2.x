@@ -19,11 +19,16 @@ a pure JSON library.
 #1828: `JsonParser.getDecimalValue()` throws raw `NumberFormatException` for
   out-of-range exponent (instead of `StreamReadException`)
  (reported by @Mengxi-Xu)
+#1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+ (contributed by @ubeddulla)
 
 2.23.1 (not yet released)
 
 #1835: Don't merge symbol table that failed on hash collisions into root table
  (contributed by @ubeddulla)
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ [GHSA-qfgh-52x5-cx93]
+ (contributed by @pjfanning)
 
 2.23.0 (07-Nov-2026)
 
@@ -140,7 +145,13 @@ a pure JSON library.
 
 No changes since 2.21
 
-2.21.9 (not yet released)
+2.21.10 (not yet released)
+
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ [GHSA-qfgh-52x5-cx93]
+ (contributed by @pjfanning)
+
+2.21.9 (24-Nov-2026)
 
 #1792: Validate final string length against `StreamReadConstraints.maxStringLength`
   before writing string values through `JsonParser.getText(Writer)`

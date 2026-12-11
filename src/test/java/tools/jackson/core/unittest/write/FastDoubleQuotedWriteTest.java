@@ -1,15 +1,10 @@
 package tools.jackson.core.unittest.write;
 
-import java.io.ByteArrayOutputStream;
-import java.io.StringWriter;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
-import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.ObjectWriteContext;
-import tools.jackson.core.PrettyPrinter;
 import tools.jackson.core.SerializableString;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.io.CharacterEscapes;
@@ -29,45 +24,37 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class FastDoubleQuotedWriteTest extends JacksonCoreTestBase
 {
-    private final JsonFactory NUMBERS_AS_STRINGS = JsonFactory.builder()
+    private final static JsonFactory NUMBERS_AS_STRINGS = JsonFactory.builder()
             .enable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
             .enable(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS)
             .build();
 
-    private final JsonFactory NAN_AS_STRINGS = JsonFactory.builder()
+    // Note: WRITE_NAN_AS_STRINGS enabled by default
+    private final static JsonFactory NAN_AS_STRINGS = JsonFactory.builder()
             .enable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
             .enable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
             .build();
 
-    private final double[] DOUBLES = {
+    private final static double[] DOUBLES = {
         0.0, -0.0, 1.5, -1.5, 123.456789, 1.0E10, 1.0E-10,
         Double.MAX_VALUE, Double.MIN_VALUE, Double.MIN_NORMAL,
         Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY
     };
 
-    private final float[] FLOATS = {
+    private final static float[] FLOATS = {
         0.0f, -0.0f, 1.5f, -1.5f, 123.456f, 1.0E10f, 1.0E-10f,
         Float.MAX_VALUE, Float.MIN_VALUE, Float.MIN_NORMAL,
         Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY
     };
 
     @Test
-    void testNumbersAsStringsDouble() throws Exception
+    void testNumbersAsStrings() throws Exception
     {
         for (double v : DOUBLES) {
-            String exp = q(NumberOutput.toString(v, true));
-            assertEquals(exp, _writeChars(NUMBERS_AS_STRINGS, v));
-            assertEquals(exp, _writeBytes(NUMBERS_AS_STRINGS, v));
+            assertEquals(q(NumberOutput.toString(v, true)), _write(NUMBERS_AS_STRINGS, v));
         }
-    }
-
-    @Test
-    void testNumbersAsStringsFloat() throws Exception
-    {
         for (float v : FLOATS) {
-            String exp = q(NumberOutput.toString(v, true));
-            assertEquals(exp, _writeChars(NUMBERS_AS_STRINGS, v));
-            assertEquals(exp, _writeBytes(NUMBERS_AS_STRINGS, v));
+            assertEquals(q(NumberOutput.toString(v, true)), _write(NUMBERS_AS_STRINGS, v));
         }
     }
 
@@ -75,19 +62,33 @@ public class FastDoubleQuotedWriteTest extends JacksonCoreTestBase
     void testNaNAsStrings() throws Exception
     {
         // Only non-finite values get quoted
-        assertEquals(q("NaN"), _writeChars(NAN_AS_STRINGS, Double.NaN));
-        assertEquals(q("NaN"), _writeBytes(NAN_AS_STRINGS, Double.NaN));
-        assertEquals(q("-Infinity"), _writeChars(NAN_AS_STRINGS, Double.NEGATIVE_INFINITY));
-        assertEquals(q("Infinity"), _writeBytes(NAN_AS_STRINGS, Double.POSITIVE_INFINITY));
-        assertEquals("1.5", _writeChars(NAN_AS_STRINGS, 1.5));
-        assertEquals("1.5", _writeBytes(NAN_AS_STRINGS, 1.5));
+        assertEquals(q("NaN"), _write(NAN_AS_STRINGS, Double.NaN));
+        assertEquals(q("Infinity"), _write(NAN_AS_STRINGS, Double.POSITIVE_INFINITY));
+        assertEquals(q("-Infinity"), _write(NAN_AS_STRINGS, Double.NEGATIVE_INFINITY));
+        assertEquals("1.5", _write(NAN_AS_STRINGS, 1.5));
 
-        assertEquals(q("NaN"), _writeChars(NAN_AS_STRINGS, Float.NaN));
-        assertEquals(q("NaN"), _writeBytes(NAN_AS_STRINGS, Float.NaN));
-        assertEquals(q("-Infinity"), _writeChars(NAN_AS_STRINGS, Float.NEGATIVE_INFINITY));
-        assertEquals(q("Infinity"), _writeBytes(NAN_AS_STRINGS, Float.POSITIVE_INFINITY));
-        assertEquals("1.5", _writeChars(NAN_AS_STRINGS, 1.5f));
-        assertEquals("1.5", _writeBytes(NAN_AS_STRINGS, 1.5f));
+        assertEquals(q("NaN"), _write(NAN_AS_STRINGS, Float.NaN));
+        assertEquals(q("Infinity"), _write(NAN_AS_STRINGS, Float.POSITIVE_INFINITY));
+        assertEquals(q("-Infinity"), _write(NAN_AS_STRINGS, Float.NEGATIVE_INFINITY));
+        assertEquals("1.5", _write(NAN_AS_STRINGS, 1.5f));
+    }
+
+    @Test
+    void testNaNAsStringsDisabled() throws Exception
+    {
+        // With WRITE_NAN_AS_STRINGS off, non-finite values go through the
+        // unquoted fast path (which must still render them correctly)
+        JsonFactory f = JsonFactory.builder()
+                .enable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
+                .disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
+                .build();
+        assertEquals("NaN", _write(f, Double.NaN));
+        assertEquals("Infinity", _write(f, Double.POSITIVE_INFINITY));
+        assertEquals("-Infinity", _write(f, Double.NEGATIVE_INFINITY));
+
+        assertEquals("NaN", _write(f, Float.NaN));
+        assertEquals("Infinity", _write(f, Float.POSITIVE_INFINITY));
+        assertEquals("-Infinity", _write(f, Float.NEGATIVE_INFINITY));
     }
 
     @Test
@@ -107,17 +108,14 @@ public class FastDoubleQuotedWriteTest extends JacksonCoreTestBase
         }
         expected.append(']');
 
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ObjectWriteContext.empty(), sw)) {
-            _writeArray(gen, values, fvalues, count);
-        }
-        assertEquals(expected.toString(), sw.toString());
-
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ObjectWriteContext.empty(), bytes)) {
-            _writeArray(gen, values, fvalues, count);
-        }
-        assertEquals(expected.toString(), bytes.toString(StandardCharsets.UTF_8));
+        assertEquals(expected.toString(), WriteTestHelper.writeBoth(NUMBERS_AS_STRINGS, gen -> {
+            gen.writeStartArray();
+            for (int i = 0; i < count; ++i) {
+                gen.writeNumber(values[i % values.length]);
+                gen.writeNumber(fvalues[i % fvalues.length]);
+            }
+            gen.writeEndArray();
+        }));
     }
 
     @Test
@@ -136,95 +134,43 @@ public class FastDoubleQuotedWriteTest extends JacksonCoreTestBase
         }
         expected.append(']');
 
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ObjectWriteContext.empty(), sw)) {
+        assertEquals(expected.toString(), WriteTestHelper.writeBoth(NUMBERS_AS_STRINGS, gen -> {
             gen.writeStartArray();
             for (int i = 0; i < count; ++i) {
                 gen.writeNumber(fvalues[i % fvalues.length]);
             }
             gen.writeEndArray();
-        }
-        assertEquals(expected.toString(), sw.toString());
-
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ObjectWriteContext.empty(), bytes)) {
-            gen.writeStartArray();
-            for (int i = 0; i < count; ++i) {
-                gen.writeNumber(fvalues[i % fvalues.length]);
-            }
-            gen.writeEndArray();
-        }
-        assertEquals(expected.toString(), bytes.toString(StandardCharsets.UTF_8));
-    }
-
-    @Test
-    void testNaNAsStringsDisabled() throws Exception
-    {
-        // With WRITE_NAN_AS_STRINGS off, non-finite values go through the
-        // unquoted fast path (which must still render them correctly)
-        JsonFactory f = JsonFactory.builder()
-                .enable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
-                .disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
-                .build();
-        assertEquals("NaN", _writeChars(f, Double.NaN));
-        assertEquals("NaN", _writeBytes(f, Double.NaN));
-        assertEquals("Infinity", _writeChars(f, Double.POSITIVE_INFINITY));
-        assertEquals("-Infinity", _writeBytes(f, Double.NEGATIVE_INFINITY));
-
-        assertEquals("NaN", _writeChars(f, Float.NaN));
-        assertEquals("NaN", _writeBytes(f, Float.NaN));
-        assertEquals("-Infinity", _writeChars(f, Float.NEGATIVE_INFINITY));
-        assertEquals("Infinity", _writeBytes(f, Float.POSITIVE_INFINITY));
+        }));
     }
 
     @Test
     void testQuotedWithCustomQuoteChar() throws Exception
     {
-        JsonFactory f = JsonFactory.builder()
-                .enable(StreamWriteFeature.USE_FAST_DOUBLE_WRITER)
-                .enable(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS)
+        JsonFactory f = NUMBERS_AS_STRINGS.rebuild()
                 .quoteChar('\'')
                 .build();
-        assertEquals("'1.5'", _writeChars(f, 1.5));
-        assertEquals("'1.5'", _writeBytes(f, 1.5));
-        assertEquals("'2.5'", _writeChars(f, 2.5f));
-        assertEquals("'2.5'", _writeBytes(f, 2.5f));
-        assertEquals("'NaN'", _writeChars(f, Double.NaN));
-        assertEquals("'NaN'", _writeBytes(f, Float.NaN));
+        assertEquals("'1.5'", _write(f, 1.5));
+        assertEquals("'2.5'", _write(f, 2.5f));
+        assertEquals("'NaN'", _write(f, Double.NaN));
+        assertEquals("'NaN'", _write(f, Float.NaN));
     }
 
     @Test
-    void testQuotedRootValues() throws Exception
+    void testQuotedRootValuesAndInObject() throws Exception
     {
         // Root-level values get the root value separator via _verifyValueWrite()
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ObjectWriteContext.empty(), sw)) {
+        assertEquals(a2q("'1.5' '2.5'"), WriteTestHelper.writeBoth(NUMBERS_AS_STRINGS, gen -> {
             gen.writeNumber(1.5);
             gen.writeNumber(2.5f);
-        }
-        assertEquals(a2q("'1.5' '2.5'"), sw.toString());
-
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ObjectWriteContext.empty(), bytes)) {
-            gen.writeNumber(1.5);
-            gen.writeNumber(2.5f);
-        }
-        assertEquals(a2q("'1.5' '2.5'"), bytes.toString(StandardCharsets.UTF_8));
-    }
-
-    @Test
-    void testQuotedInObject() throws Exception
-    {
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ObjectWriteContext.empty(), sw)) {
+        }));
+        assertEquals(a2q("{'d':'1.5','f':'2.5'}"), WriteTestHelper.writeBoth(NUMBERS_AS_STRINGS, gen -> {
             gen.writeStartObject();
             gen.writeName("d");
             gen.writeNumber(1.5);
             gen.writeName("f");
             gen.writeNumber(2.5f);
             gen.writeEndObject();
-        }
-        assertEquals(a2q("{'d':'1.5','f':'2.5'}"), sw.toString());
+        }));
     }
 
     // [core#1704]: PrettyPrinter writes indentation from within _verifyValueWrite(),
@@ -236,42 +182,28 @@ public class FastDoubleQuotedWriteTest extends JacksonCoreTestBase
         final int count = 500;
 
         for (int indentLen = 1; indentLen <= 40; ++indentLen) {
-            StringBuilder indent = new StringBuilder();
-            for (int i = 0; i < indentLen; ++i) {
-                indent.append(' ');
-            }
-            final PrettyPrinter pp = new DefaultPrettyPrinter()
-                    .withArrayIndenter(new DefaultIndenter(indent.toString(), "\n"));
-            ObjectWriteContext ctxt = new ObjectWriteContext.Base() {
-                @Override
-                public PrettyPrinter getPrettyPrinter() { return pp; }
-            };
-
-            StringWriter sw = new StringWriter();
-            try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ctxt, sw)) {
-                _writeValues(gen, values, count);
-            }
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (JsonGenerator gen = NUMBERS_AS_STRINGS.createGenerator(ctxt, bytes)) {
-                _writeValues(gen, values, count);
-            }
-            String desc = "indentLen="+indentLen;
-            String doc = sw.toString();
-            assertEquals(doc, bytes.toString(StandardCharsets.UTF_8), desc);
+            final String indent = " ".repeat(indentLen);
+            ObjectWriteContext ctxt = WriteTestHelper.prettyContext(new DefaultPrettyPrinter()
+                    .withArrayIndenter(new DefaultIndenter(indent, "\n")));
+            String doc = WriteTestHelper.writeBoth(NUMBERS_AS_STRINGS, ctxt, gen -> {
+                gen.writeStartArray();
+                for (int i = 0; i < count; ++i) {
+                    gen.writeNumber(values[i % values.length]);
+                }
+                gen.writeEndArray();
+            });
+            // Values are all on their own (indented) lines
+            StringBuilder expected = new StringBuilder("[");
             for (int i = 0; i < count; ++i) {
-                assertTrue(doc.contains(q(NumberOutput.toString(values[i % values.length], true))),
-                        desc+", index "+i);
+                if (i > 0) {
+                    expected.append(',');
+                }
+                expected.append('\n').append(indent)
+                    .append(q(NumberOutput.toString(values[i % values.length], true)));
             }
+            expected.append("\n]");
+            assertEquals(expected.toString(), doc, "indentLen="+indentLen);
         }
-    }
-
-    private void _writeValues(JsonGenerator gen, double[] values, int count)
-    {
-        gen.writeStartArray();
-        for (int i = 0; i < count; ++i) {
-            gen.writeNumber(values[i % values.length]);
-        }
-        gen.writeEndArray();
     }
 
     // Escapes every digit; number text must never be escaped, regardless of
@@ -305,71 +237,20 @@ public class FastDoubleQuotedWriteTest extends JacksonCoreTestBase
                     .characterEscapes(new DigitEscapes())
                     .build();
             String desc = "useFast="+useFast;
-            assertEquals(q("1.5"), _writeChars(f, 1.5), desc);
-            assertEquals(q("1.5"), _writeBytes(f, 1.5), desc);
-            assertEquals(q("2.5"), _writeChars(f, 2.5f), desc);
-            assertEquals(q("2.5"), _writeBytes(f, 2.5f), desc);
+            assertEquals(q("1.5"), _write(f, 1.5), desc);
+            assertEquals(q("2.5"), _write(f, 2.5f), desc);
             // ... just like the pre-existing quoted-number paths
-            assertEquals(q("1.5"), _writeChars(f, new BigDecimal("1.5")), desc);
-            assertEquals(q("1.5"), _writeBytes(f, new BigDecimal("1.5")), desc);
+            assertEquals(q("1.5"), WriteTestHelper.writeBoth(f,
+                    g -> g.writeNumber(new BigDecimal("1.5"))), desc);
         }
     }
 
-    private void _writeArray(JsonGenerator gen, double[] values, float[] fvalues, int count)
-    {
-        gen.writeStartArray();
-        for (int i = 0; i < count; ++i) {
-            gen.writeNumber(values[i % values.length]);
-            gen.writeNumber(fvalues[i % fvalues.length]);
-        }
-        gen.writeEndArray();
+    // Writes single value with both char- and byte-backed generators
+    private String _write(JsonFactory f, double v) {
+        return WriteTestHelper.writeBoth(f, g -> g.writeNumber(v));
     }
 
-    private String _writeChars(JsonFactory f, double v) throws Exception {
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = f.createGenerator(ObjectWriteContext.empty(), sw)) {
-            gen.writeNumber(v);
-        }
-        return sw.toString();
-    }
-
-    private String _writeChars(JsonFactory f, float v) throws Exception {
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = f.createGenerator(ObjectWriteContext.empty(), sw)) {
-            gen.writeNumber(v);
-        }
-        return sw.toString();
-    }
-
-    private String _writeBytes(JsonFactory f, double v) throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JsonGenerator gen = f.createGenerator(ObjectWriteContext.empty(), bytes)) {
-            gen.writeNumber(v);
-        }
-        return bytes.toString(StandardCharsets.UTF_8);
-    }
-
-    private String _writeBytes(JsonFactory f, float v) throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JsonGenerator gen = f.createGenerator(ObjectWriteContext.empty(), bytes)) {
-            gen.writeNumber(v);
-        }
-        return bytes.toString(StandardCharsets.UTF_8);
-    }
-
-    private String _writeChars(JsonFactory f, BigDecimal v) throws Exception {
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = f.createGenerator(ObjectWriteContext.empty(), sw)) {
-            gen.writeNumber(v);
-        }
-        return sw.toString();
-    }
-
-    private String _writeBytes(JsonFactory f, BigDecimal v) throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JsonGenerator gen = f.createGenerator(ObjectWriteContext.empty(), bytes)) {
-            gen.writeNumber(v);
-        }
-        return bytes.toString(StandardCharsets.UTF_8);
+    private String _write(JsonFactory f, float v) {
+        return WriteTestHelper.writeBoth(f, g -> g.writeNumber(v));
     }
 }

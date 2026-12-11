@@ -18,168 +18,123 @@ import static org.junit.jupiter.api.Assertions.*;
 class JsonReadFeaturesTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = sharedStreamFactory();
+    // Modes to test non-default settings with
+    private final static int[] MODES = new int[] { MODE_INPUT_STREAM, MODE_READER };
+
+    private final static JsonFactory NO_CTRL_CHARS_F = JsonFactory.builder()
+            .disable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
+            .build();
+
+    private final static JsonFactory CTRL_CHARS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
+            .build();
+
+    private final static JsonFactory RS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
+            .build();
 
     @Test
     void defaultSettings() throws Exception
     {
-        _testDefaultSettings(createParser(JSON_F, MODE_INPUT_STREAM, "{}"));
-        _testDefaultSettings(createParser(JSON_F, MODE_READER, "{}"));
-        _testDefaultSettings(createParser(JSON_F, MODE_DATA_INPUT, "{}"));
+        for (int mode : new int[] { MODE_INPUT_STREAM, MODE_READER, MODE_DATA_INPUT }) {
+            try (JsonParser p = createParser(mode, "{}")) {
+                assertFalse(p.canReadObjectId());
+                assertFalse(p.canReadTypeId());
+
+                // [core#619]:
+                assertFalse(p.streamReadCapabilities().isEnabled(StreamReadCapability.DUPLICATE_PROPERTIES));
+                assertFalse(p.streamReadCapabilities().isEnabled(StreamReadCapability.SCALARS_AS_OBJECTS));
+                assertFalse(p.streamReadCapabilities().isEnabled(StreamReadCapability.UNTYPED_SCALARS));
+            }
+        }
     }
 
     @Test
     void deprecatedDefaultSettings() throws Exception
     {
-        assertFalse(JSON_F.isEnabled(JsonReadFeature.ALLOW_JAVA_COMMENTS));
-        assertFalse(JSON_F.isEnabled(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS));
-        assertFalse(JSON_F.isEnabled(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES));
-        assertFalse(JSON_F.isEnabled(JsonReadFeature.ALLOW_SINGLE_QUOTES));
+        assertFalse(JSON_FACTORY.isEnabled(JsonReadFeature.ALLOW_JAVA_COMMENTS));
+        assertFalse(JSON_FACTORY.isEnabled(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS));
+        assertFalse(JSON_FACTORY.isEnabled(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES));
+        assertFalse(JSON_FACTORY.isEnabled(JsonReadFeature.ALLOW_SINGLE_QUOTES));
     }
 
     @Test
     void quotesRequired() throws Exception
     {
-        _testQuotesRequired(false);
-        _testQuotesRequired(true);
+        for (int mode : MODES) {
+            try (JsonParser p = createParser(mode, "{ test : 3 }")) {
+                assertToken(JsonToken.START_OBJECT, p.nextToken());
+                p.nextToken();
+                fail("Expected exception");
+            } catch (StreamReadException e) {
+                verifyException(e, "was expecting double-quote to start");
+            }
+        }
     }
 
     @Test
     void tabsDefault() throws Exception
     {
-        _testTabsDefault(false);
-        _testTabsDefault(true);
+        for (int mode : MODES) {
+            // First, let's see that by default unquoted tabs are illegal
+            try (JsonParser p = createParser(NO_CTRL_CHARS_F, mode, "[\"tab:\t\"]")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                p.nextToken();
+                p.getString();
+                fail("Expected exception");
+            } catch (StreamReadException e) {
+                verifyException(e, "Illegal unquoted character");
+            }
+        }
     }
 
     @Test
-    void tabsEnabledBytes() throws Exception {
-        _testTabsEnabled(true);
-    }
-
-    @Test
-    void testTabsEnabledChars() throws Exception {
-        _testTabsEnabled(false);
+    void tabsEnabled() throws Exception
+    {
+        for (int mode : MODES) {
+            _verifyObject(createParser(CTRL_CHARS_F, mode, "{ "+q("a\tb")+" : "+q("\t")+"}"),
+                    "a\tb", "\t");
+        }
     }
 
     @Test
     void recordSeparatorDefault() throws Exception
     {
-        _testRecordSeparatorDefault(false);
-        _testRecordSeparatorDefault(true);
+        for (int mode : MODES) {
+            try (JsonParser p = createParser(mode, "[\"val:\"]\u001E")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                try {
+                    p.nextToken(); // val
+                    p.nextToken(); // ]
+                    p.nextToken(); // RS token
+                    fail("Expected exception");
+                } catch (StreamReadException e) {
+                    verifyException(e, "Illegal character ((CTRL-CHAR");
+                    verifyException(e, "consider enabling `JsonReadFeature.ALLOW_RS_CONTROL_CHAR`");
+                }
+            }
+        }
     }
 
     @Test
     void recordSeparatorEnabled() throws Exception
     {
-        _testRecordSeparatorEnabled(false);
-        _testRecordSeparatorEnabled(true);
-    }
-
-    /*
-    /****************************************************************
-    /* Secondary test methods
-    /****************************************************************
-     */
-
-    private void _testDefaultSettings(JsonParser p) throws Exception {
-        assertFalse(p.canReadObjectId());
-        assertFalse(p.canReadTypeId());
-
-        // [core#619]:
-        assertFalse(p.streamReadCapabilities().isEnabled(StreamReadCapability.DUPLICATE_PROPERTIES));
-        assertFalse(p.streamReadCapabilities().isEnabled(StreamReadCapability.SCALARS_AS_OBJECTS));
-        assertFalse(p.streamReadCapabilities().isEnabled(StreamReadCapability.UNTYPED_SCALARS));
-
-        p.close();
-    }
-
-    private void _testQuotesRequired(boolean useStream) throws Exception
-    {
-        final String JSON = "{ test : 3 }";
-        final String EXP_ERROR_FRAGMENT = "was expecting double-quote to start";
-        JsonFactory f = new JsonFactory();
-        try (JsonParser p = useStream ?
-            createParserUsingStream(f, JSON, "UTF-8")
-            : createParserUsingReader(f, JSON)
-            ) {
-            assertToken(JsonToken.START_OBJECT, p.nextToken());
-            p.nextToken();
-        } catch (StreamReadException je) {
-            verifyException(je, EXP_ERROR_FRAGMENT);
+        for (int mode : MODES) {
+            JsonParser p = createParser(RS_F, mode, "{ "+q("key")+" : "+q("value")+"}\u001E");
+            _verifyObject(p, "key", "value");
         }
     }
 
-    private void _testTabsDefault(boolean useStream) throws Exception
+    // Verify single-property Object; then read one more token, close
+    private void _verifyObject(JsonParser p, String name, String value) throws Exception
     {
-        JsonFactory f = streamFactoryBuilder()
-                .disable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS).build();
-        // First, let's see that by default unquoted tabs are illegal
-        String JSON = "[\"tab:\t\"]";
-        try (JsonParser p = useStream ? createParserUsingStream(f, JSON, "UTF-8") : createParserUsingReader(f, JSON)) {
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            p.nextToken();
-            p.getString();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Illegal unquoted character");
-        }
-    }
-
-    private void _testTabsEnabled(boolean useStream) throws Exception
-    {
-        JsonFactory f = streamFactoryBuilder()
-                .configure(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS, true)
-                .build();
-        String PROP_NAME = "a\tb";
-        String VALUE = "\t";
-        String JSON = "{ "+q(PROP_NAME)+" : "+q(VALUE)+"}";
-        JsonParser p = useStream ? createParserUsingStream(f, JSON, "UTF-8") : createParserUsingReader(f, JSON);
-
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals(PROP_NAME, p.getString());
+        assertEquals(name, p.getString());
         assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertEquals(VALUE, p.getString());
+        assertEquals(value, p.getString());
         assertToken(JsonToken.END_OBJECT, p.nextToken());
-        p.close();
-    }
-
-    private void _testRecordSeparatorDefault(boolean useStream) throws Exception {
-        JsonFactory f = new JsonFactory();
-        String JSON = "[\"val:\"]\u001E";
-
-        try (JsonParser p = useStream ? createParserUsingStream(f, JSON, "UTF-8") : createParserUsingReader(f, JSON)) {
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            try {
-                p.nextToken(); // val
-                p.nextToken(); // ]
-                p.nextToken(); // RS token
-                fail("Expected exception");
-            } catch (StreamReadException e) {
-                verifyException(e, "Illegal character ((CTRL-CHAR");
-                verifyException(e, "consider enabling `JsonReadFeature.ALLOW_RS_CONTROL_CHAR`");
-            }
-        }
-    }
-
-    private void _testRecordSeparatorEnabled(boolean useStream) throws Exception
-    {
-        JsonFactory f = JsonFactory.builder()
-                .configure(JsonReadFeature.ALLOW_RS_CONTROL_CHAR, true)
-                .build();
-
-        String FIELD = "key";
-        String VALUE = "value";
-        String JSON = "{ "+q(FIELD)+" : "+q(VALUE)+"}\u001E";
-        JsonParser p = useStream ? createParserUsingStream(f, JSON, "UTF-8") : createParserUsingReader(f, JSON);
-
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals(FIELD, p.getString());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertEquals(VALUE, p.getString());
-        assertToken(JsonToken.END_OBJECT, p.nextToken());
-        p.nextToken(); // RS token
+        p.nextToken(); // RS token, if any
         p.close();
     }
 }

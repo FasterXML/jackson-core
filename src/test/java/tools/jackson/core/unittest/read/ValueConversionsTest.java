@@ -25,34 +25,34 @@ public class ValueConversionsTest
         JsonParser p = createParser(mode, input);
 
         assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertEquals(0, p.getValueAsLong());
-        assertEquals(9, p.getValueAsLong(9));
+        assertEquals(0, p.getValueAsInt());
+        assertEquals(9, p.getValueAsInt(9));
 
         assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(1, p.getValueAsLong());
-        assertEquals(1, p.getValueAsLong(-99));
+        assertEquals(1, p.getValueAsInt());
+        assertEquals(1, p.getValueAsInt(-99));
         assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(-3, p.getValueAsLong());
+        assertEquals(-3, p.getValueAsInt());
         assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertEquals(4, p.getValueAsLong());
-        assertEquals(4, p.getValueAsLong(99));
+        assertEquals(4, p.getValueAsInt());
+        assertEquals(4, p.getValueAsInt(99));
         assertToken(JsonToken.VALUE_TRUE, p.nextToken());
-        assertEquals(1, p.getValueAsLong());
+        assertEquals(1, p.getValueAsInt());
         assertToken(JsonToken.VALUE_FALSE, p.nextToken());
-        assertEquals(0, p.getValueAsLong());
+        assertEquals(0, p.getValueAsInt());
         assertToken(JsonToken.VALUE_NULL, p.nextToken());
-        assertEquals(0, p.getValueAsLong());
-        assertEquals(0, p.getValueAsLong(27));
+        assertEquals(0, p.getValueAsInt());
+        assertEquals(0, p.getValueAsInt(27));
         assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertEquals(-17, p.getValueAsLong());
-        assertEquals(-17, p.getValueAsLong(3));
+        assertEquals(-17, p.getValueAsInt());
+        assertEquals(-17, p.getValueAsInt(3));
         assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertEquals(0, p.getValueAsLong());
-        assertEquals(9, p.getValueAsLong(9));
+        assertEquals(0, p.getValueAsInt());
+        assertEquals(9, p.getValueAsInt(9));
 
         assertToken(JsonToken.END_ARRAY, p.nextToken());
-        assertEquals(0, p.getValueAsLong());
-        assertEquals(9, p.getValueAsLong(9));
+        assertEquals(0, p.getValueAsInt());
+        assertEquals(9, p.getValueAsInt(9));
 
         p.close();
     }
@@ -109,7 +109,7 @@ public class ValueConversionsTest
         }
     }
 
-    public void _testAsLong(int mode) throws Exception
+    private void _testAsLong(int mode) throws Exception
     {
         final String input = "[ 1, -3, 4.98, true, false, null, \"-17\", \"foo\" ]";
         JsonParser p = createParser(mode, input);

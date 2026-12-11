@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest.tofix.async;
 
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.exc.StreamReadException;
@@ -15,36 +16,19 @@ import static org.junit.jupiter.api.Assertions.fail;
 // (within Object / Array)
 class AsyncTokenBranchNumberErrorTest extends AsyncTestBase
 {
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
 
     @JacksonTestFailureExpected
-    @Test
-    void mangledNonRootInts() throws Exception
+    @ParameterizedTest
+    @ValueSource(strings = { "123true", "1.5false" })
+    void mangledNonRootNumber(String value) throws Exception
     {
-        try (AsyncReaderWrapper p = _createParser("[ 123true ]")) {
+        try (AsyncReaderWrapper p = asyncForBytes(JSON_F, 1, _jsonDoc("[ "+value+" ]"), 1)) {
             assertToken(JsonToken.START_ARRAY, p.nextToken());
             JsonToken t = p.nextToken();
             fail("Should have gotten an exception; instead got token: "+t);
         } catch (StreamReadException e) {
             verifyException(e, "expected space");
         }
-    }
-
-    @JacksonTestFailureExpected
-    @Test
-    void mangledNonRootFloats() throws Exception
-    {
-        try (AsyncReaderWrapper p = _createParser("[ 1.5false ]")) {
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            JsonToken t = p.nextToken();
-            fail("Should have gotten an exception; instead got token: "+t);
-        } catch (StreamReadException e) {
-            verifyException(e, "expected space");
-        }
-    }
-
-    private AsyncReaderWrapper _createParser(String doc)
-    {
-        return asyncForBytes(JSON_F, 1, _jsonDoc(doc), 1);
     }
 }

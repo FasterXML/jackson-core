@@ -18,7 +18,6 @@ import tools.jackson.core.filter.FilteringParserDelegate;
 import tools.jackson.core.filter.JsonPointerBasedFilter;
 import tools.jackson.core.filter.TokenFilter;
 import tools.jackson.core.filter.TokenFilter.Inclusion;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -221,293 +220,88 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
     /**********************************************************
      */
 
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static String SIMPLE = a2q(
+            "{'a':123,'array':[1,2],'ob':{'value0':2,'value':3,'value2':0.25},'b':true}");
 
-    private final String SIMPLE = """
-            {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":0.25},"b":true}""";
+    private final static String SIMPLE_INT = a2q(
+            "{'a':123,'array':[1,2],'ob':{'value0':2,'value':3,'value2':4},'b':true}");
 
     @Test
     void nonFiltering() throws Exception
     {
-        JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), SIMPLE);
-        String result = readAndWrite(JSON_F, p);
-        assertEquals(SIMPLE, result);
+        assertEquals(SIMPLE, readAndWrite(JSON_FACTORY.createParser(ObjectReadContext.empty(), SIMPLE)));
     }
 
     @Test
     void singleMatchFilteringWithoutPath() throws Exception
     {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), SIMPLE);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-               new NameMatchFilter("value"),
-                   Inclusion.ONLY_INCLUDE_ALL,
-                   false // multipleMatches
-                );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("3", result);
-        assertEquals(1, p.getMatchCount());
+        _assert(SIMPLE, new NameMatchFilter("value"), Inclusion.ONLY_INCLUDE_ALL, false, "3", 1);
     }
 
     @Test
-    void singleMatchFilteringWithPath1() throws Exception
+    void singleMatchFilteringWithPath() throws Exception
     {
-        String jsonString = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("a"),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"a":123}""", result);
-        assertEquals(1, p.getMatchCount());
+        final Inclusion PATH = Inclusion.INCLUDE_ALL_AND_PATH;
+        _assert(SIMPLE_INT, new NameMatchFilter("a"), PATH, false, "{'a':123}", 1);
+        _assert(SIMPLE_INT, new NameMatchFilter("value"), PATH, false, "{'ob':{'value':3}}", 1);
+        _assert("{'a':123,'ob':{'value0':2,'value':3,'value2':4},'array':[1,2],'b':true}",
+                new NameMatchFilter("ob"), PATH, false,
+                "{'ob':{'value0':2,'value':3,'value2':4}}", 1);
     }
 
     @Test
-    void singleMatchFilteringWithPath2() throws Exception
+    void notAllowMultipleMatches() throws Exception
     {
-        String jsonString = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("value"),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"value":3}}""", result);
-        assertEquals(1, p.getMatchCount());
+        // without path
+        _assert("{'a':123,'array':[1,2],'ob':{'value0':2,'value':3,'value2':4,'value':{'value0':2}},'b':true}",
+                new NameMatchFilter("value"), Inclusion.ONLY_INCLUDE_ALL, false, "3", 1);
+        _assert("{'a':123,'array':[1,2],'array':[3,4],'ob':{'value0':2,'value':3,'value2':4,'value':{'value0':2}},'value':'val','b':true}",
+                new IndexMatchFilter(1), Inclusion.ONLY_INCLUDE_ALL, false, "2", 1);
+
+        // with path
+        final Inclusion PATH = Inclusion.INCLUDE_ALL_AND_PATH;
+        _assert("{'a':123,'array':[1,2],'array':[3,4],'ob':{'value':3,'array':[5,6],'value':{'value0':2}},'value':'val','b':true}",
+                new IndexMatchFilter(1), PATH, false, "{'array':[2]}", 1);
+        _assert("{'a':123,'ob':{'value':3,'array':[1,2],'value':{'value0':2}},'array':[3,4]}",
+                new IndexMatchFilter(1), PATH, false, "{'ob':{'array':[2]}}", 1);
+        _assert("{'ob':{'value':3,'ob':{'value':2}},'value':'val'}",
+                new NameMatchFilter("value"), PATH, false, "{'ob':{'value':3}}", 1);
+        _assert("{'a':123,'array':[1,2],'ob':{'value1':1},'ob2':{'ob':{'value2':2}},'value':'val','b':true}",
+                new NameMatchFilter("ob"), PATH, false, "{'ob':{'value1':1}}", 1);
     }
 
     @Test
-    void singleMatchFilteringWithPath3() throws Exception
+    void allowMultipleMatches() throws Exception
     {
-        String jsonString = """
-                {"a":123,"ob":{"value0":2,"value":3,"value2":4},"array":[1,2],"b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("ob"),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"value0":2,"value":3,"value2":4}}""", result);
-        assertEquals(1, p.getMatchCount());
+        final String JSON = "{'a':123,'array':[1,2],'ob':{'value0':2,'value':3,'value2':4,'value':{'value0':2}},'value':'val','b':true}";
+        _assert(JSON, new NameMatchFilter("value"), Inclusion.ONLY_INCLUDE_ALL, true,
+                "3 {'value0':2} 'val'", 3);
+        _assert(JSON, new NameMatchFilter("value"), Inclusion.INCLUDE_ALL_AND_PATH, true,
+                "{'ob':{'value':3,'value':{'value0':2}},'value':'val'}", 3);
+        _assert("{'a':123,'array':[1,2],'ob':{'value0':2,'value':3,'array':[3,4],'value':{'value0':2}},'value':'val','b':true}",
+                new IndexMatchFilter(1), Inclusion.INCLUDE_ALL_AND_PATH, true,
+                "{'array':[2],'ob':{'array':[4]}}", 2);
     }
 
     @Test
-    void notAllowMultipleMatchesWithoutPath1() throws Exception
+    void multipleMatchFilteringWithPath() throws Exception
     {
-        String jsonString = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4,"value":{"value0":2}},"b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-               new NameMatchFilter("value"),
-                   Inclusion.ONLY_INCLUDE_ALL,
-                   false // multipleMatches -false
-                );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("3", result);
-        assertEquals(1, p.getMatchCount());
-    }
-
-    @Test
-    void notAllowMultipleMatchesWithoutPath2() throws Exception
-    {
-        String jsonString = """
-                {"a":123,"array":[1,2],"array":[3,4],"ob":{"value0":2,"value":3,"value2":4,"value":{"value0":2}},"value":"val","b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new IndexMatchFilter(1),
-                Inclusion.ONLY_INCLUDE_ALL,
-                false // multipleMatches -false
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("2", result);
-        assertEquals(1, p.getMatchCount());
-    }
-
-    @Test
-    void notAllowMultipleMatchesWithPath1() throws Exception
-    {
-        String jsonString = """
-                {"a":123,"array":[1,2],"array":[3,4],"ob":{"value":3,"array":[5,6],"value":{"value0":2}},"value":"val","b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new IndexMatchFilter(1),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches -false
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"array":[2]}""", result);
-        assertEquals(1, p.getMatchCount());
-    }
-
-
-    @Test
-    void notAllowMultipleMatchesWithPath2() throws Exception
-    {
-        String jsonString = """
-                {"a":123,"ob":{"value":3,"array":[1,2],"value":{"value0":2}},"array":[3,4]}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new IndexMatchFilter(1),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches -false
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"array":[2]}}""", result);
-        assertEquals(1, p.getMatchCount());
-    }
-
-    @Test
-    void notAllowMultipleMatchesWithPath3() throws Exception
-    {
-        String jsonString = """
-                {"ob":{"value":3,"ob":{"value":2}},"value":"val"}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("value"),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches -false
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"value":3}}""", result);
-        assertEquals(1, p.getMatchCount());
-    }
-
-    @Test
-    void notAllowMultipleMatchesWithPath4() throws Exception
-    {
-        String jsonString = """
-                {"a":123,"array":[1,2],"ob":{"value1":1},"ob2":{"ob":{"value2":2}},"value":"val","b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("ob"),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches -false
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"value1":1}}""", result);
-        assertEquals(1, p.getMatchCount());
-    }
-
-    @Test
-    void allowMultipleMatchesWithoutPath() throws Exception
-    {
-        String jsonString = """
-            {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4,
-            "value":{"value0":2}},"value":"val","b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-               new NameMatchFilter("value"),
-                   Inclusion.ONLY_INCLUDE_ALL,
-                   true // multipleMatches - true
-                );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                3 {"value0":2} "val\"""", result);
-        assertEquals(3, p.getMatchCount());
-    }
-
-    @Test
-    void allowMultipleMatchesWithPath1() throws Exception
-    {
-        String jsonString = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4,"value":{"value0":2}},"value":"val","b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("value"),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                true // multipleMatches - true
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"value":3,"value":{"value0":2}},"value":"val"}""", result);
-        assertEquals(3, p.getMatchCount());
-    }
-
-    @Test
-    void allowMultipleMatchesWithPath2() throws Exception
-    {
-        String jsonString = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"array":[3,4],"value":{"value0":2}},"value":"val","b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new IndexMatchFilter(1),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                true // multipleMatches - true
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"array":[2],"ob":{"array":[4]}}""", result);
-        assertEquals(2, p.getMatchCount());
-    }
-
-    @Test
-    void multipleMatchFilteringWithPath1() throws Exception
-    {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), SIMPLE);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("value0", "value2"),
-                Inclusion.INCLUDE_ALL_AND_PATH, true /* multipleMatches */ );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"value0":2,"value2":0.25}}""", result);
-        assertEquals(2, p.getMatchCount());
-
-    }
-
-    @Test
-    void multipleMatchFilteringWithPath2() throws Exception
-    {
-        String INPUT = """
-                {"a":123,"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), INPUT);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("b", "value"),
-                Inclusion.INCLUDE_ALL_AND_PATH, true);
-
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"value":3},"b":true}""", result);
-        assertEquals(2, p.getMatchCount());
-    }
-
-    @Test
-    void multipleMatchFilteringWithPath3() throws Exception
-    {
-        final String JSON = """
-                {"root":{"a0":true,"a":{"value":3},"b":{"value":"foo"}},"b0":false}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), JSON);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("value"),
-                Inclusion.INCLUDE_ALL_AND_PATH, true);
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"root":{"a":{"value":3},"b":{"value":"foo"}}}""", result);
-        assertEquals(2, p.getMatchCount());
+        final Inclusion PATH = Inclusion.INCLUDE_ALL_AND_PATH;
+        _assert(SIMPLE, new NameMatchFilter("value0", "value2"), PATH, true,
+                "{'ob':{'value0':2,'value2':0.25}}", 2);
+        _assert("{'a':123,'ob':{'value0':2,'value':3,'value2':4},'b':true}",
+                new NameMatchFilter("b", "value"), PATH, true, "{'ob':{'value':3},'b':true}", 2);
+        _assert("{'root':{'a0':true,'a':{'value':3},'b':{'value':'foo'}},'b0':false}",
+                new NameMatchFilter("value"), PATH, true,
+                "{'root':{'a':{'value':3},'b':{'value':'foo'}}}", 2);
     }
 
     // [core#1651]: buffered START_OBJECT must create Object (not Array) context
     @Test
     void includeNonNullWithNestedObjectContext() throws Exception
     {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(),
-                a2q("{'a':{'b':1}}"));
-        JsonParser p = new FilteringParserDelegate(p0,
-                new TokenFilter() { },
-                Inclusion.INCLUDE_NON_NULL,
-                true // multipleMatches
-        );
+        JsonParser p = _filter("{'a':{'b':1}}", new TokenFilter() { },
+                Inclusion.INCLUDE_NON_NULL, true);
 
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         assertTrue(p.streamReadContext().inObject());
@@ -535,211 +329,77 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
     @Test
     void includeNonNullWithBufferedIncludeAllObject() throws Exception
     {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(),
-                a2q("{'a':{'b':1}}"));
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-                new StrictNameMatchFilter("a"),
-                Inclusion.INCLUDE_NON_NULL, true);
-        String result = readAndWrite(JSON_F, p);
-        assertEquals(a2q("{'a':{'b':1}}"), result);
+        _assert("{'a':{'b':1}}", new StrictNameMatchFilter("a"), Inclusion.INCLUDE_NON_NULL, true,
+                "{'a':{'b':1}}", -1);
+    }
+
+    // INCLUDE_NON_NULL: name of a fully matched property must be returned
+    // along with its value, also when an earlier sibling property was excluded
+    @Test
+    void includeNonNullNameAfterExcludedProperty() throws Exception
+    {
+        for (int mode : ALL_MODES) {
+            JsonParser p = new FilteringParserDelegate(createParser(JSON_FACTORY, mode, a2q("{'a':1,'b':2}")),
+                    new StrictNameMatchFilter("b"), Inclusion.INCLUDE_NON_NULL, true);
+            assertEquals(a2q("{'b':2}"), readAndWrite(p));
+
+            p = new FilteringParserDelegate(createParser(JSON_FACTORY, mode, a2q("{'a':1,'b':2}")),
+                    new StrictNameMatchFilter("b"), Inclusion.INCLUDE_NON_NULL, true);
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertEquals("b", p.currentName());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(2, p.getIntValue());
+            assertToken(JsonToken.END_OBJECT, p.nextToken());
+            if (mode != MODE_DATA_INPUT) {
+                assertNull(p.nextToken());
+            }
+            p.close();
+
+            p = new FilteringParserDelegate(createParser(JSON_FACTORY, mode,
+                    a2q("{'a':{'x':1},'b':'secret','c':3}")),
+                    new StrictNameMatchFilter("b", "c"), Inclusion.INCLUDE_NON_NULL, true);
+            assertEquals(a2q("{'b':'secret','c':3}"), readAndWrite(p));
+        }
     }
 
     @Test
-    void noMatchFiltering1() throws Exception
+    void noMatchFiltering() throws Exception
     {
-        String jsonString = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-            new NameMatchFilter("invalid"),
-            Inclusion.INCLUDE_NON_NULL,
-            true // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"array":[],"ob":{}}""", result);
-        assertEquals(0, p.getMatchCount());
+        // as-is, then 3 times in array, then 3 times wrapped in arrays in array
+        for (String wrap : new String[] { "%s", "[%1$s,%1$s,%1$s]", "[[%1$s],[%1$s],[%1$s]]" }) {
+            final String doc = String.format(wrap, SIMPLE_INT);
+            _assert(doc, new NameMatchFilter("invalid"), Inclusion.INCLUDE_NON_NULL, true,
+                    String.format(wrap, "{'array':[],'ob':{}}"), 0);
+            _assert(doc, new StrictNameMatchFilter("invalid"), Inclusion.INCLUDE_NON_NULL, true,
+                    String.format(wrap, "{}"), 0);
+        }
     }
 
     @Test
-    void noMatchFiltering2() throws Exception
+    void valueOmitsFieldName() throws Exception
     {
-        String object = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        String jsonString = String.format("[%s,%s,%s]", object, object, object);
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-            new NameMatchFilter("invalid"),
-            Inclusion.INCLUDE_NON_NULL,
-            true // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                [{"array":[],"ob":{}},{"array":[],"ob":{}},{"array":[],"ob":{}}]""", result);
-        assertEquals(0, p.getMatchCount());
+        _assert("{'a':123,'array':[1,2]}", new NoArraysFilter(), Inclusion.INCLUDE_NON_NULL, true,
+                "{'a':123}", 1);
+        _assert("['a',{'value0':3,'b':{'value':4}},123]", new NoObjectsFilter(), Inclusion.INCLUDE_NON_NULL, true,
+                "['a',123]", 2);
     }
 
     @Test
-    void noMatchFiltering3() throws Exception
+    void indexMatchWithPath() throws Exception
     {
-        String object = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        String jsonString = String.format("[[%s],[%s],[%s]]", object, object, object);
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-            new NameMatchFilter("invalid"),
-            Inclusion.INCLUDE_NON_NULL,
-            true // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                [[{"array":[],"ob":{}}],[{"array":[],"ob":{}}],[{"array":[],"ob":{}}]]""", result);
-        assertEquals(0, p.getMatchCount());
-    }
-
-    @Test
-    void noMatchFiltering4() throws Exception
-    {
-        String jsonString = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-            new StrictNameMatchFilter("invalid"),
-            Inclusion.INCLUDE_NON_NULL,
-            true // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {}""", result);
-        assertEquals(0, p.getMatchCount());
-    }
-
-    @Test
-    void noMatchFiltering5() throws Exception
-    {
-        String object = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        String jsonString = String.format("[%s,%s,%s]", object, object, object);
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-            new StrictNameMatchFilter("invalid"),
-            Inclusion.INCLUDE_NON_NULL,
-            true // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                [{},{},{}]""", result);
-        assertEquals(0, p.getMatchCount());
-    }
-
-    @Test
-    void noMatchFiltering6() throws Exception
-    {
-        String object = """
-                {"a":123,"array":[1,2],"ob":{"value0":2,"value":3,"value2":4},"b":true}""";
-        String jsonString = String.format("[[%s],[%s],[%s]]", object, object, object);
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-            new StrictNameMatchFilter("invalid"),
-            Inclusion.INCLUDE_NON_NULL,
-            true // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                [[{}],[{}],[{}]]""", result);
-        assertEquals(0, p.getMatchCount());
-    }
-
-    @Test
-    void valueOmitsFieldName1() throws Exception
-    {
-        String jsonString = """
-                {"a":123,"array":[1,2]}""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-            new NoArraysFilter(),
-            Inclusion.INCLUDE_NON_NULL,
-            true // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"a":123}""", result);
-        assertEquals(1, p.getMatchCount());
-    }
-
-    @Test
-    void valueOmitsFieldName2() throws Exception
-    {
-        String jsonString = """
-                ["a",{"value0":3,"b":{"value":4}},123]""";
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), jsonString);
-        FilteringParserDelegate p = new FilteringParserDelegate(p0,
-            new NoObjectsFilter(),
-            Inclusion.INCLUDE_NON_NULL,
-            true // multipleMatches
-        );
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                ["a",123]""", result);
-        assertEquals(2, p.getMatchCount());
-    }
-
-    @Test
-    void indexMatchWithPath1() throws Exception
-    {
-        FilteringParserDelegate p = new FilteringParserDelegate(JSON_F.createParser(ObjectReadContext.empty(), SIMPLE),
-                new IndexMatchFilter(1), Inclusion.INCLUDE_ALL_AND_PATH, true);
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"array":[2]}""", result);
-        assertEquals(1, p.getMatchCount());
-
-        p = new FilteringParserDelegate(JSON_F.createParser(ObjectReadContext.empty(), SIMPLE),
-                new IndexMatchFilter(0), Inclusion.INCLUDE_ALL_AND_PATH, true);
-        result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"array":[1]}""", result);
-        assertEquals(1, p.getMatchCount());
-    }
-
-    @Test
-    void indexMatchWithPath2() throws Exception
-    {
-        FilteringParserDelegate p = new FilteringParserDelegate(JSON_F.createParser(ObjectReadContext.empty(), SIMPLE),
-                new IndexMatchFilter(0, 1), Inclusion.INCLUDE_ALL_AND_PATH, true);
-        assertEquals("""
-                {"array":[1,2]}""", readAndWrite(JSON_F, p));
-        assertEquals(2, p.getMatchCount());
-
-        String JSON = """
-                {"a":123,"array":[1,2,3,4,5],"b":[1,2,3]}""";
-        p = new FilteringParserDelegate(JSON_F.createParser(ObjectReadContext.empty(), JSON),
-                new IndexMatchFilter(1, 3), Inclusion.INCLUDE_ALL_AND_PATH, true);
-        assertEquals("""
-                {"array":[2,4],"b":[2]}""", readAndWrite(JSON_F, p));
-        assertEquals(3, p.getMatchCount());
-    }
-
-    @Test
-    void basicSingleMatchFilteringWithPath() throws Exception
-    {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), SIMPLE);
-        JsonParser p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("value"),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-
-// {'a':123,'array':[1,2],'ob':{'value0':2,'value':3,'value2':4},'b':true}
-        String result = readAndWrite(JSON_F, p);
-        assertEquals("""
-                {"ob":{"value":3}}""", result);
+        final Inclusion PATH = Inclusion.INCLUDE_ALL_AND_PATH;
+        _assert(SIMPLE, new IndexMatchFilter(1), PATH, true, "{'array':[2]}", 1);
+        _assert(SIMPLE, new IndexMatchFilter(0), PATH, true, "{'array':[1]}", 1);
+        _assert(SIMPLE, new IndexMatchFilter(0, 1), PATH, true, "{'array':[1,2]}", 2);
+        _assert("{'a':123,'array':[1,2,3,4,5],'b':[1,2,3]}", new IndexMatchFilter(1, 3), PATH, true,
+                "{'array':[2,4],'b':[2]}", 3);
     }
 
     @Test
     void tokensSingleMatchWithPath() throws Exception
     {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), SIMPLE);
+        JsonParser p0 = JSON_FACTORY.createParser(ObjectReadContext.empty(), SIMPLE);
         JsonParser p = new FilteringParserDelegate(p0,
                 new NameMatchFilter("value"),
                 Inclusion.INCLUDE_ALL_AND_PATH,
@@ -752,10 +412,6 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
         assertFalse(p.isExpectedStartObjectToken());
         assertFalse(p.isExpectedStartArrayToken());
 
-// {'a':123,'array':[1,2],'ob':{'value0':2,'value':3,'value2':4},'b':true}
-//      String result = readAndWrite(JSON_F, p);
-//      assertEquals("""{"ob":{"value":3}}""", result);
-
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         assertEquals(JsonToken.START_OBJECT, p.currentToken());
         assertEquals(JsonTokenId.ID_START_OBJECT, p.currentTokenId());
@@ -767,7 +423,6 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
         assertTrue(p.hasToken(JsonToken.PROPERTY_NAME));
         assertTrue(p.hasTokenId(JsonTokenId.ID_PROPERTY_NAME));
         assertEquals("ob", p.currentName());
-//        assertEquals("ob", p.getText());
 
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         assertEquals("ob", p.currentName());
@@ -815,224 +470,62 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
     @Test
     void skippingForSingleWithPath() throws Exception
     {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), SIMPLE);
-        JsonParser p = new FilteringParserDelegate(p0,
-                new NameMatchFilter("value"),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-
+        JsonParser p = _filter(SIMPLE, new NameMatchFilter("value"), Inclusion.INCLUDE_ALL_AND_PATH, false);
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         p.skipChildren();
         assertEquals(JsonToken.END_OBJECT, p.currentToken());
         assertNull(p.nextToken());
     }
 
-    private String readAndWrite(JsonFactory f, JsonParser p) throws IOException
+    @Test
+    void includeEmpty() throws Exception
     {
-        StringWriter sw = new StringWriter(100);
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), sw);
-        //g.disable(StreamWriteFeature.AUTO_CLOSE_CONTENT);
-        try {
-            while (p.nextToken() != null) {
-                g.copyCurrentEvent(p);
-            }
-        } catch (Exception e) {
-            g.flush();
-            fail("Unexpected problem during `readAndWrite`. Output so far: '"+sw+"'; problem: "+e);
+        final Inclusion PATH = Inclusion.INCLUDE_ALL_AND_PATH;
+        final String[][] docs = new String[][] {
+            // input, output for INCLUDE_EMPTY_IF_NOT_FILTERED, output for INCLUDE_EMPTY
+            { "{'empty_array':[],'filtered_array':[5]}",
+                "{'empty_array':[]}", "{'empty_array':[],'filtered_array':[]}" },
+            { "{'empty_object':{},'filtered_object':{'foo':5}}",
+                "{'empty_object':{}}", "{'empty_object':{},'filtered_object':{}}" },
+            { "{'object_with_empty_array':{'foo':[]},'object_with_filtered_array':{'foo':[5]}}",
+                "{'object_with_empty_array':{'foo':[]}}",
+                "{'object_with_empty_array':{'foo':[]},'object_with_filtered_array':{'foo':[]}}" },
+            { "{'array_with_empty_object':[{}],'array_with_filtered_object':[{'foo':5}]}",
+                "{'array_with_empty_object':[{}]}",
+                "{'array_with_empty_object':[{}],'array_with_filtered_object':[{}]}" },
+        };
+        for (String[] doc : docs) {
+            _assert(doc[0], INCLUDE_EMPTY_IF_NOT_FILTERED, PATH, false, doc[1], -1);
+            _assert(doc[0], INCLUDE_EMPTY, PATH, false, doc[2], -1);
         }
-        p.close();
-        g.close();
-        return sw.toString();
+        _assert("[5, {'empty_array':[],'filtered_array':[5]}]", INCLUDE_EMPTY_IF_NOT_FILTERED, PATH, false,
+                "[{'empty_array':[]}]", -1);
+        // exclude last Array inside Array
+        _assert("['skipped', [], ['skipped']]", INCLUDE_EMPTY_IF_NOT_FILTERED, PATH, true,
+                "[[]]", -1);
     }
 
     @Test
-    void includeEmptyArrayIfNotFiltered() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"empty_array":[],"filtered_array":[5]}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY_IF_NOT_FILTERED,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                {"empty_array":[]}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void includeEmptyArray() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"empty_array":[],"filtered_array":[5]}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                {"empty_array":[],"filtered_array":[]}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void includeEmptyObjectIfNotFiltered() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"empty_object":{},"filtered_object":{"foo":5}}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY_IF_NOT_FILTERED,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                {"empty_object":{}}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void includeEmptyObject() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"empty_object":{},"filtered_object":{"foo":5}}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                {"empty_object":{},"filtered_object":{}}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void includeEmptyArrayInObjectIfNotFiltered() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"object_with_empty_array":{"foo":[]},"object_with_filtered_array":{"foo":[5]}}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY_IF_NOT_FILTERED,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                {"object_with_empty_array":{"foo":[]}}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void includeEmptyArrayInObject() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"object_with_empty_array":{"foo":[]},"object_with_filtered_array":{"foo":[5]}}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals(
-                """
-                        {"object_with_empty_array":{"foo":[]},"object_with_filtered_array":{"foo":[]}}""",
-                readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void includeEmptyObjectInArrayIfNotFiltered() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"array_with_empty_object":[{}],"array_with_filtered_object":[{"foo":5}]}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY_IF_NOT_FILTERED,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                {"array_with_empty_object":[{}]}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void includeEmptyObjectInArray() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"array_with_empty_object":[{}],"array_with_filtered_object":[{"foo":5}]}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals(
-                """
-                        {"array_with_empty_object":[{}],"array_with_filtered_object":[{}]}""",
-                readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void includeEmptyArrayIfNotFilteredAfterFiltered() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                [5, {"empty_array":[],"filtered_array":[5]}]""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY_IF_NOT_FILTERED,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                [{"empty_array":[]}]""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void excludeObjectAtTheBeginningOfArray() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"parent":[{"exclude":false},{"include":true}]}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                new NameMatchFilter(new String[] { "include" } ),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                {"parent":[{"include":true}]}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void excludeObjectAtTheEndOfArray() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"parent":[{"include":true},{"exclude":false}]}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                new NameMatchFilter(new String[] { "include" } ),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                false // multipleMatches
-        );
-        assertEquals("""
-                {"parent":[{"include":true}]}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void excludeObjectInMiddleOfArray() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"parent":[{"include-1":1},{"skip":0},{"include-2":2}]}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                new NameMatchFilter(new String[]{"include-1", "include-2"}),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                true // multipleMatches
-        );
-        assertEquals("""
-                {"parent":[{"include-1":1},{"include-2":2}]}""", readAndWrite(JSON_F, p));
-    }
-
-    @Test
-    void excludeLastArrayInsideArray() throws Exception {
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                ["skipped", [], ["skipped"]]""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                INCLUDE_EMPTY_IF_NOT_FILTERED,
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                true // multipleMatches
-        );
-        assertEquals("""
-                [[]]""", readAndWrite(JSON_F, p));
+    void excludeObjectInArray() throws Exception
+    {
+        final Inclusion PATH = Inclusion.INCLUDE_ALL_AND_PATH;
+        // at the beginning
+        _assert("{'parent':[{'exclude':false},{'include':true}]}", new NameMatchFilter("include"),
+                PATH, false, "{'parent':[{'include':true}]}", -1);
+        // at the end
+        _assert("{'parent':[{'include':true},{'exclude':false}]}", new NameMatchFilter("include"),
+                PATH, false, "{'parent':[{'include':true}]}", -1);
+        // in the middle
+        _assert("{'parent':[{'include-1':1},{'skip':0},{'include-2':2}]}",
+                new NameMatchFilter("include-1", "include-2"), PATH, true,
+                "{'parent':[{'include-1':1},{'include-2':2}]}", -1);
     }
 
     @Test
     void callbacksFromFilteringParserDelegate1() throws Exception {
         LoggingFilter loggingFilter = new LoggingFilter(new JsonPointerBasedFilter("/parent"));
-
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(), """
-                {"parent":{"child":1}}""");
-        JsonParser p = new FilteringParserDelegate(p0,
-                loggingFilter,
-                Inclusion.ONLY_INCLUDE_ALL,
-                true
-        );
-        assertEquals("""
-                {"child":1}""", readAndWrite(JSON_F, p));
-
+        _assert("{'parent':{'child':1}}", loggingFilter, Inclusion.ONLY_INCLUDE_ALL, true,
+                "{'child':1}", -1);
         assertEquals(
                 Arrays.asList("filterStartObject", "includeProperty: parent", "filterFinishObject"),
                 loggingFilter._log);
@@ -1046,7 +539,7 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
     {
         CountingReadContext ctxt = new CountingReadContext();
         // Raw input is 6 tokens; filtered down to `{'b':2}` it is 4
-        JsonParser p0 = JSON_F.createParser(ctxt, a2q("{'a':1,'b':2}"));
+        JsonParser p0 = JSON_FACTORY.createParser(ctxt, a2q("{'a':1,'b':2}"));
         FilteringParserDelegate p = new FilteringParserDelegate(p0,
                 new NameMatchFilter("b"),
                 Inclusion.INCLUDE_ALL_AND_PATH,
@@ -1071,6 +564,49 @@ class BasicParserFilteringTest extends JacksonCoreTestBase
                 ++tokenCount;
             }
             return null;
+        }
+    }
+
+    /*
+    /**********************************************************
+    /* Helper methods
+    /**********************************************************
+     */
+
+    // Also used by other filtering tests in this package
+    static String readAndWrite(JsonParser p) throws IOException
+    {
+        StringWriter sw = new StringWriter(100);
+        JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
+        try {
+            while (p.nextToken() != null) {
+                g.copyCurrentEvent(p);
+            }
+        } catch (Exception e) {
+            g.flush();
+            fail("Unexpected problem during `readAndWrite`. Output so far: '"+sw+"'; problem: "+e);
+        }
+        p.close();
+        g.close();
+        return sw.toString();
+    }
+
+    private FilteringParserDelegate _filter(String json, TokenFilter filter, Inclusion inclusion,
+            boolean multipleMatches)
+    {
+        return new FilteringParserDelegate(JSON_FACTORY.createParser(ObjectReadContext.empty(), a2q(json)),
+                filter, inclusion, multipleMatches);
+    }
+
+    // Reads (apostrophe-quoted) `json` through filtering parser, verifies
+    // output and, unless `expMatches` is negative, match count
+    private void _assert(String json, TokenFilter filter, Inclusion inclusion,
+            boolean multipleMatches, String exp, int expMatches) throws IOException
+    {
+        FilteringParserDelegate p = _filter(json, filter, inclusion, multipleMatches);
+        assertEquals(a2q(exp), readAndWrite(p));
+        if (expMatches >= 0) {
+            assertEquals(expMatches, p.getMatchCount());
         }
     }
 }

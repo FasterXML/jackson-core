@@ -31,13 +31,16 @@ class NumberBigDecimalOverflow1828Test extends JacksonCoreTestBase
         BIG_INTEGER;
     }
 
-    private final JsonFactory F_DEFAULT = newStreamFactory();
+    // NOTE: fast parser enabled by default, so need to disable for JDK one
+    private final static JsonFactory F_JDK = JsonFactory.builder()
+            .disable(StreamReadFeature.USE_FAST_BIG_NUMBER_PARSER)
+            .build();
 
-    private final JsonFactory F_FAST = JsonFactory.builder()
+    private final static JsonFactory F_FAST = JsonFactory.builder()
             .enable(StreamReadFeature.USE_FAST_BIG_NUMBER_PARSER)
             .build();
 
-    private final JsonFactory F_NAN = JsonFactory.builder()
+    private final static JsonFactory F_NAN = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
             .build();
 
@@ -52,21 +55,16 @@ class NumberBigDecimalOverflow1828Test extends JacksonCoreTestBase
     private final static String[] NON_NUMERIC = { "NaN", "Infinity", "-Infinity" };
 
     @Test
-    void decimalOverflowDefault() throws Exception
+    void decimalOverflow() throws Exception
     {
-        _testDecimalOverflow(F_DEFAULT, FAIL_ALWAYS);
-    }
-
-    @Test
-    void decimalOverflowFast() throws Exception
-    {
+        _testDecimalOverflow(F_JDK, FAIL_ALWAYS);
         _testDecimalOverflow(F_FAST, FAIL_FAST);
     }
 
     @Test
     void decimalOverflowAsync() throws Exception
     {
-        _testDecimalOverflowAsync(F_DEFAULT, FAIL_ALWAYS);
+        _testDecimalOverflowAsync(F_JDK, FAIL_ALWAYS);
         _testDecimalOverflowAsync(F_FAST, FAIL_FAST);
     }
 

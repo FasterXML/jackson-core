@@ -12,7 +12,28 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class AsyncPointerFromContext563Test extends AsyncTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
+
+    // Expected token, and path after it, for all but the last END_OBJECT
+    private final static Object[][] EXPECTED = {
+            { JsonToken.START_OBJECT, "" }, { JsonToken.PROPERTY_NAME, "/a" },
+            { JsonToken.VALUE_NUMBER_INT, "/a" }, { JsonToken.PROPERTY_NAME, "/array" },
+            { JsonToken.START_ARRAY, "/array" }, { JsonToken.VALUE_NUMBER_INT, "/array/0" },
+            { JsonToken.VALUE_NUMBER_INT, "/array/1" }, { JsonToken.START_ARRAY, "/array/2" },
+            { JsonToken.VALUE_NUMBER_INT, "/array/2/0" }, { JsonToken.END_ARRAY, "/array/2" },
+            { JsonToken.VALUE_NUMBER_INT, "/array/3" }, { JsonToken.START_OBJECT, "/array/4" },
+            { JsonToken.PROPERTY_NAME, "/array/4/obInArray" },
+            { JsonToken.VALUE_NUMBER_INT, "/array/4/obInArray" }, { JsonToken.END_OBJECT, "/array/4" },
+            { JsonToken.END_ARRAY, "/array" }, { JsonToken.PROPERTY_NAME, "/ob" },
+            { JsonToken.START_OBJECT, "/ob" }, { JsonToken.PROPERTY_NAME, "/ob/first" },
+            { JsonToken.START_ARRAY, "/ob/first" }, { JsonToken.VALUE_FALSE, "/ob/first/0" },
+            { JsonToken.VALUE_TRUE, "/ob/first/1" }, { JsonToken.END_ARRAY, "/ob/first" },
+            { JsonToken.PROPERTY_NAME, "/ob/second" }, { JsonToken.START_OBJECT, "/ob/second" },
+            { JsonToken.PROPERTY_NAME, "/ob/second/sub" },
+            { JsonToken.VALUE_NUMBER_INT, "/ob/second/sub" }, { JsonToken.END_OBJECT, "/ob/second" },
+            { JsonToken.END_OBJECT, "/ob" }, { JsonToken.PROPERTY_NAME, "/b" },
+            { JsonToken.VALUE_TRUE, "/b" }
+    };
 
     // [core#563]
     @Test
@@ -20,19 +41,15 @@ public class AsyncPointerFromContext563Test extends AsyncTestBase
     {
         final String SIMPLE = """
                 {"a":123,"array":[1,2,[3],5,{"obInArray":4}],"ob":{"first":[false,true],"second":{"sub":37}},"b":true}""";
-        byte[] SIMPLE_BYTES = SIMPLE.getBytes("UTF-8");
+        byte[] SIMPLE_BYTES = utf8Bytes(SIMPLE);
 
-        _testPointerWithAsyncParser(SIMPLE_BYTES, 0, 1000);
-        _testPointerWithAsyncParser(SIMPLE_BYTES, 0, 7);
-        _testPointerWithAsyncParser(SIMPLE_BYTES, 0, 3);
-        _testPointerWithAsyncParser(SIMPLE_BYTES, 0, 2);
-        _testPointerWithAsyncParser(SIMPLE_BYTES, 0, 1);
-
-        _testPointerWithAsyncParser(SIMPLE_BYTES, 20, 5);
-        _testPointerWithAsyncParser(SIMPLE_BYTES, 14, 1);
+        for (int[] mode : new int[][] { { 0, 1000 }, { 0, 7 }, { 0, 3 }, { 0, 2 }, { 0, 1 },
+                { 20, 5 }, { 14, 1 } }) {
+            _testPointerWithAsyncParser(SIMPLE_BYTES, mode[0], mode[1]);
+        }
     }
 
-    public void _testPointerWithAsyncParser(byte[] doc, int offset, int readSize) throws Exception
+    private void _testPointerWithAsyncParser(byte[] doc, int offset, int readSize) throws Exception
     {
         AsyncReaderWrapper p = asyncForBytes(JSON_F, readSize, doc, offset);
 
@@ -40,76 +57,14 @@ public class AsyncPointerFromContext563Test extends AsyncTestBase
         assertSame(JsonPointer.empty(), p.getParsingContext().pathAsPointer());
 
         // let's just traverse, then:
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertSame(JsonPointer.empty(), p.getParsingContext().pathAsPointer());
-
-        assertEquals("", p.getParsingContext().pathAsPointer().toString());
-
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken()); // a
-        assertEquals("/a", p.getParsingContext().pathAsPointer().toString());
-
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals("/a", p.getParsingContext().pathAsPointer().toString());
-
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken()); // array
-        assertEquals("/array", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertEquals("/array", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken()); // 1
-        assertEquals("/array/0", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken()); // 2
-        assertEquals("/array/1", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertEquals("/array/2", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken()); // 3
-        assertEquals("/array/2/0", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        assertEquals("/array/2", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken()); // 5
-        assertEquals("/array/3", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertEquals("/array/4", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken()); // obInArray
-        assertEquals("/array/4/obInArray", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken()); // 4
-        assertEquals("/array/4/obInArray", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.END_OBJECT, p.nextToken());
-        assertEquals("/array/4", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.END_ARRAY, p.nextToken()); // /array
-        assertEquals("/array", p.getParsingContext().pathAsPointer().toString());
-
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken()); // ob
-        assertEquals("/ob", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertEquals("/ob", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken()); // first
-        assertEquals("/ob/first", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertEquals("/ob/first", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_FALSE, p.nextToken());
-        assertEquals("/ob/first/0", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_TRUE, p.nextToken());
-        assertEquals("/ob/first/1", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        assertEquals("/ob/first", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken()); // second
-        assertEquals("/ob/second", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertEquals("/ob/second", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken()); // sub
-        assertEquals("/ob/second/sub", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken()); // 37
-        assertEquals("/ob/second/sub", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.END_OBJECT, p.nextToken());
-        assertEquals("/ob/second", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.END_OBJECT, p.nextToken()); // /ob
-        assertEquals("/ob", p.getParsingContext().pathAsPointer().toString());
-
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken()); // b
-        assertEquals("/b", p.getParsingContext().pathAsPointer().toString());
-        assertToken(JsonToken.VALUE_TRUE, p.nextToken());
-        assertEquals("/b", p.getParsingContext().pathAsPointer().toString());
-
+        for (Object[] exp : EXPECTED) {
+            assertToken((JsonToken) exp[0], p.nextToken());
+            JsonPointer ptr = p.getParsingContext().pathAsPointer();
+            assertEquals(exp[1], ptr.toString());
+            if (ptr.toString().isEmpty()) {
+                assertSame(JsonPointer.empty(), ptr);
+            }
+        }
         assertToken(JsonToken.END_OBJECT, p.nextToken());
         assertSame(JsonPointer.empty(), p.getParsingContext().pathAsPointer());
 

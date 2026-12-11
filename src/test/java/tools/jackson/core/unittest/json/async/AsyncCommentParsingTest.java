@@ -1,7 +1,5 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.io.*;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonToken;
@@ -19,6 +17,22 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class AsyncCommentParsingTest extends AsyncTestBase
 {
+    private final static JsonFactory DEFAULT_F = new JsonFactory();
+
+    private final static JsonFactory JAVA_COMMENTS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+            .build();
+
+    private final static JsonFactory YAML_COMMENTS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
+            .build();
+
+    private final static JsonFactory ALL_COMMENTS_F = JAVA_COMMENTS_F.rebuild()
+            .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
+            .build();
+
+    private final static int[] BYTES_PER_READ = { 99, 3, 1 };
+
     final static String DOC_WITH_SLASHSTAR_COMMENT =
         "[ /* comment:\n ends here */ 1 /* one more ok to have \"unquoted\"  */ ]"
         ;
@@ -27,29 +41,34 @@ class AsyncCommentParsingTest extends AsyncTestBase
         "[ // comment...\n 1 \r  // one more, not array: []   \n ]"
         ;
 
-    /*
-    /**********************************************************
-    /* Test method wrappers
-    /**********************************************************
-     */
-
     @Test
     void commentsDisabled() throws Exception
     {
-        _testDisabled(DOC_WITH_SLASHSTAR_COMMENT);
-        _testDisabled(DOC_WITH_SLASHSLASH_COMMENT);
+        for (String doc : new String[] { DOC_WITH_SLASHSTAR_COMMENT, DOC_WITH_SLASHSLASH_COMMENT }) {
+            try (AsyncReaderWrapper p = _createParser(DEFAULT_F, doc, 3)) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                p.nextToken();
+                fail("Expected exception for unrecognized comment");
+            } catch (StreamReadException je) {
+                // Should have something denoting that user may want to enable 'ALLOW_COMMENTS'
+                verifyException(je, "ALLOW_COMMENTS");
+            }
+        }
     }
 
     @Test
     void commentsEnabled() throws Exception
     {
-        _testEnabled(DOC_WITH_SLASHSTAR_COMMENT, 99);
-        _testEnabled(DOC_WITH_SLASHSTAR_COMMENT, 3);
-        _testEnabled(DOC_WITH_SLASHSTAR_COMMENT, 1);
-
-        _testEnabled(DOC_WITH_SLASHSLASH_COMMENT, 99);
-        _testEnabled(DOC_WITH_SLASHSLASH_COMMENT, 3);
-        _testEnabled(DOC_WITH_SLASHSLASH_COMMENT, 1);
+        for (String doc : new String[] { DOC_WITH_SLASHSTAR_COMMENT, DOC_WITH_SLASHSLASH_COMMENT }) {
+            for (int bytesPerRead : BYTES_PER_READ) {
+                try (AsyncReaderWrapper p = _createParser(JAVA_COMMENTS_F, doc, bytesPerRead)) {
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                    assertEquals(1, p.getIntValue());
+                    assertToken(JsonToken.END_ARRAY, p.nextToken());
+                }
+            }
+        }
     }
 
     @Test
@@ -57,53 +76,68 @@ class AsyncCommentParsingTest extends AsyncTestBase
     {
         final String JSON = "/* \u00a9 2099 Yoyodyne Inc. */\n [ \"bar? \u00a9\" ]\n";
 
-        _testWithUTF8Chars(JSON, 99);
-        _testWithUTF8Chars(JSON, 5);
-        _testWithUTF8Chars(JSON, 3);
-        _testWithUTF8Chars(JSON, 2);
-        _testWithUTF8Chars(JSON, 1);
+        for (int bytesPerRead : new int[] { 99, 5, 3, 2, 1 }) {
+            // should basically just stream through
+            try (AsyncReaderWrapper p = _createParser(JAVA_COMMENTS_F, JSON, bytesPerRead)) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+                assertNull(p.nextToken());
+            }
+        }
     }
 
     @Test
     void yamlCommentsEnabled() throws Exception
     {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
-                .build();
-        _testYAMLComments(f, 99);
-        _testYAMLComments(f, 3);
-        _testYAMLComments(f, 1);
-
-        _testCommentsBeforePropValue(f, "# foo\n", 99);
-        _testCommentsBeforePropValue(f, "# foo\n", 3);
-        _testCommentsBeforePropValue(f, "# foo\n", 1);
-
-        _testCommentsBetweenArrayValues(f, "# foo\n", 99);
-        _testCommentsBetweenArrayValues(f, "# foo\n", 3);
-        _testCommentsBetweenArrayValues(f, "# foo\n", 1);
+        for (int bytesPerRead : BYTES_PER_READ) {
+            _testYAMLComments(YAML_COMMENTS_F, bytesPerRead);
+            _testCommentsBeforePropValue(YAML_COMMENTS_F, "# foo\n", bytesPerRead);
+            _testCommentsBetweenArrayValues(YAML_COMMENTS_F, "# foo\n", bytesPerRead);
+        }
     }
 
     @Test
-    void cCommentsEnabled() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
-        final String COMMENT = "/* foo */\n";
-        _testCommentsBeforePropValue(f, COMMENT, 99);
-        _testCommentsBeforePropValue(f, COMMENT, 3);
-        _testCommentsBeforePropValue(f, COMMENT, 1);
+    void javaCommentsEnabled() throws Exception {
+        for (int bytesPerRead : BYTES_PER_READ) {
+            _testCommentsBeforePropValue(JAVA_COMMENTS_F, "/* foo */\n", bytesPerRead);
+            _testCommentsBeforePropValue(JAVA_COMMENTS_F, "// foo\n", bytesPerRead);
+        }
     }
 
+    // 09-Oct-2026, tatu: consecutive comments used to lead to excessive recursion
+    //   (only possible with all of them available, i.e. when fed all at once)
     @Test
-    void cppCommentsEnabled() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
-        final String COMMENT = "// foo\n";
-        _testCommentsBeforePropValue(f, COMMENT, 99);
-        _testCommentsBeforePropValue(f, COMMENT, 3);
-        _testCommentsBeforePropValue(f, COMMENT, 1);
+    void manyConsecutiveComments() throws Exception
+    {
+        for (String comment : new String[] { "/**/", "/* x */ ", "//\n", "#\n" }) {
+            // 10-Dec-2026, tatu: Small feeds can not recurse deeply; fewer comments
+            //   suffice to cover resuming at all offsets, for faster test runs
+            for (int[] params : new int[][] { { 7, 100 }, { Integer.MAX_VALUE, 100_000 } }) {
+                final String c = comment.repeat(params[1]);
+                final String doc = c+"{"+c+"\"a\""+c+":"+c+"["+c+"1"+c+","+c+"2"+c+"]"+c+"}"+c;
+                try (AsyncReaderWrapper p = _createParser(ALL_COMMENTS_F, doc, params[0])) {
+                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                    assertEquals("a", p.currentName());
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                    assertEquals(1, p.getIntValue());
+                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                    assertEquals(2, p.getIntValue());
+                    assertToken(JsonToken.END_ARRAY, p.nextToken());
+                    assertToken(JsonToken.END_OBJECT, p.nextToken());
+                    assertNull(p.nextToken());
+                }
+            }
+        }
     }
+
+    /*
+    /**********************************************************
+    /* Helper methods
+    /**********************************************************
+     */
 
     private void _testCommentsBeforePropValue(JsonFactory f,
             String comment, int bytesPerRead) throws Exception
@@ -115,28 +149,14 @@ class AsyncCommentParsingTest extends AsyncTestBase
                 ": %s123",
                 ":\t%s123",
         }) {
-            String commented = String.format(arg, comment);
-
-            final String DOC = "{\"abc\"" + commented + "}";
-            AsyncReaderWrapper p = _createParser(f, DOC, bytesPerRead);
-            assertEquals(JsonToken.START_OBJECT, p.nextToken());
-            JsonToken t = null;
-            try {
-                t = p.nextToken();
-            } catch (Exception e) {
-                throw new RuntimeException("Failed on '"+DOC+"' due to "+e, e);
+            final String DOC = "{\"abc\"" + String.format(arg, comment) + "}";
+            try (AsyncReaderWrapper p = _createParser(f, DOC, bytesPerRead)) {
+                assertEquals(JsonToken.START_OBJECT, p.nextToken());
+                assertEquals(JsonToken.PROPERTY_NAME, p.nextToken(), DOC);
+                assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken(), DOC);
+                assertEquals(123, p.getIntValue());
+                assertEquals(JsonToken.END_OBJECT, p.nextToken());
             }
-            assertEquals(JsonToken.PROPERTY_NAME, t);
-
-            try {
-                t = p.nextToken();
-            } catch (Exception e) {
-                throw new RuntimeException("Failed on '"+DOC+"' due to "+e, e);
-            }
-            assertEquals(JsonToken.VALUE_NUMBER_INT, t);
-            assertEquals(123, p.getIntValue());
-            assertEquals(JsonToken.END_OBJECT, p.nextToken());
-            p.close();
         }
     }
 
@@ -154,31 +174,16 @@ class AsyncCommentParsingTest extends AsyncTestBase
                 "\n%s,",
                 "%s\n,",
         }) {
-            String commented = String.format(tmpl, comment);
-
-            final String DOC = "[1"+commented+"2]";
-            AsyncReaderWrapper p = _createParser(f, DOC, bytesPerRead);
-            assertEquals(JsonToken.START_ARRAY, p.nextToken());
-            JsonToken t = null;
-            try {
-                t = p.nextToken();
-            } catch (Exception e) {
-                throw new RuntimeException("Failed on '"+DOC+"' due to "+e, e);
+            final String DOC = "[1" + String.format(tmpl, comment) + "2]";
+            try (AsyncReaderWrapper p = _createParser(f, DOC, bytesPerRead)) {
+                assertEquals(JsonToken.START_ARRAY, p.nextToken());
+                assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken(), DOC);
+                assertEquals(1, p.getIntValue());
+                assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken(), DOC);
+                assertEquals(2, p.getIntValue());
+                assertEquals(JsonToken.END_ARRAY, p.nextToken());
             }
-            assertEquals(JsonToken.VALUE_NUMBER_INT, t);
-            assertEquals(1, p.getIntValue());
-
-            try {
-                t = p.nextToken();
-            } catch (Exception e) {
-                throw new RuntimeException("Failed on '"+DOC+"' due to "+e, e);
-            }
-            assertEquals(JsonToken.VALUE_NUMBER_INT, t);
-            assertEquals(2, p.getIntValue());
-            assertEquals(JsonToken.END_ARRAY, p.nextToken());
-            p.close();
         }
-
     }
 
     private void _testYAMLComments(JsonFactory f, int bytesPerRead) throws Exception
@@ -193,116 +198,25 @@ class AsyncCommentParsingTest extends AsyncTestBase
                 +"] # foobar\n"
                 +"} # x"
                 ;
-        AsyncReaderWrapper p = _createParser(f, DOC, bytesPerRead);
-
-        assertEquals(JsonToken.START_OBJECT, p.nextToken());
-        assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals("a", p.currentName());
-        assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(1, p.getIntValue());
-        assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals("b", p.currentName());
-        assertEquals(JsonToken.START_ARRAY, p.nextToken());
-        assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(3, p.getIntValue());
-        assertEquals(JsonToken.END_ARRAY, p.nextToken());
-        assertEquals(JsonToken.END_OBJECT, p.nextToken());
-        assertNull(p.nextToken());
-        p.close();
-    }
-
-    /*
-    /**********************************************************
-    /* Helper methods
-    /**********************************************************
-     */
-
-    private void _testWithUTF8Chars(String doc, int bytesPerRead) throws IOException
-    {
-        // should basically just stream through
-        AsyncReaderWrapper p = _createParser(doc, true, bytesPerRead);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        assertNull(p.nextToken());
-        p.close();
-    }
-
-    private void _testDisabled(String doc) throws IOException
-    {
-        AsyncReaderWrapper p = _createParser(doc, false, 3);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception for unrecognized comment");
-        } catch (StreamReadException je) {
-            // Should have something denoting that user may want to enable 'ALLOW_COMMENTS'
-            verifyException(je, "ALLOW_COMMENTS");
+        try (AsyncReaderWrapper p = _createParser(f, DOC, bytesPerRead)) {
+            assertEquals(JsonToken.START_OBJECT, p.nextToken());
+            assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertEquals("a", p.currentName());
+            assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(1, p.getIntValue());
+            assertEquals(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertEquals("b", p.currentName());
+            assertEquals(JsonToken.START_ARRAY, p.nextToken());
+            assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(3, p.getIntValue());
+            assertEquals(JsonToken.END_ARRAY, p.nextToken());
+            assertEquals(JsonToken.END_OBJECT, p.nextToken());
+            assertNull(p.nextToken());
         }
-        p.close();
-    }
-
-    private void _testEnabled(String doc, int bytesPerRead) throws IOException
-    {
-        AsyncReaderWrapper p = _createParser(doc, true, bytesPerRead);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(1, p.getIntValue());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        p.close();
-    }
-
-    private AsyncReaderWrapper _createParser(String doc, boolean enabled,
-            int bytesPerRead)
-        throws IOException
-    {
-        final JsonFactory f = JsonFactory.builder()
-                .configure(JsonReadFeature.ALLOW_JAVA_COMMENTS, enabled)
-                .build();
-        return asyncForBytes(f, bytesPerRead, _jsonDoc(doc), 0);
     }
 
     private AsyncReaderWrapper _createParser(JsonFactory f, String doc, int bytesPerRead)
-        throws IOException
     {
         return asyncForBytes(f, bytesPerRead, _jsonDoc(doc), 0);
-    }
-
-    // 09-Oct-2026, tatu: consecutive comments used to lead to excessive recursion
-    @Test
-    void manyConsecutiveComments() throws Exception
-    {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
-                .build();
-        for (String comment : new String[] { "/**/", "/* x */ ", "//\n", "#\n" }) {
-            final String c = _repeat(comment, 100_000);
-            final String doc = c+"{"+c+"\"a\""+c+":"+c+"["+c+"1"+c+","+c+"2"+c+"]"+c+"}"+c;
-            for (int bytesPerRead : new int[] { 7, Integer.MAX_VALUE }) {
-                try (AsyncReaderWrapper p = _createParser(f, doc, bytesPerRead)) {
-                    assertToken(JsonToken.START_OBJECT, p.nextToken());
-                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-                    assertEquals("a", p.currentName());
-                    assertToken(JsonToken.START_ARRAY, p.nextToken());
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    assertEquals(1, p.getIntValue());
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    assertEquals(2, p.getIntValue());
-                    assertToken(JsonToken.END_ARRAY, p.nextToken());
-                    assertToken(JsonToken.END_OBJECT, p.nextToken());
-                    assertNull(p.nextToken());
-                }
-            }
-        }
-    }
-
-    private static String _repeat(String str, int count)
-    {
-        StringBuilder sb = new StringBuilder(str.length() * count);
-        for (int i = 0; i < count; ++i) {
-            sb.append(str);
-        }
-        return sb.toString();
     }
 }

@@ -16,29 +16,23 @@ import static org.junit.jupiter.api.Assertions.fail;
 class NonStandardUnquotedNamesTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory UNQUOTED_NAMES_F = JsonFactory.builder()
+    private final static JsonFactory UNQUOTED_NAMES_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
             .build();
 
     @Test
-    void simpleUnquotedBytes() throws Exception {
-        _testSimpleUnquoted(MODE_INPUT_STREAM);
-        _testSimpleUnquoted(MODE_INPUT_STREAM_THROTTLED);
-        _testSimpleUnquoted(MODE_DATA_INPUT);
-    }
-
-    @Test
-    void simpleUnquotedChars() throws Exception {
-        _testSimpleUnquoted(MODE_READER);
+    void simpleUnquoted() throws Exception {
+        for (int mode : ALL_MODES) {
+            _testSimpleUnquoted(mode);
+        }
     }
 
     @Test
     void largeUnquoted() throws Exception
     {
-        _testLargeUnquoted(MODE_INPUT_STREAM);
-        _testLargeUnquoted(MODE_INPUT_STREAM_THROTTLED);
-        _testLargeUnquoted(MODE_DATA_INPUT);
-        _testLargeUnquoted(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _testLargeUnquoted(mode);
+        }
     }
 
     // [core#510]: ArrayIndexOutOfBounds
@@ -75,10 +69,9 @@ class NonStandardUnquotedNamesTest
     @Test
     void nonStandardNameChars() throws Exception
     {
-        _testNonStandardNameChars(MODE_INPUT_STREAM);
-        _testNonStandardNameChars(MODE_INPUT_STREAM_THROTTLED);
-        _testNonStandardNameChars(MODE_DATA_INPUT);
-        _testNonStandardNameChars(MODE_READER);
+        for (int mode : ALL_MODES) {
+            _testNonStandardNameChars(mode);
+        }
     }
 
     private void _testNonStandardNameChars(int mode) throws Exception

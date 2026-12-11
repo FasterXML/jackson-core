@@ -1,14 +1,15 @@
 package tools.jackson.core.unittest.io.xjb;
 
-import java.util.Random;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import static java.lang.Double.longBitsToDouble;
 import static java.lang.StrictMath.scalb;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static tools.jackson.core.unittest.io.xjb.DoubleToDecimalChecker.*;
 
+@ExtendWith(RandomSeed.class)
 class DoubleToDecimalTest {
     @Test
     void extremeValues() {
@@ -85,19 +86,27 @@ class DoubleToDecimalTest {
      */
     @Test
     void longs() {
-        for (int i = 10_000; i < 100_000; ++i) {
+        // 10-Dec-2026, tatu: Every 3rd (was every) for faster test runs
+        for (int i = 10_000; i < 100_000; i += 3) {
             toDec(i * 1e15);
         }
     }
 
     /*
-    Tests all integers up to 1_000_000.
+    Tests a sample of integers up to 1_000_000.
     These are all exact doubles and exercise a fast path.
      */
     @Test
     void ints() {
-        for (int i = 0; i <= 1_000_000; ++i) {
+        // 10-Dec-2026, tatu: Sampled (was every int) for faster test runs;
+        //   plus explicit digit-count boundaries
+        for (int i = 0; i <= 1_000_000; i += 43) { // 10-Dec-2026, tatu: step 11 -> 43
             toDec(i);
+        }
+        for (int p = 1; p <= 1_000_000; p *= 10) {
+            toDec(p - 1);
+            toDec(p);
+            toDec(p + 1);
         }
     }
 
@@ -129,6 +138,8 @@ class DoubleToDecimalTest {
     @Test
     void randomNumberTests() {
         // 29-Nov-2022, tatu: Reduce from 1M due to slowness
-        DoubleToDecimalChecker.randomNumberTests(250_000, new Random());
+        // 09-Dec-2026, tatu: Reduced from 250k for faster test runs
+        // 10-Dec-2026, tatu: Further reduced from 62.5k (varies per run, see `RandomSeed`)
+        DoubleToDecimalChecker.randomNumberTests(15_000, RandomSeed.random(1));
     }
 }

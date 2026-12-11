@@ -2,6 +2,7 @@ package tools.jackson.core.unittest.filter;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -31,8 +32,8 @@ class GeneratorFiltering890Test
             this.delegates = delegates;
         }
 
-        static OrTokenFilter create(final Set<String> jsonPointers) {
-            return new OrTokenFilter(jsonPointers.stream().map(p -> new JsonPointerBasedFilter(JsonPointer.compile(p), true)).collect(Collectors.toList()));
+        static OrTokenFilter create(final String... jsonPointers) {
+            return new OrTokenFilter(Stream.of(jsonPointers).map(p -> new JsonPointerBasedFilter(JsonPointer.compile(p), true)).collect(Collectors.toList()));
         }
 
         @Override
@@ -76,72 +77,28 @@ class GeneratorFiltering890Test
     }
 
     @Test
-    void issue890SingleProperty() throws Exception
+    void issue890() throws Exception
     {
-        // GIVEN
-        final Set<String> jsonPointers = Stream.of("/0/id").collect(Collectors.toSet());
-
-        // WHEN
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        JsonGenerator g = new FilteringGeneratorDelegate(createGenerator(outputStream), OrTokenFilter.create(jsonPointers), Inclusion.INCLUDE_ALL_AND_PATH, true);
-
-        g.writeStartArray();
-        writeOuterObject(g, 1, "first", "a", "second", "b");
-        writeOuterObject(g, 2, "third", "c", "fourth", "d");
-        g.writeEndArray();
-        g.flush();
-        g.close();
-        outputStream.close();
-
-        // THEN
-        String json = outputStream.toString("US-ASCII");
-        assertEquals("[{\"id\":1}]", json);
+        assertEquals(a2q("[{'id':1}]"), _write("/0/id"));
+        assertEquals(a2q("[{'id':1,'stuff':[{'name':'first'}]}]"),
+                _write("/0/id", "/0/stuff/0/name"));
+        // full array
+        assertEquals(a2q("[{'id':1,'stuff':[{'name':'first'},{'name':'second'}]},"
+                +"{'id':2,'stuff':[{'name':'third'},{'name':'fourth'}]}]"),
+                _write("//id", "//stuff//name"));
     }
 
-    @Test
-    void issue890TwoProperties() throws Exception
+    private static String _write(String... jsonPointers) throws IOException
     {
-        // GIVEN
-        final Set<String> jsonPointers = Stream.of("/0/id", "/0/stuff/0/name").collect(Collectors.toSet());
-
-        // WHEN
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        JsonGenerator g = new FilteringGeneratorDelegate(createGenerator(outputStream), OrTokenFilter.create(jsonPointers), Inclusion.INCLUDE_ALL_AND_PATH, true);
-
-        g.writeStartArray();
-        writeOuterObject(g, 1, "first", "a", "second", "b");
-        writeOuterObject(g, 2, "third", "c", "fourth", "d");
-        g.writeEndArray();
-        g.flush();
-        g.close();
-        outputStream.close();
-
-        // THEN
-        String json = outputStream.toString("US-ASCII");
-        assertEquals("[{\"id\":1,\"stuff\":[{\"name\":\"first\"}]}]", json);
-    }
-
-    @Test
-    void issue890FullArray() throws Exception
-    {
-        // GIVEN
-        final Set<String> jsonPointers = Stream.of("//id", "//stuff//name").collect(Collectors.toSet());
-
-        // WHEN
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        JsonGenerator g = new FilteringGeneratorDelegate(createGenerator(outputStream), OrTokenFilter.create(jsonPointers), Inclusion.INCLUDE_ALL_AND_PATH, true);
-
-        g.writeStartArray();
-        writeOuterObject(g, 1, "first", "a", "second", "b");
-        writeOuterObject(g, 2, "third", "c", "fourth", "d");
-        g.writeEndArray();
-        g.flush();
-        g.close();
-        outputStream.close();
-
-        // THEN
-        String json = outputStream.toString("US-ASCII");
-        assertEquals("[{\"id\":1,\"stuff\":[{\"name\":\"first\"},{\"name\":\"second\"}]},{\"id\":2,\"stuff\":[{\"name\":\"third\"},{\"name\":\"fourth\"}]}]", json);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (JsonGenerator g = new FilteringGeneratorDelegate(createGenerator(out),
+                OrTokenFilter.create(jsonPointers), Inclusion.INCLUDE_ALL_AND_PATH, true)) {
+            g.writeStartArray();
+            writeOuterObject(g, 1, "first", "a", "second", "b");
+            writeOuterObject(g, 2, "third", "c", "fourth", "d");
+            g.writeEndArray();
+        }
+        return out.toString(StandardCharsets.UTF_8);
     }
 
     private static void writeOuterObject(final JsonGenerator g, final int id, final String name1, final String type1, final String name2, final String type2) throws IOException

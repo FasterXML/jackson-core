@@ -42,68 +42,37 @@ class PrettyPrinterTest
     /**********************************************************
      */
 
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static JsonFactory JSON_F = sharedStreamFactory();
 
     @Test
     void objectCount() throws Exception
     {
-        final String EXP = "{\"x\":{\"a\":1,\"b\":2(2)}(1)}";
-
-        for (int i = 0; i < 2; ++i) {
-            boolean useBytes = (i > 0);
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            StringWriter sw = new StringWriter();
-
-            ObjectWriteContext ppContext = new ObjectWriteContext.Base() {
-                @Override
-                public PrettyPrinter getPrettyPrinter() { return new CountPrinter(); }
-            };
-
-            JsonGenerator gen = useBytes ? JSON_F.createGenerator(ppContext, bytes)
-                    : JSON_F.createGenerator(ppContext, sw);
-            gen.writeStartObject();
-            gen.writeName("x");
-            gen.writeStartObject();
-            gen.writeNumberProperty("a", 1);
-            gen.writeNumberProperty("b", 2);
-            gen.writeEndObject();
-            gen.writeEndObject();
-            gen.close();
-
-            String json = useBytes ? bytes.toString("UTF-8") : sw.toString();
-            assertEquals(EXP, json);
-        }
+        assertEquals("{\"x\":{\"a\":1,\"b\":2(2)}(1)}",
+                WriteTestHelper.writeBoth(JSON_F, objectWriteContext(new CountPrinter()), gen -> {
+                    gen.writeStartObject();
+                    gen.writeName("x");
+                    gen.writeStartObject();
+                    gen.writeNumberProperty("a", 1);
+                    gen.writeNumberProperty("b", 2);
+                    gen.writeEndObject();
+                    gen.writeEndObject();
+                }));
     }
 
     @Test
     void arrayCount() throws Exception
     {
-        final String EXP = "[6,[1,2,9(3)](2)]";
-
-        for (int i = 0; i < 2; ++i) {
-            boolean useBytes = (i > 0);
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            StringWriter sw = new StringWriter();
-            ObjectWriteContext ppContext = new ObjectWriteContext.Base() {
-                @Override
-                public PrettyPrinter getPrettyPrinter() { return new CountPrinter(); }
-            };
-
-            JsonGenerator gen = useBytes ? JSON_F.createGenerator(ppContext, bytes)
-                    : JSON_F.createGenerator(ppContext, sw);
-            gen.writeStartArray();
-            gen.writeNumber(6);
-            gen.writeStartArray();
-            gen.writeNumber(1);
-            gen.writeNumber(2);
-            gen.writeNumber(9);
-            gen.writeEndArray();
-            gen.writeEndArray();
-            gen.close();
-
-            String json = useBytes ? bytes.toString("UTF-8") : sw.toString();
-            assertEquals(EXP, json);
-        }
+        assertEquals("[6,[1,2,9(3)](2)]",
+                WriteTestHelper.writeBoth(JSON_F, objectWriteContext(new CountPrinter()), gen -> {
+                    gen.writeStartArray();
+                    gen.writeNumber(6);
+                    gen.writeStartArray();
+                    gen.writeNumber(1);
+                    gen.writeNumber(2);
+                    gen.writeNumber(9);
+                    gen.writeEndArray();
+                    gen.writeEndArray();
+                }));
     }
 
     @SuppressWarnings("resource")
@@ -142,7 +111,9 @@ class PrettyPrinterTest
             }
         };
 
-        gen = new JsonFactory().createGenerator(ppContext, sw);
+        // NOTE: must use new Writer, to only verify the second document
+        sw = new StringWriter();
+        gen = JSON_F.createGenerator(ppContext, sw);
         docStr = _verifyPrettyPrinter(gen, sw);
         assertEquals(-1, docStr.indexOf('\n'));
         assertTrue(docStr.indexOf('\t') >= 0);
@@ -151,26 +122,13 @@ class PrettyPrinterTest
 
     // [core#26]
     @Test
-    void rootSeparatorWithoutPP() throws Exception
+    void rootSeparators() throws Exception
     {
         // no pretty-printing (will still separate root values with a space!)
         assertEquals("{} {} []", _generateRoot(JSON_F, null));
-    }
-
-    // [core#26]
-    @Test
-    void defaultRootSeparatorWithPP() throws Exception
-    {
         assertEquals("{ } { } [ ]", _generateRoot(JSON_F, new DefaultPrettyPrinter()));
-    }
-
-    // [core#26]
-    @Test
-    void customRootSeparatorWithPPNew() throws Exception
-    {
-        Separators separators = Separators.createDefaultInstance()
-                .withRootSeparator("|");
-        DefaultPrettyPrinter pp = new DefaultPrettyPrinter(separators);
+        DefaultPrettyPrinter pp = new DefaultPrettyPrinter(Separators.createDefaultInstance()
+                .withRootSeparator("|"));
         assertEquals("{ }|{ }|[ ]", _generateRoot(JSON_F, pp));
     }
 
@@ -181,40 +139,24 @@ class PrettyPrinterTest
         JsonFactory f = JsonFactory.builder()
                 .rootValueSeparator("##")
                 .build();
-        StringWriter sw = new StringWriter();
-        JsonGenerator gen = f.createGenerator(ObjectWriteContext.empty(), sw);
-        gen.writeNumber(13);
-        gen.writeBoolean(false);
-        gen.writeNull();
-        gen.close();
-        assertEquals("13##false##null", sw.toString());
+        assertEquals("13##false##null", WriteTestHelper.writeBoth(f, gen -> {
+            gen.writeNumber(13);
+            gen.writeBoolean(false);
+            gen.writeNull();
+        }));
     }
 
     @Test
     void customSeparatorsWithMinimal() throws Exception
     {
-        StringWriter sw = new StringWriter();
-        ObjectWriteContext ppContext = new ObjectWriteContext.Base() {
-            @Override
-            public PrettyPrinter getPrettyPrinter() {
-                return new MinimalPrettyPrinter().setSeparators(Separators.createDefaultInstance()
+        ObjectWriteContext ppContext = objectWriteContext(new MinimalPrettyPrinter()
+                .setSeparators(Separators.createDefaultInstance()
                         .withObjectNameValueSeparator('=')
                         .withObjectEntrySeparator(';')
-                        .withArrayElementSeparator('|'));
-            }
-        };
-        JsonGenerator gen = JSON_F.createGenerator(ppContext, sw);
-        _writeTestDocument(gen);
-        gen.close();
-        assertEquals("[3|\"abc\"|[true]|{\"f\"=null;\"f2\"=null}]", sw.toString());
-
-        // and with byte-backed too
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        gen = JSON_F.createGenerator(ppContext, bytes);
-        _writeTestDocument(gen);
-        gen.close();
-
-        assertEquals("[3|\"abc\"|[true]|{\"f\"=null;\"f2\"=null}]", bytes.toString("UTF-8"));
+                        .withArrayElementSeparator('|')));
+        // with both char- and byte-backed
+        assertEquals("[3|\"abc\"|[true]|{\"f\"=null;\"f2\"=null}]",
+                WriteTestHelper.writeBoth(JSON_F, ppContext, this::_writeTestDocument));
     }
 
     @Test
@@ -231,7 +173,7 @@ class PrettyPrinterTest
             }
         };
 
-        JsonGenerator gen = new JsonFactory().createGenerator(ppContext, sw);
+        JsonGenerator gen = JSON_F.createGenerator(ppContext, sw);
         _writeTestDocument(gen);
         gen.close();
         assertEquals("[ 3| \"abc\"| [ true ]| {" + DefaultIndenter.SYS_LF +
@@ -262,7 +204,7 @@ class PrettyPrinterTest
         };
 
         StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = new JsonFactory().createGenerator(ppContext, sw)) {
+        try (JsonGenerator gen = JSON_F.createGenerator(ppContext, sw)) {
             _writeTestDocument(gen);
         }
         assertEquals(EXPECTED_CUSTOM_SEPARATORS_WITH_PP_WITHOUT_SPACES, sw.toString());
@@ -301,7 +243,7 @@ class PrettyPrinterTest
         _writeTestDocument(gen);
 
         String docStr = sw.toString();
-        JsonParser jp = createParserUsingReader(docStr);
+        JsonParser jp = createParserUsingReader(JSON_F, docStr);
 
         assertEquals(JsonToken.START_ARRAY, jp.nextToken());
 
@@ -330,7 +272,7 @@ class PrettyPrinterTest
         return docStr;
     }
 
-    private void _writeTestDocument(JsonGenerator gen) throws IOException {
+    private void _writeTestDocument(JsonGenerator gen) {
         gen.writeStartArray();
         gen.writeNumber(3);
         gen.writeString("abc");
@@ -366,15 +308,6 @@ class PrettyPrinterTest
     }
 
     protected ObjectWriteContext objectWriteContext(final PrettyPrinter pp) {
-        return new ObjectWriteContext.Base() {
-            @SuppressWarnings("unchecked")
-            @Override
-            public PrettyPrinter getPrettyPrinter() {
-                if (pp instanceof Instantiatable) {
-                    return ((Instantiatable<PrettyPrinter>) pp).createInstance();
-                }
-                return pp;
-            }
-        };
+        return WriteTestHelper.prettyContext(pp);
     }
 }

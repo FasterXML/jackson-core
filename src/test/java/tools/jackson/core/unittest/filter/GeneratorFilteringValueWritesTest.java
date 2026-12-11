@@ -4,12 +4,12 @@ import java.io.ByteArrayInputStream;
 import java.io.StringWriter;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +18,7 @@ import tools.jackson.core.filter.FilteringGeneratorDelegate;
 import tools.jackson.core.filter.JsonPointerBasedFilter;
 import tools.jackson.core.filter.TokenFilter;
 import tools.jackson.core.filter.TokenFilter.Inclusion;
-import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.JsonGeneratorDelegate;
 
@@ -52,114 +52,107 @@ class GeneratorFilteringValueWritesTest
         }
     }
 
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static byte[] SECRET = utf8Bytes("secret");
 
     @Test
     void embeddedObjectFiltered() throws Exception
     {
-        final byte[] bytes = "secret".getBytes(StandardCharsets.UTF_8);
-
-        StringWriter w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new DenyAllFilter())) {
+        Consumer<JsonGenerator> body = gen -> {
             gen.writeStartArray();
             gen.writeString("a");
-            gen.writeEmbeddedObject(bytes);
+            gen.writeEmbeddedObject(SECRET);
             gen.writeEndArray();
-        }
-        assertEquals("", w.toString());
-
+        };
+        assertEquals("", _write(new DenyAllFilter(), body));
         // but included if filter allows
-        w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/1"))) {
-            gen.writeStartArray();
-            gen.writeString("a");
-            gen.writeEmbeddedObject(bytes);
-            gen.writeEndArray();
-        }
-        assertEquals(q("c2VjcmV0"), w.toString());
+        assertEquals(q("c2VjcmV0"), _write(new JsonPointerBasedFilter("/1"), body));
     }
 
     @Test
     void rawValueAdvancesIndex() throws Exception
     {
-        StringWriter w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/2"))) {
+        assertEquals(q("b"), _write(new JsonPointerBasedFilter("/2"), gen -> {
             gen.writeStartArray();
             gen.writeRawValue(q("raw"));
             gen.writeString("a");
             gen.writeString("b");
             gen.writeString("c");
             gen.writeEndArray();
-        }
-        assertEquals(q("b"), w.toString());
-
-        w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/0"))) {
+        }));
+        assertEquals(q("raw"), _write(new JsonPointerBasedFilter("/0"), gen -> {
             gen.writeStartArray();
             gen.writeRawValue(q("raw"));
             gen.writeString("a");
             gen.writeEndArray();
-        }
-        assertEquals(q("raw"), w.toString());
+        }));
     }
 
     @Test
     void binaryAdvancesIndex() throws Exception
     {
-        final byte[] bytes = "secret".getBytes(StandardCharsets.UTF_8);
-
-        StringWriter w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/2"))) {
+        assertEquals(q("a"), _write(new JsonPointerBasedFilter("/2"), gen -> {
             gen.writeStartArray();
-            gen.writeBinary(bytes);
-            gen.writeBinary(new ByteArrayInputStream(bytes), bytes.length);
+            gen.writeBinary(SECRET);
+            gen.writeBinary(new ByteArrayInputStream(SECRET), SECRET.length);
             gen.writeString("a");
             gen.writeString("b");
             gen.writeEndArray();
-        }
-        assertEquals(q("a"), w.toString());
-
-        w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/1"))) {
+        }));
+        assertEquals(q("c2VjcmV0"), _write(new JsonPointerBasedFilter("/1"), gen -> {
             gen.writeStartArray();
             gen.writeString("a");
-            gen.writeBinary(bytes);
+            gen.writeBinary(SECRET);
             gen.writeString("b");
             gen.writeEndArray();
-        }
-        assertEquals(q("c2VjcmV0"), w.toString());
+        }));
+    }
+
+    // [core#1867]: methods JsonGeneratorDelegate now forwards as-is must still be filtered
+    @Test
+    void forwardedValueWritesFiltered() throws Exception
+    {
+        assertEquals(q("a"), _write(new JsonPointerBasedFilter("/4"), gen -> {
+            gen.writeStartArray();
+            gen.writeRawValue(new SerializedString("true"));
+            gen.writeBinary(SECRET, 0, 3);
+            gen.writeBinary(SECRET);
+            assertEquals(-1, gen.writeBinary(new ByteArrayInputStream(SECRET), SECRET.length));
+            gen.writeString("a");
+            gen.writeEndArray();
+        }));
+        assertEquals("true", _write(new JsonPointerBasedFilter("/1"), gen -> {
+            gen.writeStartArray();
+            gen.writeString("a");
+            gen.writeRawValue(new SerializedString("true"));
+            gen.writeEndArray();
+        }));
+        assertEquals(q("c2Vj"), _write(new JsonPointerBasedFilter("/1"), gen -> {
+            gen.writeStartArray();
+            gen.writeString("a");
+            gen.writeBinary(SECRET, 0, 3);
+            gen.writeEndArray();
+        }));
     }
 
     // Object property path: raw/binary/embedded values filtered by property name
     @Test
     void objectPropertyValuesFiltered() throws Exception
     {
-        final byte[] bytes = "secret".getBytes(StandardCharsets.UTF_8);
-
         for (String prop : new String[] { "raw", "bin", "emb" }) {
-            StringWriter w = new StringWriter();
-            try (JsonGenerator gen = new FilteringGeneratorDelegate(JSON_F.createGenerator(ObjectWriteContext.empty(), w),
-                    new JsonPointerBasedFilter("/"+prop), Inclusion.INCLUDE_ALL_AND_PATH, false)) {
+            String act = _write(new JsonPointerBasedFilter("/"+prop), Inclusion.INCLUDE_ALL_AND_PATH, false, gen -> {
                 gen.writeStartObject();
                 gen.writeName("raw");
                 gen.writeRawValue("123");
                 gen.writeName("bin");
-                gen.writeBinary(bytes);
+                gen.writeBinary(SECRET);
                 gen.writeName("emb");
-                gen.writeEmbeddedObject(bytes);
+                gen.writeEmbeddedObject(SECRET);
                 gen.writeName("str");
                 gen.writeString("a");
                 gen.writeEndObject();
-            }
-            final String exp;
-            switch (prop) {
-            case "raw":
-                exp = "{\"raw\":123}";
-                break;
-            default:
-                exp = "{\""+prop+"\":\"c2VjcmV0\"}";
-            }
-            assertEquals(exp, w.toString());
+            });
+            String exp = "raw".equals(prop) ? "{'raw':123}" : "{'"+prop+"':'c2VjcmV0'}";
+            assertEquals(a2q(exp), act);
         }
     }
 
@@ -167,51 +160,39 @@ class GeneratorFilteringValueWritesTest
     @Test
     void rootValuesAdvanceIndex() throws Exception
     {
-        final byte[] bytes = "secret".getBytes(StandardCharsets.UTF_8);
-
-        StringWriter w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new RootIndexFilter(3))) {
+        assertEquals(q("a"), _write(new RootIndexFilter(3), gen -> {
             gen.writeRawValue(q("raw"));
-            gen.writeBinary(bytes);
-            gen.writeEmbeddedObject(bytes);
+            gen.writeBinary(SECRET);
+            gen.writeEmbeddedObject(SECRET);
             gen.writeString("a");
             gen.writeString("b");
-        }
-        assertEquals(q("a"), w.toString());
-
-        w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new RootIndexFilter(1))) {
+        }));
+        assertEquals(q("c2VjcmV0"), _write(new RootIndexFilter(1), gen -> {
             gen.writeString("a");
-            gen.writeBinary(bytes);
+            gen.writeBinary(SECRET);
             gen.writeString("b");
-        }
-        assertEquals(q("c2VjcmV0"), w.toString());
+        }));
     }
 
     @Test
     void typedArraysFiltered() throws Exception
     {
-        StringWriter w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new DenyAllFilter())) {
+        assertEquals("", _write(new DenyAllFilter(), gen -> {
             gen.writeStartArray();
             gen.writeArray(new int[] { 1, 2 }, 0, 2);
             gen.writeArray(new long[] { 3L }, 0, 1);
             gen.writeArray(new double[] { 0.5 }, 0, 1);
             gen.writeArray(new String[] { "x" }, 0, 1);
             gen.writeEndArray();
-        }
-        assertEquals("", w.toString());
-
-        w = new StringWriter();
-        try (JsonGenerator gen = _filtered(w, new JsonPointerBasedFilter("/a/1"))) {
+        }));
+        assertEquals("2", _write(new JsonPointerBasedFilter("/a/1"), gen -> {
             gen.writeStartObject();
             gen.writeName("a");
             gen.writeArray(new int[] { 1, 2, 3 }, 0, 3);
             gen.writeName("b");
             gen.writeArray(new String[] { "x", "y" }, 0, 2);
             gen.writeEndObject();
-        }
-        assertEquals("2", w.toString());
+        }));
     }
 
     // Fully included typed arrays should be passed to delegate as-is
@@ -219,7 +200,7 @@ class GeneratorFilteringValueWritesTest
     void typedArraysFullyIncluded() throws Exception
     {
         StringWriter w = new StringWriter();
-        ArrayWriteCounter counter = new ArrayWriteCounter(JSON_F.createGenerator(ObjectWriteContext.empty(), w));
+        ArrayWriteCounter counter = new ArrayWriteCounter(createGenerator(w));
         try (JsonGenerator gen = new FilteringGeneratorDelegate(counter,
                 new JsonPointerBasedFilter("/a"), Inclusion.ONLY_INCLUDE_ALL, true)) {
             gen.writeStartObject();
@@ -234,7 +215,7 @@ class GeneratorFilteringValueWritesTest
             gen.writeArray(new int[] { 7 }, 0, 1);
             gen.writeEndObject();
         }
-        assertEquals("[[1,2,3],[4],[0.5],[\"y\"]]", w.toString());
+        assertEquals(a2q("[[1,2,3],[4],[0.5],['y']]"), w.toString());
         assertEquals(4, counter.arrayWrites);
     }
 
@@ -277,7 +258,8 @@ class GeneratorFilteringValueWritesTest
         // FilteringGeneratorDelegate disables "delegateCopyMethods"
         final Set<String> handledLocally = new HashSet<>(Arrays.asList(
                 "writeObject", "writePOJO", "writeTree",
-                "copyCurrentEvent", "copyCurrentStructure"));
+                "copyCurrentEvent", "copyCurrentStructure",
+                "copyCurrentEventExact", "copyCurrentStructureExact"));
         List<String> missing = new ArrayList<>();
         for (Method m : JsonGeneratorDelegate.class.getDeclaredMethods()) {
             final String name = m.getName();
@@ -295,8 +277,18 @@ class GeneratorFilteringValueWritesTest
         assertEquals(new ArrayList<String>(), missing);
     }
 
-    private JsonGenerator _filtered(StringWriter w, TokenFilter f) throws Exception {
-        return new FilteringGeneratorDelegate(JSON_F.createGenerator(ObjectWriteContext.empty(), w),
-                f, Inclusion.ONLY_INCLUDE_ALL, true);
+    private String _write(TokenFilter f, Consumer<JsonGenerator> body) throws Exception {
+        return _write(f, Inclusion.ONLY_INCLUDE_ALL, true, body);
+    }
+
+    private String _write(TokenFilter f, Inclusion inclusion, boolean multipleMatches,
+            Consumer<JsonGenerator> body) throws Exception
+    {
+        StringWriter w = new StringWriter();
+        try (JsonGenerator gen = new FilteringGeneratorDelegate(createGenerator(w),
+                f, inclusion, multipleMatches)) {
+            body.accept(gen);
+        }
+        return w.toString();
     }
 }

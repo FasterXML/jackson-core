@@ -1,6 +1,6 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -24,13 +24,19 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class AsyncRootNumberSeparationTest extends AsyncTestBase
 {
-    private final JsonFactory F = JsonFactory.builder()
+    private final static JsonFactory F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
             .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
             .enable(JsonReadFeature.ALLOW_LEADING_ZEROS_FOR_NUMBERS)
             .build();
 
+    private final static JsonFactory RS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
+            .build();
+
     private final static int[] BYTES_PER_READ = { 1, 2, 3, 5, 100 };
+
+    private final static String EXP_MISSING_SPACE = "Expected space separating root-level values";
 
     // Must fail on the very first token: no number returned before the error
     @Test
@@ -39,9 +45,11 @@ class AsyncRootNumberSeparationTest extends AsyncTestBase
         for (String json : new String[] {
                 "12-3 ", "1.5-2 ", "1e5-1 ", "0-1 ", "-0-1 ", "-.5-.5 ",
                 "1[2] ", "1{} ", "1\"a\" ", "1true ", "1.5true ", "1.5false ", "1e5.5 ",
-                "0.5x ", "1,2 ", "1]", "1}"
+                "0.5x ", "1,2 ", "1]", "1}",
+                // [core#1506]: also without trailing space
+                "123true", "1.5false"
         }) {
-            _testFailsOnFirstToken(json, "Expected space separating root-level values");
+            _testFails(F, json, EXP_MISSING_SPACE);
         }
     }
 
@@ -49,25 +57,9 @@ class AsyncRootNumberSeparationTest extends AsyncTestBase
     @Test
     void nonAsciiAfterRootNumber() throws Exception
     {
-        _testFailsOnFirstToken("1\u00e9 ", "Expected space separating root-level values");
-        AsyncReaderWrapper p = _parser("1\u00e9 ", 100, false);
-        try {
-            p.nextToken();
-            fail("Should not pass");
-        } catch (StreamReadException e) {
-            verifyException(e, "('\u00e9' (code 233))");
-        } finally {
-            p.close();
-        }
-        p = _parser("1.5\u20ac ", 100, true);
-        try {
-            p.nextToken();
-            fail("Should not pass");
-        } catch (StreamReadException e) {
-            verifyException(e, "(code 8364 / 0x20ac)");
-        } finally {
-            p.close();
-        }
+        _testFails(F, "1\u00e9 ", EXP_MISSING_SPACE);
+        _testFailsWith(AsyncInput.BYTE_ARRAY, "1\u00e9 ", "('\u00e9' (code 233))");
+        _testFailsWith(AsyncInput.BYTE_BUFFER, "1.5\u20ac ", "(code 8364 / 0x20ac)");
     }
 
     // As with blocking parsers, unexpected character just ends the number
@@ -75,7 +67,7 @@ class AsyncRootNumberSeparationTest extends AsyncTestBase
     void unexpectedCharAfterRootNumber() throws Exception
     {
         for (String json : new String[] { "1.5f ", "1.5D ", "0a ", "0]" }) {
-            _testFailsOnFirstToken(json, "Expected space separating root-level values");
+            _testFails(F, json, EXP_MISSING_SPACE);
         }
     }
 
@@ -83,20 +75,20 @@ class AsyncRootNumberSeparationTest extends AsyncTestBase
     @Test
     void secondDecimalPoint() throws Exception
     {
-        _testFailsOnFirstToken("1.5.5 ", "more than one decimal point");
-        _testFailsOnSecondToken("[1.5.5]", "more than one decimal point");
-        _testFailsOnSecondToken("[-.5.5]", "more than one decimal point");
+        _testFails(F, "1.5.5 ", "more than one decimal point");
+        _testFails(F, "[1.5.5]", "more than one decimal point", JsonToken.START_ARRAY);
+        _testFails(F, "[-.5.5]", "more than one decimal point", JsonToken.START_ARRAY);
     }
 
     // [core#707]: hex literal without feature enabled fails on the number itself
     @Test
     void hexWithoutFeature() throws Exception
     {
-        for (String json : new String[] { "0x ", "-0x " }) {
-            _testFailsOnFirstToken(json, "hexadecimal number literals require enabling");
-        }
-        _testFailsOnSecondToken("[0x]", "hexadecimal number literals require enabling");
-        _testFailsOnSecondToken("[-0x]", "hexadecimal number literals require enabling");
+        final String EXP = "hexadecimal number literals require enabling";
+        _testFails(F, "0x ", EXP);
+        _testFails(F, "-0x ", EXP);
+        _testFails(F, "[0x]", EXP, JsonToken.START_ARRAY);
+        _testFails(F, "[-0x]", EXP, JsonToken.START_ARRAY);
     }
 
     // Inside Arrays/Objects, as with blocking parsers, unexpected character ends
@@ -104,41 +96,32 @@ class AsyncRootNumberSeparationTest extends AsyncTestBase
     @Test
     void unexpectedCharAfterNumberInArray() throws Exception
     {
-        _testFailsAfterNumber("[1.5f]", JsonToken.VALUE_NUMBER_FLOAT, "1.5");
-        _testFailsAfterNumber("[1.5D]", JsonToken.VALUE_NUMBER_FLOAT, "1.5");
-        _testFailsAfterNumber("[1e5f]", JsonToken.VALUE_NUMBER_FLOAT, "1e5");
+        _testFailsAfterNumber("[1.5f]", "1.5");
+        _testFailsAfterNumber("[1.5D]", "1.5");
+        _testFailsAfterNumber("[1e5f]", "1e5");
     }
 
     // But decimal point must still be followed by a digit
     @Test
     void decimalPointWithoutDigitInArray() throws Exception
     {
-        _testFailsOnSecondToken("[1..5]", "Decimal point not followed by a digit");
-        _testFailsOnSecondToken("[1.f]", "Decimal point not followed by a digit");
-    }
-
-    // Non-ASCII byte ending fraction reported same regardless of chunking
-    @Test
-    void nonAsciiAfterDecimalPointInArray() throws Exception
-    {
-        _testFailsOnSecondToken("[1.\u00e9]", "(code 195)");
+        _testFails(F, "[1..5]", "Decimal point not followed by a digit", JsonToken.START_ARRAY);
+        _testFails(F, "[1.f]", "Decimal point not followed by a digit", JsonToken.START_ARRAY);
+        // Non-ASCII byte ending fraction reported same regardless of chunking
+        _testFails(F, "[1.\u00e9]", "(code 195)", JsonToken.START_ARRAY);
     }
 
     @Test
     void validRootSeparators() throws Exception
     {
         for (String json : new String[] { "1 2", "1\n2", "1\t2", "1\r2", "1\r\n2", "1 2 " }) {
-            for (int bytesPerRead : BYTES_PER_READ) {
-                for (boolean bb : new boolean[] { false, true }) {
-                    AsyncReaderWrapper p = _parser(json, bytesPerRead, bb);
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    assertEquals(1, p.getIntValue());
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    assertEquals(2, p.getIntValue());
-                    assertNull(p.nextToken());
-                    p.close();
-                }
-            }
+            _forAllReads(F, json, p -> {
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(1, p.getIntValue());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(2, p.getIntValue());
+                assertNull(p.nextToken());
+            });
         }
     }
 
@@ -146,110 +129,88 @@ class AsyncRootNumberSeparationTest extends AsyncTestBase
     @Test
     void recordSeparatorAfterRootNumber() throws Exception
     {
-        final JsonFactory rsF = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
-                .build();
         for (String json : new String[] { "1\u001E2", "1.5\u001E2", "1e2\u001E2", "0\u001E2", "-0\u001E2" }) {
-            for (int bytesPerRead : BYTES_PER_READ) {
-                for (boolean bb : new boolean[] { false, true }) {
-                    byte[] doc = json.getBytes(StandardCharsets.UTF_8);
-                    AsyncReaderWrapper p = bb ? asyncForByteBuffer(rsF, bytesPerRead, doc, 0)
-                            : asyncForBytes(rsF, bytesPerRead, doc, 0);
-                    assertTrue(p.nextToken().isNumeric());
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    assertEquals(2, p.getIntValue());
-                    assertNull(p.nextToken());
-                    p.close();
-                }
-            }
+            _forAllReads(RS_F, json, p -> {
+                assertTrue(p.nextToken().isNumeric());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(2, p.getIntValue());
+                assertNull(p.nextToken());
+            });
         }
         // but not without feature enabled
-        _testFailsOnFirstToken("1\u001E2", "Expected space separating root-level values");
+        _testFails(F, "1\u001E2", EXP_MISSING_SPACE);
     }
 
     @Test
     void validRootFloats() throws Exception
     {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser("1.5 .5\n-.25e1 0", bytesPerRead, bb);
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(1.5, p.getDoubleValue());
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(0.5, p.getDoubleValue());
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(-2.5, p.getDoubleValue());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(0, p.getIntValue());
-                assertNull(p.nextToken());
-                p.close();
+        _forAllReads(F, "1.5 .5\n-.25e1 0", p -> {
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(1.5, p.getDoubleValue());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(0.5, p.getDoubleValue());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(-2.5, p.getDoubleValue());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(0, p.getIntValue());
+            assertNull(p.nextToken());
+        });
+    }
+
+    // Fails right after given tokens (if any): no number returned before the error
+    private void _testFails(JsonFactory f, String json, String expMsg, JsonToken... expTokens)
+    {
+        _forAllReads(f, json, p -> {
+            for (JsonToken exp : expTokens) {
+                assertToken(exp, p.nextToken());
             }
+            try {
+                JsonToken t = p.nextToken();
+                fail("Should not pass; got token " + t + " ('" + p.currentText() + "')");
+            } catch (StreamReadException e) {
+                verifyException(e, expMsg);
+            }
+        });
+    }
+
+    // With whole content available at once
+    private void _testFailsWith(AsyncInput in, String json, String expMsg)
+    {
+        try (AsyncReaderWrapper p = in.wrap(F, 100, utf8Bytes(json))) {
+            p.nextToken();
+            fail("Should not pass");
+        } catch (StreamReadException e) {
+            verifyException(e, expMsg);
         }
     }
 
-    private void _testFailsOnFirstToken(String json, String expMsg) throws Exception
+    private void _testFailsAfterNumber(String json, String expText)
     {
+        _forAllReads(F, json, p -> {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(expText, p.currentText());
+            try {
+                JsonToken t = p.nextToken();
+                fail("Should not pass; got token " + t);
+            } catch (StreamReadException e) {
+                verifyException(e, "was expecting comma to separate Array entries");
+            }
+        });
+    }
+
+    private void _forAllReads(JsonFactory f, String json, Consumer<AsyncReaderWrapper> check)
+    {
+        final byte[] doc = utf8Bytes(json);
         for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(json, bytesPerRead, bb);
-                try {
-                    JsonToken t = p.nextToken();
-                    fail("Should not pass for '" + json + "' (" + bytesPerRead
-                            + " bytes/read); got token " + t + " ('" + p.currentText() + "')");
-                } catch (StreamReadException e) {
-                    verifyException(e, expMsg);
-                } finally {
-                    p.close();
+            for (AsyncInput in : AsyncInput.values()) {
+                try (AsyncReaderWrapper p = in.wrap(f, bytesPerRead, doc)) {
+                    check.accept(p);
+                } catch (AssertionError e) {
+                    throw new AssertionError("For '" + json + "' (" + in + ", "
+                            + bytesPerRead + " bytes/read): " + e.getMessage(), e);
                 }
             }
         }
-    }
-
-    private void _testFailsOnSecondToken(String json, String expMsg) throws Exception
-    {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(json, bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                try {
-                    JsonToken t = p.nextToken();
-                    fail("Should not pass for '" + json + "' (" + bytesPerRead
-                            + " bytes/read); got token " + t + " ('" + p.currentText() + "')");
-                } catch (StreamReadException e) {
-                    verifyException(e, expMsg);
-                } finally {
-                    p.close();
-                }
-            }
-        }
-    }
-
-    private void _testFailsAfterNumber(String json, JsonToken expToken, String expText) throws Exception
-    {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(json, bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                assertToken(expToken, p.nextToken());
-                assertEquals(expText, p.currentText());
-                try {
-                    JsonToken t = p.nextToken();
-                    fail("Should not pass for '" + json + "' (" + bytesPerRead
-                            + " bytes/read); got token " + t);
-                } catch (StreamReadException e) {
-                    verifyException(e, "was expecting comma to separate Array entries");
-                } finally {
-                    p.close();
-                }
-            }
-        }
-    }
-
-    private AsyncReaderWrapper _parser(String json, int bytesPerRead, boolean bb)
-        throws Exception
-    {
-        byte[] doc = json.getBytes(StandardCharsets.UTF_8);
-        return bb ? asyncForByteBuffer(F, bytesPerRead, doc, 0)
-                : asyncForBytes(F, bytesPerRead, doc, 0);
     }
 }

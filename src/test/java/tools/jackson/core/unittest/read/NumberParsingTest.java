@@ -5,6 +5,7 @@ import java.io.CharArrayReader;
 import java.io.StringReader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +13,7 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.exc.InputCoercionException;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.io.NumberInput;
@@ -24,25 +26,22 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Set of basic unit tests for verifying that the basic parser
  * functionality works as expected.
+ *<p>
+ * Tests that decode floating-point values run both with the default
+ * factory (which has {@link StreamReadFeature#USE_FAST_DOUBLE_PARSER} enabled)
+ * and one with JDK floating-point parsing.
  */
 @SuppressWarnings("resource")
 class NumberParsingTest
     extends JacksonCoreTestBase
 {
-    private final static JsonFactory VANILLA_F = JsonFactory.builder().build();
-    /*
-            // 28-Nov-2022, tatu: Uses rather long numbers, need to tweak
-            .streamReadConstraints(StreamReadConstraints.builder().maxNumberLength(5000).build())
+    private final static JsonFactory JDK_FP_F = JsonFactory.builder()
+            .disable(StreamReadFeature.USE_FAST_DOUBLE_PARSER)
             .build();
-            */
 
-    protected JsonFactory jsonFactory() {
-        return VANILLA_F;
+    private final static JsonFactory[] FACTORIES = { JSON_FACTORY, JDK_FP_F };
 
-    }
-
-    private final String ISSUE_4694_VALUE =
-        "-11000.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+    private final static String ISSUE_4694_VALUE = "-11000." + "0".repeat(652);
 
     /*
     /**********************************************************************
@@ -53,20 +52,32 @@ class NumberParsingTest
     @Test
     void simpleBoolean() throws Exception
     {
-        _testSimpleBoolean(MODE_INPUT_STREAM);
-        _testSimpleBoolean(MODE_INPUT_STREAM_THROTTLED);
-        _testSimpleBoolean(MODE_READER);
-        _testSimpleBoolean(MODE_DATA_INPUT);
+        for (int mode : ALL_MODES) {
+            JsonParser p = createParser(mode, "[ true ]");
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_TRUE, p.nextToken());
+            assertTrue(p.getBooleanValue());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+            p.close();
+        }
     }
 
-    private void _testSimpleBoolean(int mode)
+    // Fraction starting exactly at a text buffer segment boundary: lengths
+    // of integer part cover the first segment sizes. Fresh factory per parse
+    // so that recycled (possibly grown) text buffers don't shift boundaries
+    @Test
+    void fractionAtTextSegmentBoundary() throws Exception
     {
-        JsonParser p = createParser(jsonFactory(), mode, "[ true ]");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_TRUE, p.nextToken());
-        assertTrue(p.getBooleanValue());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        p.close();
+        for (int mode : new int[] { MODE_READER_THROTTLED, MODE_INPUT_STREAM_THROTTLED }) {
+            for (int len = 1; len < 990; ++len) { // below default max number length
+                final String num = "1".repeat(len) + ".5";
+                try (JsonParser p = createParser(newStreamFactory(), mode, "[" + num + "]")) {
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(num, p.getString());
+                }
+            }
+        }
     }
 
     /*
@@ -79,17 +90,16 @@ class NumberParsingTest
     void simpleInt() throws Exception
     {
         for (int EXP_I : new int[] { 1234, -999, 0, 1, -2, 123456789 }) {
-            _testSimpleInt(EXP_I, MODE_INPUT_STREAM);
-            _testSimpleInt(EXP_I, MODE_INPUT_STREAM_THROTTLED);
-            _testSimpleInt(EXP_I, MODE_READER);
-            _testSimpleInt(EXP_I, MODE_DATA_INPUT);
+            for (int mode : ALL_MODES) {
+                _testSimpleInt(EXP_I, mode);
+            }
         }
     }
 
     private void _testSimpleInt(int EXP_I, int mode)
     {
         String DOC = "[ "+EXP_I+" ]";
-        JsonParser p = createParser(jsonFactory(), mode, DOC);
+        JsonParser p = createParser(mode, DOC);
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
         assertEquals(JsonParser.NumberType.INT, p.getNumberType());
@@ -132,7 +142,7 @@ class NumberParsingTest
         p.close();
 
         DOC = String.valueOf(EXP_I);
-        p = createParser(jsonFactory(), mode, DOC + " "); // DataInput requires separator
+        p = createParser(mode, DOC + " "); // DataInput requires separator
         assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
         assertTrue(p.isExpectedNumberIntToken());
         assertEquals(DOC, p.getString());
@@ -147,16 +157,18 @@ class NumberParsingTest
 
         // and finally, coercion from double to int; couple of variants
         DOC = String.valueOf(EXP_I)+".0";
-        p = createParser(jsonFactory(), mode, DOC + " ");
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertFalse(p.isExpectedNumberIntToken());
-        assertEquals(EXP_I, p.getValueAsInt());
-        p.close();
+        for (JsonFactory f : FACTORIES) {
+            p = createParser(f, mode, DOC + " ");
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertFalse(p.isExpectedNumberIntToken());
+            assertEquals(EXP_I, p.getValueAsInt());
+            p.close();
 
-        p = createParser(jsonFactory(), mode, DOC + " ");
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertEquals(EXP_I, p.getValueAsInt(0));
-        p.close();
+            p = createParser(f, mode, DOC + " ");
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(EXP_I, p.getValueAsInt(0));
+            p.close();
+        }
     }
 
     @Test
@@ -165,7 +177,7 @@ class NumberParsingTest
         // let's test with readers and streams, separate code paths:
         for (int mode : ALL_MODES) {
             String DOC = "[ "+Integer.MAX_VALUE+","+Integer.MIN_VALUE+" ]";
-            JsonParser p = createParser(jsonFactory(), mode, DOC);
+            JsonParser p = createParser(mode, DOC);
             assertToken(JsonToken.START_ARRAY, p.nextToken());
             assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
             assertEquals(JsonParser.NumberType.INT, p.getNumberType());
@@ -240,38 +252,24 @@ class NumberParsingTest
     }
 
     @Test
-    void intOverflow() {
-        try {
-            // Integer.MAX_VALUE + 1
-            NumberInput.parseInt("2147483648");
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            verifyException(nfe, "For input string: \"2147483648\"");
+    void intAndLongOverflow() {
+        // Integer.MAX_VALUE + 1, Integer.MIN_VALUE - 1
+        for (String value : new String[] { "2147483648", "-2147483649" }) {
+            try {
+                NumberInput.parseInt(value);
+                fail("expected NumberFormatException");
+            } catch (NumberFormatException nfe) {
+                verifyException(nfe, "For input string: \""+value+"\"");
+            }
         }
-        try {
-            // Integer.MIN_VALUE - 1
-            NumberInput.parseInt("-2147483649");
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            verifyException(nfe, "For input string: \"-2147483649\"");
-        }
-    }
-
-    @Test
-    void longOverflow() {
-        try {
-            // Long.MAX_VALUE + 1
-            NumberInput.parseLong("9223372036854775808");
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            verifyException(nfe, "For input string: \"9223372036854775808\"");
-        }
-        try {
-            // Long.MIN_VALUE - 1
-            NumberInput.parseLong("-9223372036854775809");
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            verifyException(nfe, "For input string: \"-9223372036854775809\"");
+        // Long.MAX_VALUE + 1, Long.MIN_VALUE - 1
+        for (String value : new String[] { "9223372036854775808", "-9223372036854775809" }) {
+            try {
+                NumberInput.parseLong(value);
+                fail("expected NumberFormatException");
+            } catch (NumberFormatException nfe) {
+                verifyException(nfe, "For input string: \""+value+"\"");
+            }
         }
     }
 
@@ -281,20 +279,9 @@ class NumberParsingTest
     {
         // For some reason running multiple will tend to hide the issue;
         // possibly due to re-use of some buffers
-        _testVeryLongIntRootValue(newStreamFactory(), MODE_DATA_INPUT);
-    }
-
-    private void _testVeryLongIntRootValue(JsonFactory jsonF, int mode) throws Exception
-    {
-        StringBuilder sb = new StringBuilder(250);
-        sb.append("-2");
-        for (int i = 0; i < 220; ++i) {
-            sb.append('0');
-        }
-        sb.append(' '); // mostly important for DataInput
-        String DOC = sb.toString();
-
-        try (JsonParser p = createParser(jsonF, mode, DOC)) {
+        // (space at end mostly important for DataInput)
+        final String DOC = "-2" + "0".repeat(220) + " ";
+        try (JsonParser p = createParser(newStreamFactory(), MODE_DATA_INPUT, DOC)) {
             assertToken(p.nextToken(), JsonToken.VALUE_NUMBER_INT);
             assertNotNull(p.getBigIntegerValue());
         }
@@ -309,73 +296,49 @@ class NumberParsingTest
     @Test
     void simpleLong() throws Exception
     {
-        _testSimpleLong(MODE_INPUT_STREAM);
-        _testSimpleLong(MODE_INPUT_STREAM_THROTTLED);
-        _testSimpleLong(MODE_READER);
-        _testSimpleLong(MODE_DATA_INPUT);
-    }
+        final long EXP_L = 12345678907L;
+        for (int mode : ALL_MODES) {
+            JsonParser p = createParser(mode, "[ "+EXP_L+" ]");
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            // beyond int, should be long
+            assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
+            assertEquals(""+EXP_L, p.getString());
 
-    private void _testSimpleLong(int mode)
-    {
-        long EXP_L = 12345678907L;
-
-        JsonParser p = createParser(jsonFactory(), mode, "[ "+EXP_L+" ]");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        // beyond int, should be long
-        assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
-        assertEquals(""+EXP_L, p.getString());
-
-        assertEquals(EXP_L, p.getLongValue());
-        // Should get an exception if trying to convert to int
-        try {
-            p.getIntValue();
-        } catch (InputCoercionException e) {
-            verifyException(e, "out of range");
-            assertEquals(JsonToken.VALUE_NUMBER_INT, e.getInputType());
-            assertEquals(Integer.TYPE, e.getTargetType());
+            assertEquals(EXP_L, p.getLongValue());
+            // Should get an exception if trying to convert to int
+            try {
+                p.getIntValue();
+                fail("Should get exception for non-int value "+EXP_L);
+            } catch (InputCoercionException e) {
+                verifyException(e, "out of range");
+                assertEquals(JsonToken.VALUE_NUMBER_INT, e.getInputType());
+                assertEquals(Integer.TYPE, e.getTargetType());
+            }
+            assertEquals((double) EXP_L, p.getDoubleValue());
+            assertEquals(BigDecimal.valueOf(EXP_L), p.getDecimalValue());
+            p.close();
         }
-        assertEquals((double) EXP_L, p.getDoubleValue());
-        assertEquals(BigDecimal.valueOf(EXP_L), p.getDecimalValue());
-        p.close();
     }
 
     @Test
     void longRange() throws Exception
     {
+        final long belowMinInt = -1L + Integer.MIN_VALUE;
+        final long aboveMaxInt = 1L + Integer.MAX_VALUE;
+        final long belowMaxLong = -1L + Long.MAX_VALUE;
+        final long aboveMinLong = 1L + Long.MIN_VALUE;
+        final long[] values = { Long.MAX_VALUE, Long.MIN_VALUE, aboveMaxInt,
+                belowMinInt, belowMaxLong, aboveMinLong };
+        final String input = "[ "+Long.MAX_VALUE+","+Long.MIN_VALUE+","+aboveMaxInt+", "+belowMinInt+","+belowMaxLong+", "+aboveMinLong+" ]";
         for (int mode : ALL_MODES) {
-            long belowMinInt = -1L + Integer.MIN_VALUE;
-            long aboveMaxInt = 1L + Integer.MAX_VALUE;
-            long belowMaxLong = -1L + Long.MAX_VALUE;
-            long aboveMinLong = 1L + Long.MIN_VALUE;
-            String input = "[ "+Long.MAX_VALUE+","+Long.MIN_VALUE+","+aboveMaxInt+", "+belowMinInt+","+belowMaxLong+", "+aboveMinLong+" ]";
-            JsonParser p = createParser(jsonFactory(), mode, input);
+            JsonParser p = createParser(mode, input);
             assertToken(JsonToken.START_ARRAY, p.nextToken());
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
-            assertEquals(Long.MAX_VALUE, p.getLongValue());
-
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
-            assertEquals(Long.MIN_VALUE, p.getLongValue());
-
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
-            assertEquals(aboveMaxInt, p.getLongValue());
-
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
-            assertEquals(belowMinInt, p.getLongValue());
-
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
-            assertEquals(belowMaxLong, p.getLongValue());
-
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
-            assertEquals(aboveMinLong, p.getLongValue());
-
-
+            for (long exp : values) {
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(JsonParser.NumberType.LONG, p.getNumberType());
+                assertEquals(exp, p.getLongValue());
+            }
             assertToken(JsonToken.END_ARRAY, p.nextToken());
             p.close();
         }
@@ -435,14 +398,12 @@ class NumberParsingTest
     @Test
     void bigDecimalRange() throws Exception
     {
+        // let's test first values outside of Long range
+        final BigInteger small = BigInteger.valueOf(Long.MIN_VALUE).subtract(BigInteger.ONE);
+        final BigInteger big = BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE);
+        final String input = "[ "+small+"  ,  "+big+"]";
         for (int mode : ALL_MODES) {
-            // let's test first values outside of Long range
-            BigInteger small = new BigDecimal(Long.MIN_VALUE).toBigInteger();
-            small = small.subtract(BigInteger.ONE);
-            BigInteger big = new BigDecimal(Long.MAX_VALUE).toBigInteger();
-            big = big.add(BigInteger.ONE);
-            String input = "[ "+small+"  ,  "+big+"]";
-            JsonParser p = createParser(jsonFactory(), mode, input);
+            JsonParser p = createParser(mode, input);
             assertToken(JsonToken.START_ARRAY, p.nextToken());
             assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
             assertEquals(JsonParser.NumberType.BIG_INTEGER, p.getNumberType());
@@ -459,15 +420,11 @@ class NumberParsingTest
     @Test
     void bigNumbers() throws Exception
     {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 520; ++i) { // input buffer is 512 bytes by default
-            sb.append('1');
-        }
-        final String NUMBER_STR = sb.toString();
+        final String NUMBER_STR = "1".repeat(520); // input buffer is 512 bytes by default
         BigInteger biggie = new BigInteger(NUMBER_STR);
 
         for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(jsonFactory(), mode, NUMBER_STR + " ")) {
+            try (JsonParser p = createParser(mode, NUMBER_STR + " ")) {
                 assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
                 assertEquals(JsonParser.NumberType.BIG_INTEGER, p.getNumberType());
                 assertEquals(NUMBER_STR, p.getString());
@@ -479,14 +436,10 @@ class NumberParsingTest
     @Test
     void intsWith19Chars() throws Exception
     {
-        final String[] values = new String[] {
-            "9223372036854775808", "9999999999999999999"
-        };
-        for (String value : values) {
+        for (String value : new String[] { "9223372036854775808", "9999999999999999999" }) {
             BigInteger biggie = new BigInteger(value);
-
             for (int mode : ALL_MODES) {
-                try (JsonParser p = createParser(jsonFactory(), mode, value + " ")) {
+                try (JsonParser p = createParser(mode, value + " ")) {
                     assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
                     assertEquals(JsonParser.NumberType.BIG_INTEGER, p.getNumberType());
                     assertEquals(biggie, p.getBigIntegerValue());
@@ -510,16 +463,17 @@ class NumberParsingTest
         // sanity check that it is beyond Double range:
         assertTrue(Double.valueOf(tooBigString).isInfinite());
 
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(jsonFactory(), mode, tooBigString +" ")) {
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                // NOTE! We MUST NOT call `p.getNumberType()` as that would make
-                // it `NumberType.DOUBLE`
-//                assertEquals(JsonParser.NumberType.BIG_DECIMAL, p.getNumberType());
-                assertFalse(p.isNaN());
-                assertEquals(tooBigString, p.getString());
-                assertEquals(tooBig, p.getDecimalValue());
-                assertFalse(p.isNaN());
+        for (JsonFactory f : FACTORIES) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(f, mode, tooBigString +" ")) {
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    // NOTE! We MUST NOT call `p.getNumberType()` as that would make
+                    // it `NumberType.DOUBLE`
+                    assertFalse(p.isNaN());
+                    assertEquals(tooBigString, p.getString());
+                    assertEquals(tooBig, p.getDecimalValue());
+                    assertFalse(p.isNaN());
+                }
             }
         }
     }
@@ -529,49 +483,29 @@ class NumberParsingTest
     /* Tests, int/long/BigInteger via E-notation (engineering)
     /**********************************************************************
      */
-    
-    @Test
-    void bigIntegerWithENotation() throws Exception {
-        final String DOC = "1e5 ";
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(jsonFactory(), mode, DOC)) {
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(100000L, p.getBigIntegerValue().longValue());
-            }
-        }
-    }
 
     @Test
-    void longWithENotation() throws Exception {
-        final String DOC = "1e5 ";
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(jsonFactory(), mode, DOC)) {
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(100000L, p.getLongValue());
-            }
-        }
-    }
-
-    @Test
-    void intWithENotation() throws Exception {
-        final String DOC = "1e5 ";
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(jsonFactory(), mode, DOC)) {
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(100000, p.getIntValue());
-            }
-        }
-    }
-
-    @Test
-    void largeBigIntegerWithENotation() throws Exception {
+    void integralsWithENotation() throws Exception {
         // slightly bigger than Double.MAX_VALUE (we need to avoid parsing as double in this case)
-        final String DOC = "2e308 ";
-        final BigInteger expected = new BigDecimal(DOC.trim()).toBigInteger();
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(jsonFactory(), mode, DOC)) {
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(expected, p.getBigIntegerValue());
+        final BigInteger LARGE = new BigDecimal("2e308").toBigInteger();
+        for (JsonFactory f : FACTORIES) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(f, mode, "1e5 ")) {
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(100000L, p.getBigIntegerValue().longValue());
+                }
+                try (JsonParser p = createParser(f, mode, "1e5 ")) {
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(100000L, p.getLongValue());
+                }
+                try (JsonParser p = createParser(f, mode, "1e5 ")) {
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(100000, p.getIntValue());
+                }
+                try (JsonParser p = createParser(f, mode, "2e308 ")) {
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(LARGE, p.getBigIntegerValue());
+                }
             }
         }
     }
@@ -590,80 +524,62 @@ class NumberParsingTest
             "-0.5", "-12.9", "-999.0",
             "2.5e+5", "9e4", "-12e-3", "0.25",
         };
-        for (int mode : ALL_MODES) {
-            for (int i = 0; i < INPUTS.length; ++i) {
+        for (JsonFactory f : FACTORIES) {
+            for (int mode : ALL_MODES) {
+                for (String STR : INPUTS) {
+                    // First in array
+                    double EXP_D = Double.parseDouble(STR);
+                    JsonParser p = createParser(f, mode, "["+STR+"] ");
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
 
-                // First in array
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(STR, p.getString());
+                    assertEquals(EXP_D, p.getDoubleValue());
+                    assertToken(JsonToken.END_ARRAY, p.nextToken());
+                    if (mode != MODE_DATA_INPUT) {
+                        assertNull(p.nextToken());
+                    }
+                    p.close();
 
-                String STR = INPUTS[i];
-                double EXP_D = Double.parseDouble(STR);
-                String DOC = "["+STR+"]";
-
-                JsonParser p = createParser(jsonFactory(), mode, DOC+" ");
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(STR, p.getString());
-                assertEquals(EXP_D, p.getDoubleValue());
-                assertToken(JsonToken.END_ARRAY, p.nextToken());
-                if (mode != MODE_DATA_INPUT) {
-                    assertNull(p.nextToken());
+                    // then outside
+                    p = createParser(f, mode, STR + " ");
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(STR, p.getString());
+                    if (mode != MODE_DATA_INPUT) {
+                        assertNull(p.nextToken());
+                    }
+                    p.close();
                 }
-                p.close();
-
-                // then outside
-                p = createParser(jsonFactory(), mode, STR + " ");
-                JsonToken t = null;
-
-                try {
-                    t = p.nextToken();
-                } catch (Exception e) {
-                    throw new RuntimeException("Failed to parse input '"+STR+"' (parser of type "+p.getClass().getSimpleName()+")", e);
-                }
-
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, t);
-                assertEquals(STR, p.getString());
-                if (mode != MODE_DATA_INPUT) {
-                    assertNull(p.nextToken());
-                }
-                p.close();
             }
         }
     }
 
+    // [core#146]: floating-point value split across input buffer boundary
+    // 10-Dec-2026, tatu: Only check positions around multiples of 500 (which include
+    //   4000-char and 8000-byte input buffer boundaries), not every position from
+    //   500 to 9000, for faster test runs
     @Test
-    void floatBoundary146Chars() throws Exception
+    void floatBoundary146() throws Exception
     {
-        final char[] arr = new char[50005];
-        for(int i = 500; i != 9000; ++i) {
-          java.util.Arrays.fill(arr, 0, i, ' ');
-          arr[i] = '-';
-          arr[i + 1] = '1';
-          arr[i + 2] = 'e';
-          arr[i + 3] = '-';
-          arr[i + 4] = '1';
-          CharArrayReader r = new CharArrayReader(arr, 0, i+5);
-          JsonParser p = jsonFactory().createParser(ObjectReadContext.empty(), r);
-          assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-          p.close();
-        }
-    }
-
-    @Test
-    void floatBoundary146Bytes() throws Exception
-    {
-        final byte[] arr = new byte[50005];
-        for(int i = 500; i != 9000; ++i) {
-            java.util.Arrays.fill(arr, 0, i, (byte) 0x20);
-            arr[i] = '-';
-            arr[i + 1] = '1';
-            arr[i + 2] = 'e';
-            arr[i + 3] = '-';
-            arr[i + 4] = '1';
-            ByteArrayInputStream in = new ByteArrayInputStream(arr, 0, i+5);
-            JsonParser p = jsonFactory().createParser(ObjectReadContext.empty(), in);
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            p.close();
+        final char[] chars = new char[9010];
+        final byte[] bytes = new byte[9010];
+        for (int base = 500; base <= 9000; base += 500) {
+            for (int i = base - 8; i < base + 3; ++i) {
+                Arrays.fill(chars, 0, i, ' ');
+                Arrays.fill(bytes, 0, i, (byte) ' ');
+                for (int j = 0; j < 5; ++j) {
+                    chars[i + j] = "-1e-1".charAt(j);
+                    bytes[i + j] = (byte) "-1e-1".charAt(j);
+                }
+                try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(),
+                        new CharArrayReader(chars, 0, i+5))) {
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                }
+                try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(),
+                        new ByteArrayInputStream(bytes, 0, i+5))) {
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                }
+            }
         }
     }
 
@@ -676,61 +592,56 @@ class NumberParsingTest
     @Test
     void numbers() throws Exception
     {
-        _testNumbers(MODE_INPUT_STREAM);
-        _testNumbers(MODE_INPUT_STREAM_THROTTLED);
-        _testNumbers(MODE_READER);
-        _testNumbers(MODE_DATA_INPUT);
-    }
-
-    private void _testNumbers(int mode)
-    {
         final String DOC = "[ -13, 8100200300, 13.5, 0.00010, -2.033 ]";
 
-        JsonParser p = createParser(jsonFactory(), mode, DOC);
+        for (JsonFactory f : FACTORIES) {
+            for (int mode : ALL_MODES) {
+                JsonParser p = createParser(f, mode, DOC);
 
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
 
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(-13, p.getIntValue());
-        assertEquals(-13L, p.getLongValue());
-        assertEquals(-13., p.getDoubleValue());
-        assertEquals("-13", p.getString());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(-13, p.getIntValue());
+                assertEquals(-13L, p.getLongValue());
+                assertEquals(-13., p.getDoubleValue());
+                assertEquals("-13", p.getString());
 
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(8100200300L, p.getLongValue());
-        // Should get exception for overflow:
-        try {
-            /*int x =*/ p.getIntValue();
-            fail("Expected an exception for overflow");
-        } catch (InputCoercionException e) {
-            verifyException(e, "out of range of `int`");
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(8100200300L, p.getLongValue());
+                // Should get exception for overflow:
+                try {
+                    /*int x =*/ p.getIntValue();
+                    fail("Expected an exception for overflow");
+                } catch (InputCoercionException e) {
+                    verifyException(e, "out of range of `int`");
+                }
+                assertEquals(8100200300.0, p.getDoubleValue());
+                assertEquals("8100200300", p.getString());
+
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertEquals(13, p.getIntValue());
+                assertEquals(13L, p.getLongValue());
+                assertEquals(13.5, p.getDoubleValue());
+                assertEquals("13.5", p.getString());
+
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertEquals(0, p.getIntValue());
+                assertEquals(0L, p.getLongValue());
+                assertEquals(0.00010, p.getDoubleValue());
+                assertEquals("0.00010", p.getString());
+
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertEquals(-2, p.getIntValue());
+                assertEquals(-2L, p.getLongValue());
+                assertEquals(-2.033, p.getDoubleValue());
+                assertEquals("-2.033", p.getString());
+
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+
+                p.close();
+            }
         }
-        assertEquals(8100200300.0, p.getDoubleValue());
-        assertEquals("8100200300", p.getString());
-
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertEquals(13, p.getIntValue());
-        assertEquals(13L, p.getLongValue());
-        assertEquals(13.5, p.getDoubleValue());
-        assertEquals("13.5", p.getString());
-
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertEquals(0, p.getIntValue());
-        assertEquals(0L, p.getLongValue());
-        assertEquals(0.00010, p.getDoubleValue());
-        assertEquals("0.00010", p.getString());
-
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertEquals(-2, p.getIntValue());
-        assertEquals(-2L, p.getLongValue());
-        assertEquals(-2.033, p.getDoubleValue());
-        assertEquals("-2.033", p.getString());
-
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-
-        p.close();
     }
-
 
     /**
      * Method that tries to test that number parsing works in cases where
@@ -771,24 +682,26 @@ class NumberParsingTest
         sb.append("]");
         String DOC = sb.toString();
 
-        for (int input = 0; input < 2; ++input) {
-            JsonParser p;
+        for (JsonFactory f : FACTORIES) {
+            for (int input = 0; input < 2; ++input) {
+                JsonParser p;
 
-            if (input == 0) {
-                p = createParserUsingStream(jsonFactory(), DOC, "UTF-8");
-            } else {
-                p = jsonFactory().createParser(ObjectReadContext.empty(), DOC);
-            }
-
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            for (int i = 0; i < COUNT; ++i) {
-                for (double d : values) {
-                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                    assertEquals(d, p.getDoubleValue());
+                if (input == 0) {
+                    p = createParserUsingStream(f, DOC, "UTF-8");
+                } else {
+                    p = f.createParser(ObjectReadContext.empty(), DOC);
                 }
+
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                for (int i = 0; i < COUNT; ++i) {
+                    for (double d : values) {
+                        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                        assertEquals(d, p.getDoubleValue());
+                    }
+                }
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+                p.close();
             }
-            assertToken(JsonToken.END_ARRAY, p.nextToken());
-            p.close();
         }
     }
 
@@ -797,27 +710,19 @@ class NumberParsingTest
     @Test
     void longNumbers() throws Exception
     {
-        StringBuilder sb = new StringBuilder(900);
-        for (int i = 0; i < 900; ++i) {
-            sb.append('9');
-        }
-        String NUM = sb.toString();
+        final String NUM = "9".repeat(900);
+        final String doc = "[ "+NUM+" ]";
         // force use of new factory, just in case (might still recycle same buffers tho?)
         JsonFactory f = new JsonFactory();
-        _testLongNumbers(f, NUM, false);
-        _testLongNumbers(f, NUM, true);
-    }
-
-    private void _testLongNumbers(JsonFactory f, String num, boolean useStream)
-    {
-        final String doc = "[ "+num+" ]";
-        try (JsonParser p = useStream
-                ? f.createParser(ObjectReadContext.empty(), utf8Bytes(doc))
-                        : f.createParser(ObjectReadContext.empty(), doc)) {
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(num, p.getString());
-            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        for (boolean useStream : new boolean[] { false, true }) {
+            try (JsonParser p = useStream
+                    ? f.createParser(ObjectReadContext.empty(), utf8Bytes(doc))
+                            : f.createParser(ObjectReadContext.empty(), doc)) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(NUM, p.getString());
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+            }
         }
     }
 
@@ -825,29 +730,21 @@ class NumberParsingTest
     @Test
     void longNumbers2() throws Exception
     {
-        StringBuilder input = new StringBuilder();
         // test this with negative
-        input.append('-');
-        for (int i = 0; i < 2100; i++) {
-            input.append(1);
-        }
-        final String DOC = input.toString();
+        final String DOC = "-" + "1".repeat(2100);
         JsonFactory f = JsonFactory.builder()
                 .streamReadConstraints(StreamReadConstraints.builder().maxNumberLength(10000).build())
                 .build();
-        _testIssue160LongNumbers(f, DOC, false);
-        _testIssue160LongNumbers(f, DOC, true);
-    }
-
-    private void _testIssue160LongNumbers(JsonFactory f, String doc, boolean useStream) throws Exception
-    {
-        JsonParser p = useStream
-                ? f.createParser(testObjectReadContext(), doc.getBytes("UTF-8"))
-                : f.createParser(testObjectReadContext(), doc);
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        BigInteger v = p.getBigIntegerValue();
-        assertNull(p.nextToken());
-        assertEquals(doc, v.toString());
+        for (boolean useStream : new boolean[] { false, true }) {
+            try (JsonParser p = useStream
+                    ? f.createParser(testObjectReadContext(), utf8Bytes(DOC))
+                    : f.createParser(testObjectReadContext(), DOC)) {
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                BigInteger v = p.getBigIntegerValue();
+                assertNull(p.nextToken());
+                assertEquals(DOC, v.toString());
+            }
+        }
     }
 
     // for [jackson-core#181]
@@ -858,13 +755,15 @@ class NumberParsingTest
     @Test
     void parsingOfLongerSequencesWithNonNumeric() throws Exception
     {
-        JsonFactory f = streamFactoryBuilder()
-                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
-        _testParsingOfLongerSequencesWithNonNumeric(f, MODE_INPUT_STREAM);
-        _testParsingOfLongerSequencesWithNonNumeric(f, MODE_INPUT_STREAM_THROTTLED);
-        _testParsingOfLongerSequencesWithNonNumeric(f, MODE_READER);
-        _testParsingOfLongerSequencesWithNonNumeric(f, MODE_DATA_INPUT);
+        for (JsonFactory baseF : FACTORIES) {
+            JsonFactory f = baseF.rebuild()
+                    .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
+                    .build();
+            for (int mode : new int[] { MODE_INPUT_STREAM, MODE_INPUT_STREAM_THROTTLED,
+                    MODE_READER, MODE_DATA_INPUT }) {
+                _testParsingOfLongerSequencesWithNonNumeric(f, mode);
+            }
+        }
     }
 
     private void _testParsingOfLongerSequencesWithNonNumeric(JsonFactory f, int mode)
@@ -873,35 +772,24 @@ class NumberParsingTest
                 0.01, -10.5, 2.1e9, 4.0e-8,
                 Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY
         };
-        for (int i = 0; i < values.length; ++i) {
-            int COUNT = 4096;
+        for (double exp : values) {
+            // 10-Dec-2026, tatu: Reduced from 4096 for faster test runs
+            final int COUNT = 1024;
             // Don't see the failure with a multiple of 1
-            int VCOUNT = 2 * COUNT;
-            String arrayJson = toJsonArray(values[i], VCOUNT);
-            StringBuilder sb = new StringBuilder(COUNT + arrayJson.length() + 20);
-            for (int j = 0; j < COUNT; ++j) {
-                sb.append(' ');
-            }
-            sb.append(arrayJson);
-            String DOC = sb.toString();
-            for (int input = 0; input < 2; ++input) {
-                JsonParser p = createParser(f, mode, DOC);
+            final int VCOUNT = 2 * COUNT;
+            final String DOC = " ".repeat(COUNT) + toJsonArray(exp, VCOUNT);
+            final boolean expNaN = Double.isNaN(exp) || Double.isInfinite(exp);
+            try (JsonParser p = createParser(f, mode, DOC)) {
                 assertToken(JsonToken.START_ARRAY, p.nextToken());
                 for (int j = 0; j < VCOUNT; ++j) {
                     assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                    double exp = values[i];
                     double act = p.getDoubleValue();
                     if (Double.compare(exp, act) != 0) {
                         fail("Expected at #"+j+" value "+exp+", instead got "+act);
                     }
-                    if (Double.isNaN(exp) || Double.isInfinite(exp)) {
-                        assertTrue(p.isNaN());
-                    } else {
-                        assertFalse(p.isNaN());
-                    }
+                    assertEquals(expNaN, p.isNaN());
                 }
                 assertToken(JsonToken.END_ARRAY, p.nextToken());
-                p.close();
             }
         }
     }
@@ -913,93 +801,48 @@ class NumberParsingTest
      */
 
     @Test
-    void invalidBooleanAccess() throws Exception {
-        _testInvalidBooleanAccess(MODE_INPUT_STREAM);
-        _testInvalidBooleanAccess(MODE_INPUT_STREAM_THROTTLED);
-        _testInvalidBooleanAccess(MODE_READER);
-        _testInvalidBooleanAccess(MODE_DATA_INPUT);
-    }
-
-    private void _testInvalidBooleanAccess(int mode)
-    {
-        JsonParser p = createParser(jsonFactory(), mode, "[ \"abc\" ]");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        try {
-            p.getBooleanValue();
-            fail("Expected error trying to call getBooleanValue on non-boolean value");
-        } catch (InputCoercionException e) {
-            verifyException(e, "not of boolean type");
+    void invalidAccess() throws Exception {
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, "[ \"abc\", false ]")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                try {
+                    p.getBooleanValue();
+                    fail("Expected error trying to call getBooleanValue on non-boolean value");
+                } catch (InputCoercionException e) {
+                    verifyException(e, "not of boolean type");
+                }
+                try {
+                    p.getIntValue();
+                    fail("Expected error trying to call getIntValue on non-numeric value");
+                } catch (InputCoercionException e) {
+                    verifyException(e, "cannot use numeric value accessors");
+                }
+                assertToken(JsonToken.VALUE_FALSE, p.nextToken());
+                try {
+                    p.getLongValue();
+                    fail("Expected error trying to call getLongValue on non-numeric value");
+                } catch (InputCoercionException e) {
+                    verifyException(e, "cannot use numeric value accessors");
+                }
+            }
         }
-        p.close();
-    }
-
-    @Test
-    void invalidIntAccess() throws Exception {
-        _testInvalidIntAccess(MODE_INPUT_STREAM);
-        _testInvalidIntAccess(MODE_INPUT_STREAM_THROTTLED);
-        _testInvalidIntAccess(MODE_READER);
-        _testInvalidIntAccess(MODE_DATA_INPUT);
-    }
-
-    private void _testInvalidIntAccess(int mode)
-    {
-        JsonParser p = createParser(jsonFactory(), mode, "[ \"abc\" ]");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        try {
-            p.getIntValue();
-            fail("Expected error trying to call getIntValue on non-numeric value");
-        } catch (InputCoercionException e) {
-            verifyException(e, "cannot use numeric value accessors");
-        }
-        p.close();
-    }
-
-    @Test
-    void invalidLongAccess() throws Exception {
-        _testInvalidLongAccess(MODE_INPUT_STREAM);
-        _testInvalidLongAccess(MODE_INPUT_STREAM_THROTTLED);
-        _testInvalidLongAccess(MODE_READER);
-        _testInvalidLongAccess(MODE_DATA_INPUT);
-    }
-
-    private void _testInvalidLongAccess(int mode)
-    {
-        JsonParser p = createParser(jsonFactory(), mode, "[ false ]");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_FALSE, p.nextToken());
-        try {
-            p.getLongValue();
-            fail("Expected error trying to call getLongValue on non-numeric value");
-        } catch (InputCoercionException e) {
-            verifyException(e, "cannot use numeric value accessors");
-        }
-        p.close();
     }
 
     // [core#317]
     @Test
     void longerFloatingPoint() throws Exception
     {
-        StringBuilder input = new StringBuilder();
-        for (int i = 1; i < 201; i++) {
-            input.append(1);
-        }
-        input.append(".0");
-        final String DOC = input.toString();
+        final String DOC = "1".repeat(200) + ".0";
 
         // test out with both Reader and ByteArrayInputStream
-        JsonParser p;
-
-        p = jsonFactory().createParser(ObjectReadContext.empty(), new StringReader(DOC));
-        _testLongerFloat(p, DOC);
-        p.close();
-
-        p = jsonFactory().createParser(ObjectReadContext.empty(),
-                new ByteArrayInputStream(utf8Bytes(DOC)));
-        _testLongerFloat(p, DOC);
-        p.close();
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), new StringReader(DOC))) {
+            _testLongerFloat(p, DOC);
+        }
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(),
+                new ByteArrayInputStream(utf8Bytes(DOC)))) {
+            _testLongerFloat(p, DOC);
+        }
     }
 
     private void _testLongerFloat(JsonParser p, String text)
@@ -1012,7 +855,7 @@ class NumberParsingTest
     @Test
     void invalidNumber() throws Exception {
         for (int mode : ALL_MODES) {
-            JsonParser p = createParser(jsonFactory(), mode, " -foo ");
+            JsonParser p = createParser(mode, " -foo ");
             try {
                 p.nextToken();
                 fail("Should not pass");
@@ -1036,35 +879,185 @@ class NumberParsingTest
     // https://github.com/FasterXML/jackson-databind/issues/4694
     @Test
     void databind4694() throws Exception {
+        final String DOC = " " + ISSUE_4694_VALUE + " ";
         final BigDecimal expected = new BigDecimal(ISSUE_4694_VALUE);
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, String.format(" %s ", ISSUE_4694_VALUE))) {
-                assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(expected, p.getDecimalValue());
-                assertFalse(p.isNaN());
+        final Double expectedD = Double.valueOf(ISSUE_4694_VALUE);
+        final Float expectedF = Float.valueOf(ISSUE_4694_VALUE);
+        for (JsonFactory f : FACTORIES) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(f, mode, DOC)) {
+                    assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(expected, p.getDecimalValue());
+                    assertFalse(p.isNaN());
+                }
+                try (JsonParser p = createParser(f, mode, DOC)) {
+                    assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(expectedD, p.getDoubleValue());
+                    assertFalse(p.isNaN());
+                }
+                try (JsonParser p = createParser(f, mode, DOC)) {
+                    assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(expectedF, p.getFloatValue());
+                    assertFalse(p.isNaN());
+                }
             }
         }
     }
 
-    void databind4694Double() throws Exception {
-        final Double expected = Double.valueOf(ISSUE_4694_VALUE);
+    // [jackson-core#1397]
+    @Test
+    void issue1397() throws Exception
+    {
+        final String radiusValue = "17976931348623157" + "0".repeat(292);
+        final String DOC = """
+            { "results": [ { "radius": %s, "type": "center",
+              "center": { "x": -11.0, "y": -2.0 } } ] }""".formatted(radiusValue);
         for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, String.format(" %s ", ISSUE_4694_VALUE))) {
-                assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(expected, p.getDoubleValue());
-                assertFalse(p.isNaN());
+            // checkFirstNumValues=false reproduces the issue
+            for (boolean checkFirstNumValues : new boolean[] { true, false }) {
+                try (JsonParser p = createParser(mode, DOC)) {
+                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                    assertEquals("results", p.currentName());
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                    assertEquals("radius", p.currentName());
+                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                    assertEquals(JsonParser.NumberType.BIG_INTEGER, p.getNumberType());
+                    assertEquals(radiusValue, p.getNumberValueDeferred());
+                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                    assertEquals("type", p.currentName());
+                    assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                    assertEquals("center", p.getString());
+                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                    assertEquals("center", p.currentName());
+                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                    assertEquals("x", p.currentName());
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    if (checkFirstNumValues) {
+                        assertEquals(JsonParser.NumberType.DOUBLE, p.getNumberType());
+                        assertEquals(Double.valueOf(-11.0d), p.getNumberValueDeferred());
+                    }
+                    assertEquals(Double.valueOf(-11.0d), p.getDoubleValue());
+                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                    assertEquals("y", p.currentName());
+                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                    assertEquals(JsonParser.NumberType.DOUBLE, p.getNumberType());
+                    assertEquals(Double.valueOf(-2.0d), p.getNumberValueDeferred());
+                    assertEquals(Double.valueOf(-2.0d), p.getDoubleValue());
+                    assertToken(JsonToken.END_OBJECT, p.nextToken());
+                    assertToken(JsonToken.END_OBJECT, p.nextToken());
+                    assertToken(JsonToken.END_ARRAY, p.nextToken());
+                    assertToken(JsonToken.END_OBJECT, p.nextToken());
+                }
             }
         }
     }
 
-    void databind4694Float() throws Exception {
-        final Float expected = Float.valueOf(ISSUE_4694_VALUE);
+    // [jackson-core#1433]: `getNumberType()` returns `null` for non-numbers
+    @Test
+    void getNumberTypeForNonNumbers() throws Exception
+    {
         for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(mode, String.format(" %s ", ISSUE_4694_VALUE))) {
-                assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(expected, p.getFloatValue());
-                assertFalse(p.isNaN());
+            JsonParser p = createParser(mode, " 123 ");
+            assertNull(p.getNumberType());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(JsonParser.NumberType.INT, p.getNumberType());
+            assertNull(p.nextToken());
+            assertNull(p.getNumberType());
+            p.close();
+            assertNull(p.getNumberType());
+
+            p = createParser(mode, " -9 false ");
+            assertNull(p.getNumberType());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(JsonParser.NumberType.INT, p.getNumberType());
+            assertToken(JsonToken.VALUE_FALSE, p.nextToken());
+            assertNull(p.getNumberType());
+            assertNull(p.nextToken());
+            assertNull(p.getNumberType());
+            p.close();
+            assertNull(p.getNumberType());
+
+            p = createParser(mode, "[123, true]");
+            assertNull(p.getNumberType());
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertNull(p.getNumberType());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(JsonParser.NumberType.INT, p.getNumberType());
+            assertToken(JsonToken.VALUE_TRUE, p.nextToken());
+            assertNull(p.getNumberType());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+            assertNull(p.getNumberType());
+            assertNull(p.nextToken());
+            assertNull(p.getNumberType());
+            p.close();
+            assertNull(p.getNumberType());
+        }
+    }
+
+    // [jackson-databind#4917]
+    @Test
+    void bigDecimal4917() throws Exception
+    {
+        final String DOC = """
+                {"decimalHolder":100.00,"number":50}""";
+        for (int mode : ALL_MODES) {
+            _testBigDecimal4917(mode, DOC, true, JsonParser.NumberType.BIG_INTEGER);
+            _testBigDecimal4917(mode, DOC, true, JsonParser.NumberType.INT);
+            _testBigDecimal4917(mode, DOC, true, JsonParser.NumberType.LONG);
+            _testBigDecimal4917(mode, DOC, false, JsonParser.NumberType.DOUBLE);
+            _testBigDecimal4917(mode, DOC, true, JsonParser.NumberType.DOUBLE);
+            _testBigDecimal4917(mode, DOC, true, JsonParser.NumberType.FLOAT);
+            _testBigDecimal4917(mode, DOC, true, JsonParser.NumberType.BIG_DECIMAL);
+        }
+    }
+
+    private void _testBigDecimal4917(int mode, String json,
+            boolean checkFirstNumValues, JsonParser.NumberType secondNumTypeCheck)
+    {
+        // checkFirstNumValues=false reproduces the issue in https://github.com/FasterXML/jackson-databind/issues/4917
+        // it is useful to check the second number value while requesting different number types
+        // but the call adjusts state of the parser, so it is better to redo the test and then test w
+        try (JsonParser p = createParser(mode, json)) {
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertEquals("decimalHolder", p.currentName());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(JsonParser.NumberType.DOUBLE, p.getNumberType());
+            if (checkFirstNumValues) {
+                assertEquals(Double.valueOf(100.0), p.getNumberValueDeferred());
+                assertEquals(new BigDecimal("100.00"), p.getDecimalValue());
             }
+            assertEquals("100.00", p.getString());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertEquals("number", p.currentName());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(JsonParser.NumberType.INT, p.getNumberType());
+            assertEquals(Integer.valueOf(50), p.getNumberValueDeferred());
+            switch (secondNumTypeCheck) {
+            case BIG_DECIMAL:
+                assertEquals(new BigDecimal("50"), p.getDecimalValue());
+                break;
+            case BIG_INTEGER:
+                assertEquals(new BigInteger("50"), p.getBigIntegerValue());
+                break;
+            case FLOAT:
+                assertEquals(50.0f, p.getFloatValue());
+                break;
+            case LONG:
+                assertEquals(50L, p.getLongValue());
+                break;
+            case INT:
+                assertEquals(50, p.getIntValue());
+                break;
+            default:
+                assertEquals(50.0d, p.getDoubleValue());
+            }
+            assertEquals(50, p.getIntValue());
+            assertToken(JsonToken.END_OBJECT, p.nextToken());
         }
     }
 

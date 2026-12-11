@@ -1,8 +1,10 @@
 package tools.jackson.core.unittest.constraints;
 
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -18,98 +20,38 @@ import tools.jackson.core.unittest.async.AsyncTestBase;
 import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
 import tools.jackson.core.unittest.testutil.MockDataInput;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
-// [core#1047]: Add max-name-length constraints
+// Tests for `maxDocumentLength` (and `maxTokenCount`) constraints
 class LargeDocReadTest extends AsyncTestBase
 {
-    private final JsonFactory JSON_F_DEFAULT = newStreamFactory();
-
-    private final JsonFactory JSON_F_DOC_10K = JsonFactory.builder()
+    private final static JsonFactory JSON_F_DOC_10K = JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder().maxDocumentLength(10_000L).build())
             .build();
 
-    private final JsonFactory JSON_F_MAX_TOKENS_1K = JsonFactory.builder()
+    private final static JsonFactory JSON_F_MAX_TOKENS_1K = JsonFactory.builder()
         .streamReadConstraints(StreamReadConstraints.builder().maxTokenCount(1_000L).build())
         .build();
 
-    // Test name that is below default max name
     @Test
-    void largeNameBytes() throws Exception {
-        final String doc = generateJSON(StreamReadConstraints.defaults().getMaxNameLength() - 100);
-        try (JsonParser p = createParserUsingStream(JSON_F_DEFAULT, doc, "UTF-8")) {
-            consumeTokens(p);
-        }
-    }
-
-    @Test
-    void largeNameChars() throws Exception {
-        final String doc = generateJSON(StreamReadConstraints.defaults().getMaxNameLength() - 100);
-        try (JsonParser p = createParserUsingReader(JSON_F_DEFAULT, doc)) {
-            consumeTokens(p);
-        }
-    }
-
-    @Test
-    void largeNameWithSmallLimitBytes() throws Exception
+    void largeDocWithSmallLimit() throws Exception
     {
         final String doc = generateJSON(12_000);
-        try (JsonParser p = createParserUsingStream(JSON_F_DOC_10K, doc, "UTF-8")) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
-        }
-        // [core#1548] validate for fixed buffer too
-        try (JsonParser p = JSON_F_DOC_10K.createParser(ObjectReadContext.empty(),
-                utf8Bytes(doc))) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
-        }
-    }
-
-    @Test
-    void largeNameWithSmallLimitChars() throws Exception
-    {
-        final String doc = generateJSON(12_000);
-        try (JsonParser p = createParserUsingReader(JSON_F_DOC_10K, doc)) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
-        }
-        // [core#1548] validate for fixed buffer too
-        try (JsonParser p = JSON_F_DOC_10K.createParser(ObjectReadContext.empty(),
-                doc.toCharArray())) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
-        }
-    }
-
-    @Test
-    void largeNameWithSmallLimitAsync() throws Exception
-    {
-        final byte[] doc = utf8Bytes(generateJSON(12_000));
-
-        // first with byte[] backend
-        try (AsyncReaderWrapper p = asyncForBytes(JSON_F_DOC_10K, 1000, doc, 1)) {
-            consumeAsync(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
-        }
-
-        // then with byte buffer
-        try (AsyncReaderWrapper p = asyncForByteBuffer(JSON_F_DOC_10K, 1000, doc, 1)) {
-            consumeAsync(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
+        final JsonFactory f = JSON_F_DOC_10K;
+        // [core#1548] validate for fixed buffers (byte[], char[]) too;
+        // [core#1575] and for DataInput
+        // (note: fixed buffers may fail on parser construction already)
+        for (Supplier<JsonParser> parsers : List.<Supplier<JsonParser>>of(
+                () -> createParserUsingStream(f, doc, "UTF-8"),
+                () -> f.createParser(ObjectReadContext.empty(), utf8Bytes(doc)),
+                () -> createParserUsingReader(f, doc),
+                () -> f.createParser(ObjectReadContext.empty(), doc.toCharArray()),
+                () -> f.createParser(ObjectReadContext.empty(), new MockDataInput(doc)))) {
+            _verifyMaxDocLen(() -> {
+                try (JsonParser p = parsers.get()) {
+                    consumeTokens(p);
+                }
+            });
         }
     }
 
@@ -117,68 +59,37 @@ class LargeDocReadTest extends AsyncTestBase
     // the whole document via a single feedInput() call (e.g. pre-buffered input),
     // not just when input arrives split across multiple feedInput() calls.
     @Test
-    void largeNameWithSmallLimitAsyncSingleFeed() throws Exception
+    void largeDocWithSmallLimitAsync() throws Exception
     {
         final byte[] doc = utf8Bytes(generateJSON(12_000));
-
-        // first with byte[] backend: bytesPerRead >= doc.length so the whole
-        // document goes through in exactly one feedInput() call
-        try (AsyncReaderWrapper p = asyncForBytes(JSON_F_DOC_10K, doc.length, doc, 1)) {
-            consumeAsync(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
-        }
-
-        // then with byte buffer backend, same single-call condition
-        try (AsyncReaderWrapper p = asyncForByteBuffer(JSON_F_DOC_10K, doc.length, doc, 1)) {
-            consumeAsync(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
+        for (AsyncInput in : AsyncInput.values()) {
+            for (int bytesPerRead : new int[] { 1000, doc.length }) {
+                try (AsyncReaderWrapper p = in.wrap(JSON_F_DOC_10K, bytesPerRead, doc)) {
+                    _verifyMaxDocLen(() -> consumeAsync(p));
+                }
+            }
         }
     }
 
-    // [core#1642] Boundary check: a single feedInput() call carrying EXACTLY
-    // maxDocumentLength bytes must still parse successfully -- validateDocumentLength()
-    // rejects only len > maxDocumentLength, so the limit itself is inclusive.
-    // This pins down "bytes fed, not consumed" semantics and guards against a
-    // future off-by-one in the single-feed fix.
+    // [core#1642] Boundary check: EXACTLY maxDocumentLength bytes must still parse
+    // successfully -- validateDocumentLength() rejects only len > maxDocumentLength,
+    // so the limit itself is inclusive. Both with a single feedInput() call ("bytes
+    // fed, not consumed" semantics), and across MANY calls (verifying the single-feed
+    // fix did not start double-counting incrementally fed buffers).
     @Test
-    void largeNameWithSmallLimitAsyncSingleFeedAtBoundary() throws Exception
+    void docAtLimitAsync() throws Exception
     {
         final long limit = JSON_F_DOC_10K.streamReadConstraints().getMaxDocumentLength();
         final byte[] doc = utf8Bytes(generateExactLengthJSON((int) limit));
         assertEquals(limit, doc.length);
 
-        // first with byte[] backend: bytesPerRead >= doc.length so the whole
-        // document goes through in exactly one feedInput() call
-        try (AsyncReaderWrapper p = asyncForBytes(JSON_F_DOC_10K, doc.length, doc, 1)) {
-            consumeAsync(p);
-        }
-
-        // then with byte buffer backend, same single-call condition
-        try (AsyncReaderWrapper p = asyncForByteBuffer(JSON_F_DOC_10K, doc.length, doc, 1)) {
-            consumeAsync(p);
-        }
-    }
-
-    // [core#1642] Same boundary, but reached across MANY feedInput() calls: bytes
-    // fed must accumulate to exactly maxDocumentLength and still parse, verifying
-    // the single-feed fix did not start double-counting incrementally fed buffers.
-    @Test
-    void largeNameWithSmallLimitAsyncMultiFeedAtBoundary() throws Exception
-    {
-        final long limit = JSON_F_DOC_10K.streamReadConstraints().getMaxDocumentLength();
-        final byte[] doc = utf8Bytes(generateExactLengthJSON((int) limit));
-        assertEquals(limit, doc.length);
-
-        // 1000 bytes per call, so exactly 10 feedInput() calls totalling the limit
-        try (AsyncReaderWrapper p = asyncForBytes(JSON_F_DOC_10K, 1000, doc, 1)) {
-            consumeAsync(p);
-        }
-        try (AsyncReaderWrapper p = asyncForByteBuffer(JSON_F_DOC_10K, 1000, doc, 1)) {
-            consumeAsync(p);
+        for (AsyncInput in : AsyncInput.values()) {
+            // 1000 bytes per call, so exactly 10 feedInput() calls totalling the limit
+            for (int bytesPerRead : new int[] { 1000, doc.length }) {
+                try (AsyncReaderWrapper p = in.wrap(JSON_F_DOC_10K, bytesPerRead, doc)) {
+                    consumeAsync(p);
+                }
+            }
         }
     }
 
@@ -187,113 +98,54 @@ class LargeDocReadTest extends AsyncTestBase
     // StreamConstraintsException and keeps feeding still gets an accurate total
     // (the rejected call's predecessor must not be counted twice).
     @Test
-    void docLengthCountIntactAfterRejectedFeedBytes() throws Exception
+    void docLengthCountIntactAfterRejectedFeed() throws Exception
     {
         try (JsonParser p = JSON_F_DOC_10K.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
             final ByteArrayFeeder feeder = (ByteArrayFeeder) p.nonBlockingInputFeeder();
-
-            // 5000 fed, well under the 10000 limit
-            feeder.feedInput(whitespace(5000), 0, 5000);
-            assertToken(JsonToken.NOT_AVAILABLE, p.nextToken());
-
-            // would reach 11000: rejected, and must leave the count at 5000
-            try {
-                feeder.feedInput(whitespace(6000), 0, 6000);
-                fail("expected StreamConstraintsException");
-            } catch (StreamConstraintsException e) {
-                verifyMaxDocLen(JSON_F_DOC_10K, e);
-            }
-
-            // 5000 more == 10000 total: at the limit, so must still be accepted
-            feeder.feedInput(whitespace(5000), 0, 5000);
-            assertToken(JsonToken.NOT_AVAILABLE, p.nextToken());
-
-            // and one byte past it must report the true total, not an inflated one
-            try {
-                feeder.feedInput(whitespace(1), 0, 1);
-                fail("expected StreamConstraintsException");
-            } catch (StreamConstraintsException e) {
-                verifyException(e, "Document length (10001)");
-            }
+            _verifyCountAfterRejectedFeed(p, b -> feeder.feedInput(b, 0, b.length));
         }
-    }
-
-    // [core#1642] as above, for the ByteBuffer-backed parser
-    @Test
-    void docLengthCountIntactAfterRejectedFeedByteBuffer() throws Exception
-    {
         try (JsonParser p = JSON_F_DOC_10K.createNonBlockingByteBufferParser(ObjectReadContext.empty())) {
             final ByteBufferFeeder feeder = (ByteBufferFeeder) p.nonBlockingInputFeeder();
-
-            feeder.feedInput(ByteBuffer.wrap(whitespace(5000)));
-            assertToken(JsonToken.NOT_AVAILABLE, p.nextToken());
-
-            try {
-                feeder.feedInput(ByteBuffer.wrap(whitespace(6000)));
-                fail("expected StreamConstraintsException");
-            } catch (StreamConstraintsException e) {
-                verifyMaxDocLen(JSON_F_DOC_10K, e);
-            }
-
-            feeder.feedInput(ByteBuffer.wrap(whitespace(5000)));
-            assertToken(JsonToken.NOT_AVAILABLE, p.nextToken());
-
-            try {
-                feeder.feedInput(ByteBuffer.wrap(whitespace(1)));
-                fail("expected StreamConstraintsException");
-            } catch (StreamConstraintsException e) {
-                verifyException(e, "Document length (10001)");
-            }
+            _verifyCountAfterRejectedFeed(p, b -> feeder.feedInput(ByteBuffer.wrap(b)));
         }
     }
 
-    // [core#1575] DataInput with maxDocumentLength should enforce the limit
-    @Test
-    void dataInputWithDocLengthLimitEnforced() throws Exception
+    private void _verifyCountAfterRejectedFeed(JsonParser p, Consumer<byte[]> feeder)
     {
-        final String doc = generateJSON(12_000);
-        try (JsonParser p = JSON_F_DOC_10K.createParser(ObjectReadContext.empty(),
-                new MockDataInput(doc))) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyMaxDocLen(JSON_F_DOC_10K, e);
-        }
-    }
+        // 5000 fed, well under the 10000 limit
+        feeder.accept(whitespace(5000));
+        assertToken(JsonToken.NOT_AVAILABLE, p.nextToken());
 
-    // [core#1575] DataInput without maxDocumentLength should still work
-    @Test
-    void dataInputWithoutDocLengthLimitWorks() throws Exception
-    {
-        final String doc = generateJSON(100);
-        try (JsonParser p = JSON_F_DEFAULT.createParser(ObjectReadContext.empty(),
-                new MockDataInput(doc))) {
-            consumeTokens(p);
-        }
+        // would reach 11000: rejected, and must leave the count at 5000
+        _verifyMaxDocLen(() -> feeder.accept(whitespace(6000)));
+
+        // 5000 more == 10000 total: at the limit, so must still be accepted
+        feeder.accept(whitespace(5000));
+        assertToken(JsonToken.NOT_AVAILABLE, p.nextToken());
+
+        // and one byte past it must report the true total, not an inflated one
+        StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
+                () -> feeder.accept(whitespace(1)));
+        verifyException(e, "Document length (10001)");
     }
 
     @Test
     void tokenLimitBytes() throws Exception {
         final String doc = generateJSON(StreamReadConstraints.defaults().getMaxNameLength() - 100);
         try (JsonParser p = createParserUsingStream(JSON_F_MAX_TOKENS_1K, doc, "UTF-8")) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
+            StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
+                    () -> consumeTokens(p));
             assertEquals("Token count (1001) exceeds the maximum allowed (1000, from `StreamReadConstraints.getMaxTokenCount()`)",
                     e.getMessage());
         }
     }
 
-    private void consumeTokens(JsonParser p) throws IOException {
-        while (p.nextToken() != null) {
-            ;
-        }
+    private void consumeTokens(JsonParser p) {
+        while (p.nextToken() != null) { }
     }
 
-    private void consumeAsync(AsyncReaderWrapper w) throws IOException {
-        while (w.nextToken() != null) {
-            ;
-        }
+    private void consumeAsync(AsyncReaderWrapper w) {
+        while (w.nextToken() != null) { }
     }
 
     // Builds a valid JSON array whose UTF-8 byte length is exactly {@code exactLen},
@@ -333,10 +185,10 @@ class LargeDocReadTest extends AsyncTestBase
         return sb.toString();
     }
 
-    private void verifyMaxDocLen(JsonFactory f, StreamConstraintsException e) {
+    private void _verifyMaxDocLen(Runnable r) {
+        StreamConstraintsException e = assertThrows(StreamConstraintsException.class, r::run);
         verifyException(e, "Document length");
         verifyException(e, "exceeds the maximum allowed ("
-                +f.streamReadConstraints().getMaxDocumentLength()
-                );
+                +JSON_F_DOC_10K.streamReadConstraints().getMaxDocumentLength());
     }
 }

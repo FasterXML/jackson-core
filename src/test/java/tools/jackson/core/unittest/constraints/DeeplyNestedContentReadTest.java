@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.exc.StreamConstraintsException;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,31 +13,24 @@ import static org.junit.jupiter.api.Assertions.fail;
  * Unit test(s) for verifying handling of new (in 2.15) StreamReadConstraints
  * wrt maximum nesting depth.
  */
-public class DeeplyNestedContentReadTest
+class DeeplyNestedContentReadTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static int MAX_NESTING = StreamReadConstraints.DEFAULT_MAX_DEPTH;
 
-    private final int MAX_NESTING = StreamReadConstraints.DEFAULT_MAX_DEPTH;
-
+    // [core#1553]: also via DataInput
     @Test
-    public void testDeepNestingStreaming() throws Exception
+    void deepNesting() throws Exception
     {
         // only needs to be one more
-        final String DOC = createDeepNestedDoc(MAX_NESTING + 1);
-        for (int mode : ALL_STREAMING_MODES) {
-            try (JsonParser p = createParser(JSON_F, mode, DOC)) {
-                _testDeepNesting(p);
+        final String[] docs = { createDeepNestedDoc(MAX_NESTING + 1),
+                "[".repeat(MAX_NESTING + 1) + "]".repeat(MAX_NESTING + 1) };
+        for (String doc : docs) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(mode, doc)) {
+                    _testDeepNesting(p);
+                }
             }
-        }
-    }
-
-    @Test
-    public void testDeepNestingDataInput() throws Exception
-    {
-        final String DOC = createDeepNestedDoc(MAX_NESTING + 1);
-        try (JsonParser p = createParser(JSON_F, MODE_DATA_INPUT, DOC)) {
-            _testDeepNesting(p);
         }
     }
 

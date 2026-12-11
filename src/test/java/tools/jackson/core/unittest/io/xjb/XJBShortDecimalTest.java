@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import tools.jackson.core.io.NumberOutput;
 import tools.jackson.core.io.xjb.XJBWriter;
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * of which take the fast path of {@link XJBWriter}: such a decimal is always the
  * shortest one that round-trips, so the output must be numerically equal to it.
  */
+@ExtendWith(RandomSeed.class)
 public class XJBShortDecimalTest
 {
     @Test
@@ -36,7 +38,7 @@ public class XJBShortDecimalTest
 
     @Test
     public void randomShortDecimals() {
-        Random r = new Random(1652);
+        Random r = RandomSeed.random(1652);
         // 09-Dec-2026, tatu: Reduced from 2M for faster test runs
         // 10-Dec-2026, tatu: Further reduced from 500k
         for (int i = 0; i < 125_000; i++) {
@@ -49,7 +51,7 @@ public class XJBShortDecimalTest
 
     @Test
     public void randomShortDecimalsWideExponents() {
-        Random r = new Random(7338);
+        Random r = RandomSeed.random(7338);
         // 09-Dec-2026, tatu: Reduced from 500k for faster test runs
         // 10-Dec-2026, tatu: Further reduced from 125k
         for (int i = 0; i < 30_000; i++) {

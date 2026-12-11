@@ -3,6 +3,7 @@ package tools.jackson.core.unittest.io.xjb;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import tools.jackson.core.io.NumberOutput;
 import tools.jackson.core.io.xjb.XJBWriter;
@@ -14,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * (and the char[] equivalents) really bound what {@link XJBWriter} touches: the writers use
  * wide (2/4/8-byte) stores, so they can write past the last logical character of the number.
  */
+@ExtendWith(RandomSeed.class)
 public class XJBWriterBufferBoundsTest
 {
     // Longest possible double output: 17 significant digits, sign, and a 3-digit
@@ -33,7 +35,7 @@ public class XJBWriterBufferBoundsTest
 
     @Test
     public void randomDoublesFitExactBuffer() {
-        Random r = new Random(1234);
+        Random r = RandomSeed.random(1234);
         // 09-Dec-2026, tatu: Reduced from 500k for faster test runs
         // 10-Dec-2026, tatu: Further reduced from 125k
         for (int i = 0; i < 30_000; ++i) {
@@ -46,7 +48,7 @@ public class XJBWriterBufferBoundsTest
         assertFloatFits(-Float.MIN_VALUE);
         assertFloatFits(-Float.MAX_VALUE);
         assertFloatFits(-Float.MIN_NORMAL);
-        Random r = new Random(1234);
+        Random r = RandomSeed.random(1234);
         // 09-Dec-2026, tatu: Reduced from 500k for faster test runs
         // 10-Dec-2026, tatu: Further reduced from 125k
         for (int i = 0; i < 30_000; ++i) {

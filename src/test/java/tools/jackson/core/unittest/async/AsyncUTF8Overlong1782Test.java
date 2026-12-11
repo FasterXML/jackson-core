@@ -19,22 +19,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class AsyncUTF8Overlong1782Test extends AsyncTestBase
 {
-    enum Variant {
-        BYTE_ARRAY, BYTE_BUFFER;
+    private final static JsonFactory FACTORY = new JsonFactory();
 
-        AsyncReaderWrapper wrap(JsonFactory f, int bytesPerRead, byte[] data)
-        {
-            switch (this) {
-            case BYTE_ARRAY: return asyncForBytes(f, bytesPerRead, data, 0);
-            case BYTE_BUFFER: return asyncForByteBuffer(f, bytesPerRead, data, 0);
-            default: throw new IllegalStateException();
-            }
-        }
-    }
-
-    private final JsonFactory FACTORY = newStreamFactory();
-
-    private final JsonFactory APOS_FACTORY = JsonFactory.builder()
+    private final static JsonFactory APOS_FACTORY = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .build();
 
@@ -94,28 +81,31 @@ class AsyncUTF8Overlong1782Test extends AsyncTestBase
     private static final int[] BYTES_PER_READ = { 1, 2, 3, 1000 };
 
     @ParameterizedTest
-    @EnumSource(Variant.class)
-    void rejectOverlongInValue(Variant v) throws Exception
+    @EnumSource(AsyncInput.class)
+    void rejectOverlongInValue(AsyncInput v) throws Exception
     {
         _rejectOverlong(v, FACTORY, '"');
-    }
-
-    @ParameterizedTest
-    @EnumSource(Variant.class)
-    void rejectOverlongInAposValue(Variant v) throws Exception
-    {
         _rejectOverlong(v, APOS_FACTORY, '\'');
     }
 
     // Error location must point past invalid sequence, also when decoded
     // without split (fast path)
     @ParameterizedTest
-    @EnumSource(Variant.class)
-    void invalidSequenceLocation(Variant v) throws Exception
+    @EnumSource(AsyncInput.class)
+    void invalidSequenceLocation(AsyncInput v) throws Exception
+    {
+        _verifyInvalidSequenceLocation(v, new int[] { 0xED, 0xA0, 0x80 },
+                "Illegal surrogate character 0xd800", 3);
+        // and invalid continuation byte just past itself, not rest of sequence
+        _verifyInvalidSequenceLocation(v, new int[] { 0xE4, 0x41, 0x42 },
+                "Invalid UTF-8 middle byte 0x41", 2);
+    }
+
+    private void _verifyInvalidSequenceLocation(AsyncInput v, int[] seq, String expMsg,
+            int expOffsetInSeq) throws Exception
     {
         final String prefix = "{\"a\":\"abcdefghij";
-        final int[] seq = { 0xED, 0xA0, 0x80 };
-        byte[] doc = _doc(prefix, seq, "zzzzzzzzzz\"}");
+        byte[] doc = utf8Bytes(prefix, seq, "zzzzzzzzzz\"}");
         try (AsyncReaderWrapper r = v.wrap(FACTORY, 1000, doc)) {
             assertToken(JsonToken.START_OBJECT, r.nextToken());
             assertToken(JsonToken.PROPERTY_NAME, r.nextToken());
@@ -123,30 +113,18 @@ class AsyncUTF8Overlong1782Test extends AsyncTestBase
             r.currentText();
             fail("Should not pass");
         } catch (StreamReadException e) {
-            verifyException(e, "Illegal surrogate character 0xd800");
-            assertEquals(prefix.length() + seq.length, e.getLocation().getByteOffset());
-        }
-        // and invalid continuation byte just past itself, not rest of sequence
-        doc = _doc(prefix, new int[] { 0xE4, 0x41, 0x42 }, "zzzzzzzzzz\"}");
-        try (AsyncReaderWrapper r = v.wrap(FACTORY, 1000, doc)) {
-            assertToken(JsonToken.START_OBJECT, r.nextToken());
-            assertToken(JsonToken.PROPERTY_NAME, r.nextToken());
-            r.nextToken();
-            r.currentText();
-            fail("Should not pass");
-        } catch (StreamReadException e) {
-            verifyException(e, "Invalid UTF-8 middle byte 0x41");
-            assertEquals(prefix.length() + 2, e.getLocation().getByteOffset());
+            verifyException(e, expMsg);
+            assertEquals(prefix.length() + expOffsetInSeq, e.getLocation().getByteOffset());
         }
     }
 
     @ParameterizedTest
-    @EnumSource(Variant.class)
-    void acceptShortestFormBoundaries(Variant v) throws Exception
+    @EnumSource(AsyncInput.class)
+    void acceptShortestFormBoundaries(AsyncInput v) throws Exception
     {
         for (int i = 0; i < VALID.length; ++i) {
             for (String suffix : SUFFIXES) {
-                byte[] doc = _doc("{\"a\":\"", VALID[i], suffix + "\"}");
+                byte[] doc = utf8Bytes("{\"a\":\"", VALID[i], suffix + "\"}");
                 for (int bytesPerRead : BYTES_PER_READ) {
                     try (AsyncReaderWrapper r = v.wrap(FACTORY, bytesPerRead, doc)) {
                         assertToken(JsonToken.START_OBJECT, r.nextToken());
@@ -160,12 +138,12 @@ class AsyncUTF8Overlong1782Test extends AsyncTestBase
         }
     }
 
-    private void _rejectOverlong(Variant v, JsonFactory f, char quote) throws Exception
+    private void _rejectOverlong(AsyncInput v, JsonFactory f, char quote) throws Exception
     {
         for (int i = 0; i < INVALID.length; ++i) {
             final int[] seq = INVALID[i];
             for (String suffix : SUFFIXES) {
-                byte[] doc = _doc("{\"a\":" + quote, seq, suffix + quote + "}");
+                byte[] doc = utf8Bytes("{\"a\":" + quote, seq, suffix + quote + "}");
                 for (int bytesPerRead : BYTES_PER_READ) {
                     try (AsyncReaderWrapper r = v.wrap(f, bytesPerRead, doc)) {
                         assertToken(JsonToken.START_OBJECT, r.nextToken());
@@ -180,17 +158,5 @@ class AsyncUTF8Overlong1782Test extends AsyncTestBase
                 }
             }
         }
-    }
-
-    private static byte[] _doc(String prefix, int[] seq, String suffix) {
-        byte[] pre = utf8Bytes(prefix);
-        byte[] post = utf8Bytes(suffix);
-        byte[] doc = new byte[pre.length + seq.length + post.length];
-        System.arraycopy(pre, 0, doc, 0, pre.length);
-        for (int i = 0; i < seq.length; ++i) {
-            doc[pre.length + i] = (byte) seq[i];
-        }
-        System.arraycopy(post, 0, doc, pre.length + seq.length, post.length);
-        return doc;
     }
 }

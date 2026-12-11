@@ -24,6 +24,8 @@ JSON library.
 #1761: `UTF8DataInputJsonParser` reports end-of-input as `JacksonIOException`
   instead of `UnexpectedEndOfInputException`
  (fix by @cowtowncoder, w/ Claude code)
+#1805: Add `JsonParser.readUTF8String(OutputStream)` for UTF-8 string output
+ (contributed by @wendigo)
 #1817: Non-blocking parser: `isNaN()` always returns `false`
  (fix by @nvsaigokul-sudo)
 #1827: Custom `CharacterEscapes` drop escaping of non-default `quoteChar`

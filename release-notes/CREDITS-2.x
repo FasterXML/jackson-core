@@ -483,6 +483,16 @@ Rohan Nagendra (@rohan-repos)
  * Reported #1555: Enforce StreamReadConstraints.maxNumberLength for non-blocking (async) parser
   (2.18.6)
 
+Revanth Meesala (@revanthmeesala)
+ * Contributed #1642: Fix maxDocumentLength bypass in async parser single-feedInput()
+   case [GHSA-2c4j-63jj-9fqr]
+  (2.18.10)
+
+@tinyb0y
+ * Contributed #1643: Enforce maxNameLength incrementally in ReaderBasedJsonParser
+   [GHSA-649p-m576-vr99]
+  (2.18.10)
+
 Yanming Zhou (@quaff)
  * Requested #633: Allow skipping `RS` CTRL-CHAR to support JSON Text Sequences
   (2.19.0)
@@ -539,16 +549,6 @@ Patrick Strawderman (@kilink)
   based on supplied length
   (2.23.0)
 
-Revanth Meesala (@revanthmeesala)
- * Contributed #1642: Fix maxDocumentLength bypass in async parser single-feedInput()
-   case [GHSA-2c4j-63jj-9fqr]
-  (2.18.10)
-
-@tinyb0y
- * Contributed #1643: Enforce maxNameLength incrementally in ReaderBasedJsonParser
-   [GHSA-649p-m576-vr99]
-  (2.18.10)
-
 @hdimitrieski
  * Reported #1668: `WriterBasedJsonGenerator` AIOOBE when a zero-length custom
    escape lands at the output buffer boundary
@@ -600,6 +600,9 @@ Ubeddulla Khan (@ubeddulla)
  * Contributed #1835: Don't merge symbol table that failed on hash collisions into root table
   (2.21.9)
  * Contributed #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+  (2.24.0)
+ * Contributed #1905: Stale `currentToken()` in `FilteringParserDelegate` for empty
+   Array/Object
   (2.24.0)
 
 @vera-rubin

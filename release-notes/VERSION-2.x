@@ -21,6 +21,8 @@ a pure JSON library.
  (reported by @Mengxi-Xu)
 #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
  (contributed by @ubeddulla)
+#1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
+ (contributed by @ubeddulla)
 
 2.23.1 (not yet released)
 

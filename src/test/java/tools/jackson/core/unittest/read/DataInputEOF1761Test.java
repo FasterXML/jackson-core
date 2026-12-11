@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class DataInputEOF1761Test
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = JsonFactory.builder()
+    private final static JsonFactory JSON_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
             .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
@@ -135,6 +135,32 @@ class DataInputEOF1761Test
         _testEOF("+", "in a value", null);
         _testEOF("-", "in a value", null);
         _testEOF("1e", "in a value", null);
+    }
+
+    // End-of-input after root value is not an error, if detectable (DataInput
+    // cannot detect end of root-level numbers, but other values are fine)
+    // (merged from former `DataInputTest`)
+    @Test
+    void eofAfterRootValue() throws Exception
+    {
+        try (JsonParser p = createParser(MODE_DATA_INPUT, "[ 1 ]  ")) {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+            assertNull(p.nextToken());
+        }
+        try (JsonParser p = createParser(MODE_DATA_INPUT, "{ \"value\" : true }")) {
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertToken(JsonToken.VALUE_TRUE, p.nextToken());
+            assertToken(JsonToken.END_OBJECT, p.nextToken());
+            assertNull(p.nextToken());
+        }
+        try (JsonParser p = createParser(MODE_DATA_INPUT, "\"foobar\" ")) {
+            assertToken(JsonToken.VALUE_STRING, p.nextToken());
+            assertEquals("foobar", p.getString());
+            assertNull(p.nextToken());
+        }
     }
 
     // With JDK `DataInputStream`, `EOFException` has no message

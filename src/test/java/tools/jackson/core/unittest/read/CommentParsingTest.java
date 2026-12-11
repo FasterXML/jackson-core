@@ -1,12 +1,9 @@
 package tools.jackson.core.unittest.read;
 
-import java.io.*;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
-import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonReadFeature;
@@ -29,9 +26,17 @@ class CommentParsingTest
         "[ // comment...\n 1 \r  // one more, not array: [] \u00A0 & \u3456  \n ]"
         ;
 
+    private final static JsonFactory JAVA_COMMENTS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+            .build();
+
+    private final static JsonFactory YAML_COMMENTS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
+            .build();
+
     /*
     /**********************************************************
-    /* Test method wrappers
+    /* Test methods
     /**********************************************************
      */
 
@@ -40,112 +45,50 @@ class CommentParsingTest
      * recognized.
      */
     @Test
-    void defaultSettings() throws Exception
-    {
-        JsonFactory f = new JsonFactory();
-        assertFalse(f.isEnabled(JsonReadFeature.ALLOW_JAVA_COMMENTS));
-        JsonParser p = f.createParser(ObjectReadContext.empty(), new StringReader("[ 1 ]"));
-        p.close();
-    }
-
-    @Test
     void commentsDisabled() throws Exception
     {
-        _testDisabled(DOC_WITH_SLASHSTAR_COMMENT, MODE_INPUT_STREAM);
-        _testDisabled(DOC_WITH_SLASHSLASH_COMMENT, MODE_INPUT_STREAM);
-        _testDisabled(DOC_WITH_SLASHSTAR_COMMENT, MODE_INPUT_STREAM_THROTTLED);
-        _testDisabled(DOC_WITH_SLASHSLASH_COMMENT, MODE_INPUT_STREAM_THROTTLED);
-        _testDisabled(DOC_WITH_SLASHSTAR_COMMENT, MODE_READER);
-        _testDisabled(DOC_WITH_SLASHSLASH_COMMENT, MODE_READER);
-        _testDisabled(DOC_WITH_SLASHSTAR_COMMENT, MODE_DATA_INPUT);
-        _testDisabled(DOC_WITH_SLASHSLASH_COMMENT, MODE_DATA_INPUT);
+        assertFalse(JSON_FACTORY.isEnabled(JsonReadFeature.ALLOW_JAVA_COMMENTS));
+        for (int mode : ALL_MODES) {
+            _testDisabled(DOC_WITH_SLASHSTAR_COMMENT, mode);
+            _testDisabled(DOC_WITH_SLASHSLASH_COMMENT, mode);
+        }
     }
 
     @Test
     void commentsEnabled() throws Exception
     {
-        _testEnabled(DOC_WITH_SLASHSTAR_COMMENT, MODE_INPUT_STREAM);
-        _testEnabled(DOC_WITH_SLASHSLASH_COMMENT, MODE_INPUT_STREAM);
-        _testEnabled(DOC_WITH_SLASHSTAR_COMMENT, MODE_INPUT_STREAM_THROTTLED);
-        _testEnabled(DOC_WITH_SLASHSLASH_COMMENT, MODE_INPUT_STREAM_THROTTLED);
-        _testEnabled(DOC_WITH_SLASHSTAR_COMMENT, MODE_READER);
-        _testEnabled(DOC_WITH_SLASHSLASH_COMMENT, MODE_READER);
-        _testEnabled(DOC_WITH_SLASHSTAR_COMMENT, MODE_DATA_INPUT);
-        _testEnabled(DOC_WITH_SLASHSLASH_COMMENT, MODE_DATA_INPUT);
+        for (int mode : ALL_MODES) {
+            _testEnabled(DOC_WITH_SLASHSTAR_COMMENT, mode);
+            _testEnabled(DOC_WITH_SLASHSLASH_COMMENT, mode);
+        }
     }
 
     @Test
     void commentsWithUTF8() throws Exception
     {
         final String JSON = "/* \u00a9 2099 Yoyodyne Inc. */\n [ \"bar? \u00a9\" ]\n";
-        _testWithUTF8Chars(JSON, MODE_INPUT_STREAM);
-        _testWithUTF8Chars(JSON, MODE_INPUT_STREAM_THROTTLED);
-        _testWithUTF8Chars(JSON, MODE_READER);
-        _testWithUTF8Chars(JSON, MODE_DATA_INPUT);
+        for (int mode : ALL_MODES) {
+            _testWithUTF8Chars(JSON, mode);
+        }
     }
 
     @Test
-    void yamlCommentsBytes() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
-                .build();
-        _testYAMLComments(f, MODE_INPUT_STREAM);
-        _testCommentsBeforePropValue(f, MODE_INPUT_STREAM, "# foo\n");
-        _testYAMLComments(f, MODE_INPUT_STREAM_THROTTLED);
-        _testCommentsBeforePropValue(f, MODE_INPUT_STREAM_THROTTLED, "# foo\n");
-        _testYAMLComments(f, MODE_DATA_INPUT);
-        _testCommentsBeforePropValue(f, MODE_DATA_INPUT, "# foo\n");
+    void yamlComments() throws Exception {
+        for (int mode : ALL_MODES) {
+            _testYAMLComments(YAML_COMMENTS_F, mode);
+            _testCommentsBeforePropValue(YAML_COMMENTS_F, mode, "# foo\n");
+            _testCommentsBetweenArrayValues(YAML_COMMENTS_F, mode, "# foo\n");
+        }
     }
 
     @Test
-    void yamlCommentsChars() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
-                .build();
-        _testYAMLComments(f, MODE_READER);
-        final String COMMENT = "# foo\n";
-        _testCommentsBeforePropValue(f, MODE_READER, COMMENT);
-        _testCommentsBetweenArrayValues(f, MODE_READER, COMMENT);
-    }
-
-    @Test
-    void cCommentsBytes() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
-        final String COMMENT = "/* foo */\n";
-        _testCommentsBeforePropValue(f, MODE_INPUT_STREAM, COMMENT);
-        _testCommentsBeforePropValue(f, MODE_INPUT_STREAM_THROTTLED, COMMENT);
-        _testCommentsBeforePropValue(f, MODE_DATA_INPUT, COMMENT);
-    }
-
-    @Test
-    void cCommentsChars() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
-        final String COMMENT = "/* foo */\n";
-        _testCommentsBeforePropValue(f, MODE_READER, COMMENT);
-    }
-
-    @Test
-    void cppCommentsBytes() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
-        final String COMMENT = "// foo\n";
-        _testCommentsBeforePropValue(f, MODE_INPUT_STREAM, COMMENT);
-        _testCommentsBeforePropValue(f, MODE_INPUT_STREAM_THROTTLED, COMMENT);
-        _testCommentsBeforePropValue(f, MODE_DATA_INPUT, COMMENT);
-    }
-
-    @Test
-    void cppCommentsChars() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
-                .build();
-        final String COMMENT = "// foo \n";
-        _testCommentsBeforePropValue(f, MODE_READER, COMMENT);
+    void javaComments() throws Exception {
+        for (int mode : ALL_MODES) {
+            for (String comment : new String[] { "/* foo */\n", "// foo\n", "// foo \n" }) {
+                _testCommentsBeforePropValue(JAVA_COMMENTS_F, mode, comment);
+                _testCommentsBetweenArrayValues(JAVA_COMMENTS_F, mode, comment);
+            }
+        }
     }
 
     @SuppressWarnings("resource")
@@ -300,10 +243,7 @@ class CommentParsingTest
 
     private JsonParser _createParser(String doc, int mode, boolean enabled)
     {
-        final JsonFactory f = JsonFactory.builder()
-                .configure(JsonReadFeature.ALLOW_JAVA_COMMENTS, enabled)
-                .build();
-        JsonParser p = createParser(f, mode, doc);
+        JsonParser p = createParser(enabled ? JAVA_COMMENTS_F : JSON_FACTORY, mode, doc);
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         return p;
     }

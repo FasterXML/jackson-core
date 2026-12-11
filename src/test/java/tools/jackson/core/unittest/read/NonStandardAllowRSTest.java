@@ -22,36 +22,32 @@ class NonStandardAllowRSTest
     extends JacksonCoreTestBase
 {
     @Test
-    void recordSeparatorEnabled() throws Exception {
-        doRecordSeparationTest(true);
-    }
-
-    @Test
-    void recordSeparatorDisabled() throws Exception {
-        doRecordSeparationTest(false);
+    void recordSeparatorEnabledOrDisabled() throws Exception {
+        _doRecordSeparationTest(true);
+        _doRecordSeparationTest(false);
     }
 
     // Testing record separation for all parser implementations
-    private void doRecordSeparationTest(boolean recordSeparation) throws Exception {
-        String contents = "{\"key\":true}\u001E";
-        JsonFactory factory = JsonFactory.builder()
+    private void _doRecordSeparationTest(boolean recordSeparation) throws Exception {
+        final JsonFactory factory = JsonFactory.builder()
                 .configure(JsonReadFeature.ALLOW_RS_CONTROL_CHAR, recordSeparation)
                 .build();
+        String contents = "{\"key\":true}\u001E";
         try (JsonParser parser = factory.createParser(ObjectReadContext.empty(), contents)) {
-            verifyRecordSeparation(parser, recordSeparation);
+            _verifyRecordSeparation(parser, recordSeparation);
         }
         try (JsonParser parser = factory.createParser(ObjectReadContext.empty(), new StringReader(contents))) {
-            verifyRecordSeparation(parser, recordSeparation);
+            _verifyRecordSeparation(parser, recordSeparation);
         }
         try (JsonParser parser = factory.createParser(ObjectReadContext.empty(), contents.getBytes(StandardCharsets.UTF_8))) {
-            verifyRecordSeparation(parser, recordSeparation);
+            _verifyRecordSeparation(parser, recordSeparation);
         }
         try (NonBlockingByteArrayJsonParser parser = (NonBlockingByteArrayJsonParser)
                 factory.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
             byte[] data = contents.getBytes(StandardCharsets.UTF_8);
             parser.feedInput(data, 0, data.length);
             parser.endOfInput();
-            verifyRecordSeparation(parser, recordSeparation);
+            _verifyRecordSeparation(parser, recordSeparation);
         }
     }
 
@@ -68,31 +64,37 @@ class NonStandardAllowRSTest
         "{}\t\u001E\n\u001E\u001E{}",
     };
 
-    private final JsonFactory RS_COMMENTS_F = JsonFactory.builder()
+    private final static JsonFactory RS_COMMENTS_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
             .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
             .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
             .build();
 
-    private final JsonFactory COMMENTS_F = RS_COMMENTS_F.rebuild()
+    private final static JsonFactory COMMENTS_F = RS_COMMENTS_F.rebuild()
             .disable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
             .build();
 
     @Test
     void recordSeparatorAllowedInAnyWhitespace() throws Exception {
-        for (String pad : new String[] { "", " ".repeat(9000) }) {
-            for (String doc : RS_IN_WS_DOCS) {
-                final String contents = doc.replace("\u001E", pad + "\u001E");
-                final String expTokens = _tokens(COMMENTS_F, MODE_READER, contents.replace('\u001E', ' '));
-                for (int mode : ALL_MODES) {
-                    assertEquals(expTokens, _tokens(RS_COMMENTS_F, mode, contents),
-                            "mode " + mode + ", doc: " + doc);
-                }
-                // also with RS (in white space and in comments) split across feed boundaries
-                for (int bytesPerFeed : new int[] { 1, 3, Integer.MAX_VALUE }) {
-                    assertEquals(expTokens, _asyncTokens(RS_COMMENTS_F, contents, bytesPerFeed),
-                            "async (" + bytesPerFeed + " bytes per feed), doc: " + doc);
-                }
+        for (String doc : RS_IN_WS_DOCS) {
+            final String expTokens = _tokens(COMMENTS_F, MODE_READER, doc.replace('\u001E', ' '));
+            for (int mode : ALL_MODES) {
+                assertEquals(expTokens, _tokens(RS_COMMENTS_F, mode, doc),
+                        "mode " + mode + ", doc: " + doc);
+            }
+            // also with RS (in white space and in comments) split across feed boundaries
+            for (int bytesPerFeed : new int[] { 1, 3, Integer.MAX_VALUE }) {
+                assertEquals(expTokens, _asyncTokens(RS_COMMENTS_F, doc, bytesPerFeed),
+                        "async (" + bytesPerFeed + " bytes per feed), doc: " + doc);
+            }
+            // RS reached only past input buffer boundary: 10-Dec-2026, tatu: only
+            // with non-throttled blocking parsers, others have no such boundary
+            // or have it at every char already
+            final String padded = doc.replace("\u001E", PADDING + "\u001E");
+            final String expPadded = _tokens(COMMENTS_F, MODE_READER, padded.replace('\u001E', ' '));
+            for (int mode : new int[] { MODE_INPUT_STREAM, MODE_READER }) {
+                assertEquals(expPadded, _tokens(RS_COMMENTS_F, mode, padded),
+                        "mode " + mode + ", padded doc: " + doc);
             }
         }
     }
@@ -117,6 +119,8 @@ class NonStandardAllowRSTest
         }
     }
 
+    private final static String PADDING = " ".repeat(9000);
+
     private String _tokens(JsonFactory f, int mode, String doc) throws Exception {
         try (JsonParser p = createParser(f, mode, doc)) {
             StringBuilder sb = new StringBuilder();
@@ -138,7 +142,7 @@ class NonStandardAllowRSTest
         }
     }
 
-    private void verifyRecordSeparation(JsonParser parser, boolean recordSeparation) throws Exception {
+    private void _verifyRecordSeparation(JsonParser parser, boolean recordSeparation) throws Exception {
         try {
             assertToken(JsonToken.START_OBJECT, parser.nextToken());
             String field1 = parser.nextName();
@@ -157,5 +161,5 @@ class NonStandardAllowRSTest
                 throw e;
             }
         }
-    }    
+    }
 }

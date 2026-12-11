@@ -5,47 +5,53 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.exc.StreamReadException;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
 
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ParserErrorHandlingTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = newStreamFactory();
-
     @Test
-    void invalidKeywordsBytes() throws Exception {
-        _testInvalidKeywords(MODE_INPUT_STREAM);
-        _testInvalidKeywords(MODE_INPUT_STREAM_THROTTLED);
-        _testInvalidKeywords(MODE_DATA_INPUT);
-    }
-
-    @Test
-    void invalidKeywordsChars() throws Exception {
-        _testInvalidKeywords(MODE_READER);
+    void invalidKeywords() throws Exception {
+        for (int mode : ALL_MODES) {
+            _testInvalidKeywords(mode);
+        }
     }
 
     // Tests for [core#105] ("eager number parsing misses errors")
     @Test
-    void mangledRootIntsBytes() throws Exception {
-        _testMangledRootNumbersInt(MODE_INPUT_STREAM);
-        _testMangledRootNumbersInt(MODE_INPUT_STREAM_THROTTLED);
-        _testMangledRootNumbersInt(MODE_DATA_INPUT);
+    void mangledRootNumbers() throws Exception {
+        for (int mode : ALL_MODES) {
+            _testMangledRootNumbers(mode, "123true");
+            // Also test with floats
+            _testMangledRootNumbers(mode, "1.5false");
+        }
     }
 
+    // [core#1173]: limited amount of recovery is possible over content:
+    // specifically, most single-character problems.
     @Test
-    void mangledRootFloatsBytes() throws Exception {
-        _testMangledRootNumbersFloat(MODE_INPUT_STREAM);
-        _testMangledRootNumbersFloat(MODE_INPUT_STREAM_THROTTLED);
-        _testMangledRootNumbersFloat(MODE_DATA_INPUT);
-    }
+    void recoverNumber1173() throws Exception {
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, "1\n[ , ]\n3 ")) {
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(1, p.getIntValue());
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                try {
+                    JsonToken t = p.nextToken();
+                    fail("Should have gotten an exception; instead got token: "+t);
+                } catch (StreamReadException e) {
+                    verifyException(e, "Unexpected character (','");
+                }
 
-    @Test
-    void mangledRootNumbersChars() throws Exception {
-        _testMangledRootNumbersInt(MODE_READER);
-        _testMangledRootNumbersFloat(MODE_READER);
+                // But should essentially "skip" problematic character
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(3, p.getIntValue());
+                assertNull(p.nextToken());
+            }
+        }
     }
 
     /*
@@ -88,7 +94,7 @@ class ParserErrorHandlingTest
     private void doTestInvalidKeyword1(int mode, String value)
     {
         String doc = "{ \"key1\" : "+value+" }";
-        JsonParser p = createParser(JSON_F, mode, doc);
+        JsonParser p = createParser(mode, doc);
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         // Note that depending on parser impl, we may
         // get the exception early or late...
@@ -105,7 +111,7 @@ class ParserErrorHandlingTest
 
         // Try as root-level value as well:
         doc = value + " "; // may need space after for DataInput
-        p = createParser(JSON_F, mode, doc);
+        p = createParser(mode, doc);
         try {
             p.nextToken();
             fail("Expected an exception for malformed value keyword");
@@ -120,7 +126,7 @@ class ParserErrorHandlingTest
     // Must be reported as an error: not skipped, nor mis-decoded
     private void _testNonTokenChar(int mode, String doc)
     {
-        try (JsonParser p = createParser(JSON_F, mode, doc)) {
+        try (JsonParser p = createParser(mode, doc)) {
             while (p.nextToken() != null) { }
             fail("Expected an exception for invalid non-token char; doc: "+doc);
         } catch (StreamReadException jex) {
@@ -128,28 +134,13 @@ class ParserErrorHandlingTest
         }
     }
 
-    private void _testMangledRootNumbersInt(int mode)
+    private void _testMangledRootNumbers(int mode, String doc)
     {
-        JsonParser p = createParser(JSON_F, mode, "123true");
-        try {
+        try (JsonParser p = createParser(mode, doc)) {
             JsonToken t = p.nextToken();
             fail("Should have gotten an exception; instead got token: "+t);
         } catch (StreamReadException e) {
             verifyException(e, "expected space");
         }
-        p.close();
-    }
-
-    private void _testMangledRootNumbersFloat(int mode)
-    {
-        // Also test with floats
-        JsonParser p = createParser(JSON_F, mode, "1.5false");
-        try {
-            JsonToken t = p.nextToken();
-            fail("Should have gotten an exception; instead got token: "+t);
-        } catch (StreamReadException e) {
-            verifyException(e, "expected space");
-        }
-        p.close();
     }
 }

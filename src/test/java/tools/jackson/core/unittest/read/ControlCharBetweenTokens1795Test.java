@@ -19,32 +19,45 @@ import tools.jackson.core.unittest.JacksonCoreTestBase;
 class ControlCharBetweenTokens1795Test
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = JsonFactory.builder()
+    private final static JsonFactory JSON_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
             .build();
 
-    private final JsonFactory RS_F = JsonFactory.builder()
+    private final static JsonFactory RS_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_RS_CONTROL_CHAR)
             .build();
 
-    private final JsonFactory COMMENTS_F = JsonFactory.builder()
+    private final static JsonFactory COMMENTS_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
             .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
             .build();
 
-    @Test
-    void ctrlCharBetweenArrayValues() throws Exception {
-        _verifyRejected("[1,\u0001 2]");
-    }
+    private final static JsonFactory APOS_CTRL_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
+            .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
+            .build();
 
     @Test
-    void ctrlCharBeforeRootValue() throws Exception {
-        _verifyRejected("\u0001[1]");
-    }
-
-    @Test
-    void ctrlCharAfterRootValue() throws Exception {
-        _verifyRejected("[1]\u0001");
+    void ctrlCharBetweenTokens() throws Exception {
+        for (String doc : new String[] {
+                // between array values
+                "[1,\u0001 2]",
+                // before, after root value
+                "\u0001[1]", "[1]\u0001",
+                // before, after colon
+                "{\"a\"\u0001:1}", "{\"a\":\u0001 1}",
+                // after comment
+                "[1,/* c */\u0001 2]", "{\"a\"/* c */\u0001:1}"
+        }) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(JSON_F, mode, doc)) {
+                    _consume(p, mode);
+                    fail("Should not pass for mode " + mode + ", doc: " + doc);
+                } catch (StreamReadException e) {
+                    verifyException(e, "Illegal character ((CTRL-CHAR, code 1))");
+                }
+            }
+        }
     }
 
     @Test
@@ -76,22 +89,6 @@ class ControlCharBetweenTokens1795Test
     }
 
     @Test
-    void ctrlCharBeforeColon() throws Exception {
-        _verifyRejected("{\"a\"\u0001:1}");
-    }
-
-    @Test
-    void ctrlCharAfterColon() throws Exception {
-        _verifyRejected("{\"a\":\u0001 1}");
-    }
-
-    @Test
-    void ctrlCharAfterComment() throws Exception {
-        _verifyRejected("[1,/* c */\u0001 2]");
-        _verifyRejected("{\"a\"/* c */\u0001:1}");
-    }
-
-    @Test
     void validWhiteSpaceStillAccepted() throws Exception {
         for (int mode : ALL_MODES) {
             try (JsonParser p = createParser(JSON_F, mode,
@@ -109,12 +106,6 @@ class ControlCharBetweenTokens1795Test
             try (JsonParser p = createParser(RS_F, mode, "[1]\u001E[2]\u001E")) {
                 _consume(p, mode);
             }
-        }
-    }
-
-    @Test
-    void recordSeparatorAllowedWithNextName() throws Exception {
-        for (int mode : ALL_MODES) {
             try (JsonParser p = createParser(RS_F, mode, "{\"a\":1}\u001E{\"b\":2}\u001E")) {
                 assertEquals(2, _consumeWithNextName(p));
             }
@@ -184,12 +175,8 @@ class ControlCharBetweenTokens1795Test
     // Value following property name must report its own start row
     @Test
     void valueLocationAfterName() throws Exception {
-        final JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
-                .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
-                .build();
         for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(f, mode, "{\"a\":\n'x\ny',\"b\"\r\n:\r\n[1]}")) {
+            try (JsonParser p = createParser(APOS_CTRL_F, mode, "{\"a\":\n'x\ny',\"b\"\r\n:\r\n[1]}")) {
                 assertToken(JsonToken.START_OBJECT, p.nextToken());
                 assertEquals("a", p.nextName());
                 assertEquals(1, p.currentTokenLocation().getLineNr(), "mode " + mode);
@@ -201,17 +188,6 @@ class ControlCharBetweenTokens1795Test
                 assertNull(p.nextStringValue());
                 assertToken(JsonToken.START_ARRAY, p.currentToken());
                 assertEquals(5, p.currentTokenLocation().getLineNr(), "mode " + mode);
-            }
-        }
-    }
-
-    private void _verifyRejected(String doc) throws Exception {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(JSON_F, mode, doc)) {
-                _consume(p, mode);
-                fail("Should not pass for mode " + mode + ", doc: " + doc);
-            } catch (StreamReadException e) {
-                verifyException(e, "Illegal character ((CTRL-CHAR, code 1))");
             }
         }
     }

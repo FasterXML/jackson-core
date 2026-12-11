@@ -17,16 +17,20 @@ import static org.junit.jupiter.api.Assertions.fail;
  * Tests that byte-based parsers reject invalid UTF-8 sequences (overlong forms,
  * surrogates, code points beyond U+10FFFF) in String values and comments,
  * whether decoded or skipped.
+ *<p>
+ * Also contains tests for [jackson-core#363]: 3-byte UTF-8 sequences that encode
+ * surrogate code points (U+D800 to U+DFFF) must be rejected (formerly
+ * {@code UTF8SurrogateValidation363Test}).
  */
 class UTF8Overlong1782Test extends JacksonCoreTestBase
 {
-    private final JsonFactory FACTORY = newStreamFactory();
+    private final static JsonFactory FACTORY = JSON_FACTORY;
 
-    private final JsonFactory APOS_FACTORY = JsonFactory.builder()
+    private final static JsonFactory APOS_FACTORY = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .build();
 
-    private final JsonFactory COMMENTS_FACTORY = JsonFactory.builder()
+    private final static JsonFactory COMMENTS_FACTORY = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
             .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
             .build();
@@ -41,6 +45,7 @@ class UTF8Overlong1782Test extends JacksonCoreTestBase
         { 0xE0, 0x9F, 0xBF }, // U+07FF
         { 0xED, 0xA0, 0x80 }, // U+D800 (surrogate)
         { 0xED, 0xBF, 0xBF }, // U+DFFF (surrogate)
+        { 0xED, 0xAA, 0xBC }, // U+DABC (surrogate) [core#363]
         { 0xF0, 0x80, 0x80, 0xAF }, // '/'
         { 0xF0, 0x8F, 0xBF, 0xBF }, // U+FFFF
         { 0xF0, 0x8D, 0xA0, 0x80 }, // U+D800: overlong, not (just) surrogate
@@ -59,6 +64,7 @@ class UTF8Overlong1782Test extends JacksonCoreTestBase
         "Invalid UTF-8: overlong 3-byte encoding of 0x7ff",
         "Invalid UTF-8: Illegal surrogate character 0xd800",
         "Invalid UTF-8: Illegal surrogate character 0xdfff",
+        "Invalid UTF-8: Illegal surrogate character 0xdabc",
         "Invalid UTF-8 4-byte sequence (0xF0 0x80 ...): overlong encoding",
         "Invalid UTF-8 4-byte sequence (0xF0 0x8F ...): overlong encoding",
         "Invalid UTF-8 4-byte sequence (0xF0 0x8D ...): overlong encoding",
@@ -78,6 +84,7 @@ class UTF8Overlong1782Test extends JacksonCoreTestBase
         "Invalid UTF-8: overlong encoding (lead byte 0xe0, second byte 0x9f)",
         "Invalid UTF-8: surrogate (lead byte 0xed, second byte 0xa0)",
         "Invalid UTF-8: surrogate (lead byte 0xed, second byte 0xbf)",
+        "Invalid UTF-8: surrogate (lead byte 0xed, second byte 0xaa)",
         "Invalid UTF-8: overlong encoding (lead byte 0xf0, second byte 0x80)",
         "Invalid UTF-8: overlong encoding (lead byte 0xf0, second byte 0x8f)",
         "Invalid UTF-8: overlong encoding (lead byte 0xf0, second byte 0x8d)",
@@ -102,13 +109,15 @@ class UTF8Overlong1782Test extends JacksonCoreTestBase
             "\uD7FF", "\uE000", "\uFFFF", "\uD800\uDC00", "\uDBFF\uDFFF" };
 
     // Long prefix so that sequence is not in first input buffer
-    private static final String LONG_PREFIX = String.join("", java.util.Collections.nCopies(9000, "x"));
+    // (10-Dec-2026, tatu: only used with non-throttled InputStream, as other
+    //   modes have no such boundary or have it at every byte)
+    private static final String LONG_PREFIX = "x".repeat(9000);
 
     @Test
     void rejectOverlongInValue() throws Exception
     {
         for (int mode : ALL_BINARY_MODES) {
-            for (String prefix : new String[] { "", LONG_PREFIX }) {
+            for (String prefix : _prefixes(mode)) {
                 for (int i = 0; i < INVALID.length; ++i) {
                     final int[] seq = INVALID[i];
                     byte[] doc = doc("{\"a\":\"" + prefix, seq, "\"}");
@@ -130,7 +139,7 @@ class UTF8Overlong1782Test extends JacksonCoreTestBase
     void rejectOverlongInSkippedValue() throws Exception
     {
         for (int mode : ALL_BINARY_MODES) {
-            for (String prefix : new String[] { "", LONG_PREFIX }) {
+            for (String prefix : _prefixes(mode)) {
                 for (int i = 0; i < INVALID.length; ++i) {
                     final int[] seq = INVALID[i];
                     byte[] doc = doc("[\"" + prefix, seq, "\",1]");
@@ -205,6 +214,28 @@ class UTF8Overlong1782Test extends JacksonCoreTestBase
                 }
             }
         }
+    }
+
+    // [core#363]: same for property names (not lazily decoded)
+    @Test
+    void rejectSurrogateInName() throws Exception
+    {
+        for (int mode : ALL_BINARY_MODES) {
+            for (int[] seq : new int[][] { { 0xED, 0xA0, 0x80 }, { 0xED, 0xBF, 0xBF } }) {
+                try (JsonParser p = createParser(FACTORY, mode, doc("{\"", seq, "\":\"value\"}"))) {
+                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+                    p.nextToken();
+                    fail("Should not pass for mode " + mode + ", sequence " + hex(seq));
+                } catch (StreamReadException e) {
+                    verifyException(e, "Invalid UTF-8");
+                }
+            }
+        }
+    }
+
+    private static String[] _prefixes(int mode) {
+        return (mode == MODE_INPUT_STREAM) ? new String[] { "", LONG_PREFIX }
+            : new String[] { "" };
     }
 
     static byte[] doc(Object... parts) {

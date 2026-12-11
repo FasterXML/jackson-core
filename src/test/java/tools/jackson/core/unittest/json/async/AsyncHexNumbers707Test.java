@@ -27,54 +27,31 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class AsyncHexNumbers707Test extends AsyncTestBase
 {
-    private final JsonFactory HEX_F = JsonFactory.builder()
+    private final static JsonFactory HEX_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS)
             .build();
 
-    private final JsonFactory HEX_AND_PLUS_F = JsonFactory.builder()
+    private final static JsonFactory HEX_AND_PLUS_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS)
             .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
             .build();
 
-    private final JsonFactory HEX_MAX100_F = JsonFactory.builder()
+    private final static JsonFactory HEX_MAX100_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS)
             .streamReadConstraints(StreamReadConstraints.builder()
                     .maxNumberLength(100).build())
             .build();
 
     @Test
-    void unsignedHexFullBuffer() throws Exception {
-        _expectInt(HEX_F, "0xc0ffee", "0xc0ffee", 0xC0FFEE, 1000);
-    }
-
-    @Test
-    void unsignedHexOneBytePerRead() throws Exception {
+    void hexValues() throws Exception {
+        _expectInt(HEX_F, "0xc0ffee", 0xC0FFEE, 1000);
         // Forces suspension after every single byte
-        _expectInt(HEX_F, "0xc0ffee", "0xc0ffee", 0xC0FFEE, 1);
-    }
-
-    @Test
-    void uppercaseHexOneBytePerRead() throws Exception {
-        _expectInt(HEX_F, "0XCAFE", "0XCAFE", 0xCAFE, 1);
-    }
-
-    @Test
-    void negativeHexOneBytePerRead() throws Exception {
-        _expectInt(HEX_F, "-0x10", "-0x10", -16, 1);
-    }
-
-    @Test
-    void positiveHexWithPlusSignAndSplit() throws Exception {
-        _expectInt(HEX_AND_PLUS_F, "+0xff", "+0xff", 0xFF, 1);
-    }
-
-    @Test
-    void plainZeroStillWorks() throws Exception {
+        _expectInt(HEX_F, "0xc0ffee", 0xC0FFEE, 1);
+        _expectInt(HEX_F, "0XCAFE", 0xCAFE, 1);
+        _expectInt(HEX_F, "-0x10", -16, 1);
+        _expectInt(HEX_AND_PLUS_F, "+0xff", 0xFF, 1);
         // Make sure we didn't break the bare "0" path
-        try (AsyncReaderWrapper r = asyncForBytes(HEX_F, 1, _jsonDoc(" 0 "), 1)) {
-            assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-            assertEquals(0, r.getIntValue());
-        }
+        _expectInt(HEX_F, "0", 0, 1);
     }
 
     @Test
@@ -96,54 +73,20 @@ class AsyncHexNumbers707Test extends AsyncTestBase
 
     @Test
     void hexBigIntegerRange() throws Exception {
-        final String literal = "0x1ffffffffffffffff";
-        final BigInteger expected = new BigInteger("1ffffffffffffffff", 16);
-        for (int readSize : new int[] {1, 5, 1000}) {
-            try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize,
-                    _jsonDoc(" " + literal + " "), 1)) {
-                assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-                assertEquals(literal, r.currentText());
-                assertEquals(expected, r.getBigIntegerValue());
-            }
-        }
-    }
-
-    @Test
-    void hexNegativeBigIntegerRange() throws Exception {
+        _expectBigInt("0x1ffffffffffffffff", new BigInteger("1ffffffffffffffff", 16));
         // 17 hex digits with sign -> must promote to (negative) BigInteger via async resumption
-        final String literal = "-0x1ffffffffffffffff";
-        final BigInteger expected = new BigInteger("-1ffffffffffffffff", 16);
-        for (int readSize : new int[] {1, 5, 1000}) {
-            try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize,
-                    _jsonDoc(" " + literal + " "), 1)) {
-                assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-                assertEquals(literal, r.currentText());
-                assertEquals(expected, r.getBigIntegerValue());
-            }
-        }
-    }
-
-    @Test
-    void hex16DigitsLongMax() throws Exception {
-        // 16 digits, top nibble == 7 -> stays on the long fast path (Long.MAX_VALUE).
-        // Boundary case in _parseHexInt: hexLen == 16 && topNibble < 0x8.
-        final String literal = "0x7fffffffffffffff";
-        for (int readSize : new int[] {1, 5, 1000}) {
-            try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize,
-                    _jsonDoc(" " + literal + " "), 1)) {
-                assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-                assertEquals(literal, r.currentText());
-                assertEquals(Long.MAX_VALUE, r.getLongValue());
-            }
-        }
-    }
-
-    @Test
-    void hex16DigitsOverflowsToBigInteger() throws Exception {
+        _expectBigInt("-0x1ffffffffffffffff", new BigInteger("-1ffffffffffffffff", 16));
         // 16 digits, top nibble == 8 -> falls off the long fast path into the
         // BigInteger arm of _parseHexInt (value is 2^63, just past Long.MAX_VALUE).
-        final String literal = "0x8000000000000000";
-        final BigInteger expected = BigInteger.ONE.shiftLeft(63);
+        _expectBigInt("0x8000000000000000", BigInteger.ONE.shiftLeft(63));
+        // 16 digits, top nibble == 7 -> stays on the long fast path (Long.MAX_VALUE).
+        // Boundary case in _parseHexInt: hexLen == 16 && topNibble < 0x8.
+        for (int readSize : new int[] {1, 5, 1000}) {
+            _expectInt(HEX_F, "0x7fffffffffffffff", Long.MAX_VALUE, readSize);
+        }
+    }
+
+    private void _expectBigInt(String literal, BigInteger expected) throws Exception {
         for (int readSize : new int[] {1, 5, 1000}) {
             try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize,
                     _jsonDoc(" " + literal + " "), 1)) {
@@ -156,8 +99,7 @@ class AsyncHexNumbers707Test extends AsyncTestBase
 
     @Test
     void hexRejectedWhenFeatureDisabled() throws Exception {
-        JsonFactory plain = new JsonFactory();
-        try (AsyncReaderWrapper r = asyncForBytes(plain, 1, _jsonDoc(" 0xff "), 1)) {
+        try (AsyncReaderWrapper r = asyncForBytes(new JsonFactory(), 1, _jsonDoc(" 0xff "), 1)) {
             r.nextToken();
             fail("Should not pass when ALLOW_HEXADECIMAL_NUMBERS is disabled");
         } catch (StreamReadException e) {
@@ -199,8 +141,9 @@ class AsyncHexNumbers707Test extends AsyncTestBase
         for (String sign : new String[] { "", "-" }) {
             byte[] doc = _jsonDoc("[" + sign + "0x" + "a".repeat(150) + "]");
             for (int readSize : new int[] { 1, 5 }) {
-                _verifyHexTooLong(asyncForBytes(HEX_MAX100_F, readSize, doc, 0), readSize);
-                _verifyHexTooLong(asyncForByteBuffer(HEX_MAX100_F, readSize, doc, 0), readSize);
+                for (AsyncInput in : AsyncInput.values()) {
+                    _verifyHexTooLong(in.wrap(HEX_MAX100_F, readSize, doc), readSize);
+                }
             }
         }
     }
@@ -212,8 +155,9 @@ class AsyncHexNumbers707Test extends AsyncTestBase
             String literal = sign + "0x" + "a".repeat(100);
             byte[] doc = _jsonDoc("[" + literal + "]");
             for (int readSize : new int[] { 1, 5, 1000 }) {
-                _verifyHexAtMax(asyncForBytes(HEX_MAX100_F, readSize, doc, 0), literal);
-                _verifyHexAtMax(asyncForByteBuffer(HEX_MAX100_F, readSize, doc, 0), literal);
+                for (AsyncInput in : AsyncInput.values()) {
+                    _verifyHexAtMax(in.wrap(HEX_MAX100_F, readSize, doc), literal);
+                }
             }
         }
     }
@@ -222,9 +166,8 @@ class AsyncHexNumbers707Test extends AsyncTestBase
     @Test
     void hexLengthValidatedBeforeRootSeparator() throws Exception {
         byte[] doc = _jsonDoc("0x" + "a".repeat(150) + "x ");
-        for (boolean bb : new boolean[] { false, true }) {
-            try (AsyncReaderWrapper r = bb ? asyncForByteBuffer(HEX_MAX100_F, 1000, doc, 0)
-                    : asyncForBytes(HEX_MAX100_F, 1000, doc, 0)) {
+        for (AsyncInput in : AsyncInput.values()) {
+            try (AsyncReaderWrapper r = in.wrap(HEX_MAX100_F, 1000, doc)) {
                 r.nextToken();
                 fail("Should not pass: hex number longer than maxNumberLength");
             } catch (StreamConstraintsException e) {
@@ -260,13 +203,13 @@ class AsyncHexNumbers707Test extends AsyncTestBase
         }
     }
 
-    private void _expectInt(JsonFactory factory, String literal, String expectedText,
+    private void _expectInt(JsonFactory factory, String literal,
             long expectedValue, int readSize) throws Exception
     {
         String input = " " + literal + " ";
         try (AsyncReaderWrapper r = asyncForBytes(factory, readSize, _jsonDoc(input), 1)) {
             assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-            assertEquals(expectedText, r.currentText(),
+            assertEquals(literal, r.currentText(),
                     "currentText() literal mismatch for " + literal + " (readSize " + readSize + ")");
             assertEquals(expectedValue, r.getLongValue(),
                     "long value mismatch for " + literal + " (readSize " + readSize + ")");

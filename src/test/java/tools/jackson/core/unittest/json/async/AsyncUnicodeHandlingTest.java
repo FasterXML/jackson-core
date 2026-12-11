@@ -14,42 +14,28 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class AsyncUnicodeHandlingTest extends AsyncTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
 
     @Test
     void shortUnicodeWithSurrogates() throws IOException
     {
-        JsonFactory f = JSON_F;
-
-        // first, no buffer boundaries
-        _testUnicodeWithSurrogates(f, 28, 99);
-        _testUnicodeWithSurrogates(f, 53, 99);
-
-        // then small chunks
-        _testUnicodeWithSurrogates(f, 28, 3);
-        _testUnicodeWithSurrogates(f, 53, 5);
-
-        // and finally one-by-one
-        _testUnicodeWithSurrogates(f, 28, 1);
-        _testUnicodeWithSurrogates(f, 53, 1);
+        // first, no buffer boundaries; then small chunks; and finally one-by-one
+        for (int readSize : new int[] { 99, 3, 1 }) {
+            _testUnicodeWithSurrogates(JSON_F, 28, readSize);
+        }
+        for (int readSize : new int[] { 99, 5, 1 }) {
+            _testUnicodeWithSurrogates(JSON_F, 53, readSize);
+        }
     }
 
     @Test
     void longUnicodeWithSurrogates() throws IOException
     {
-        JsonFactory f = JSON_F;
-
-        _testUnicodeWithSurrogates(f, 230, Integer.MAX_VALUE);
-        _testUnicodeWithSurrogates(f, 700, Integer.MAX_VALUE);
-        _testUnicodeWithSurrogates(f, 9600, Integer.MAX_VALUE);
-
-        _testUnicodeWithSurrogates(f, 230, 3);
-        _testUnicodeWithSurrogates(f, 700, 3);
-        _testUnicodeWithSurrogates(f, 9600, 3);
-
-        _testUnicodeWithSurrogates(f, 230, 1);
-        _testUnicodeWithSurrogates(f, 700, 1);
-        _testUnicodeWithSurrogates(f, 9600, 1);
+        for (int readSize : new int[] { Integer.MAX_VALUE, 3, 1 }) {
+            for (int length : new int[] { 230, 700, 9600 }) {
+                _testUnicodeWithSurrogates(JSON_F, length, readSize);
+            }
+        }
     }
 
     private void _testUnicodeWithSurrogates(JsonFactory f,

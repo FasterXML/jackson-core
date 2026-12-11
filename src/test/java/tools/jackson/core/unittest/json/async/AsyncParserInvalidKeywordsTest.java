@@ -10,40 +10,30 @@ import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
-// Tests for handling token decoding fails for non-Root values
-// (within Object / Array)
+// Tests for handling token decoding fails for values within Object / Array,
+// as well as root-level values ([core#1506])
 class AsyncParserInvalidKeywordsTest extends AsyncTestBase
 {
     private final JsonFactory JSON_F = newStreamFactory();
 
     @Test
-    void invalidKeywordsAfterMatching1st() throws Exception
+    void invalidKeywords() throws Exception
     {
-        _doTestInvalidKeyword("nul");
-        _doTestInvalidKeyword("nulla");
-        _doTestInvalidKeyword("fal");
-        _doTestInvalidKeyword("fals0");
-        _doTestInvalidKeyword("falsett0");
-        _doTestInvalidKeyword("tr");
-        _doTestInvalidKeyword("truE");
-        _doTestInvalidKeyword("treu");
-        _doTestInvalidKeyword("trueenough");
-    }
-
-    @Test
-    void invalidKeywordsAfterNonMatching1st() throws Exception
-    {
-        _doTestInvalidKeyword("Null");
-        _doTestInvalidKeyword("False");
-        _doTestInvalidKeyword("C");
-        _doTestInvalidKeyword("xy");
+        for (String value : new String[] {
+                // after matching first character
+                "nul", "nulla", "fal", "fals0", "falsett0", "tr", "truE", "treu", "trueenough",
+                // after non-matching first character
+                "Null", "False", "C", "xy"
+        }) {
+            _doTestInvalidKeyword(value);
+        }
     }
 
     private void _doTestInvalidKeyword(String value)
     {
         final String EXP_MAIN = "Unrecognized token '"+value+"'";
         final String EXP_ALT = "Unexpected character ('"+value.charAt(0)+"' (code";
-        
+
         String doc = "{ \"key1\" : "+value+" }";
         try (AsyncReaderWrapper p = _createParser(doc)) {
             assertToken(JsonToken.START_OBJECT, p.nextToken());

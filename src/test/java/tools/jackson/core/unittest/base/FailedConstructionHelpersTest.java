@@ -62,86 +62,61 @@ class FailedConstructionHelpersTest extends JacksonCoreTestBase
         }
     }
 
-    private BackendFactory factoryWith(RecyclerPool<BufferRecycler> pool) {
-        return new BackendFactory(pool);
-    }
-
     // Context is released, returning `BufferRecycler` lease to the pool
     @Test
-    void releaseReturnsRecyclerToPool() {
+    void releaseOnFailedConstruction() {
         RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(5);
-        BackendFactory f = factoryWith(pool);
+        BackendFactory f = new BackendFactory(pool);
         IOContext ioCtxt = f.newContext();
         assertEquals(0, pool.pooledCount());
-
-        RuntimeException failure = new IllegalStateException("Construction failed");
+        RuntimeException failure = _failure();
         f.release(ioCtxt, failure);
-
         assertEquals(1, pool.pooledCount());
         assertEquals(0, failure.getSuppressed().length);
+
+        // Backends create the context within their `try` block, so handler may be
+        // reached before there is anything to release
+        RuntimeException failure2 = _failure();
+        assertDoesNotThrow(() -> f.release(null, failure2));
+        assertEquals(0, failure2.getSuppressed().length);
     }
 
-    // Backends create the context within their `try` block, so handler may be
-    // reached before there is anything to release
     @Test
-    void releaseAllowsNullContext() {
-        BackendFactory f = factoryWith(JsonRecyclerPools.newBoundedPool(5));
-        RuntimeException failure = new IllegalStateException("Construction failed");
+    void closeOnFailedConstruction() {
+        BackendFactory f = new BackendFactory(JsonRecyclerPools.newBoundedPool(5));
 
-        assertDoesNotThrow(() -> f.release(null, failure));
-        assertEquals(0, failure.getSuppressed().length);
-    }
-
-    // Closing wrapper is expected to close what it wraps: no double close
-    @Test
-    void closeOnlyClosesWrapperIfItSucceeds() {
-        BackendFactory f = factoryWith(JsonRecyclerPools.newBoundedPool(5));
+        // Closing wrapper is expected to close what it wraps: no double close
         TrackedCloseable raw = new TrackedCloseable(false);
         TrackedCloseable wrapper = new TrackedCloseable(false);
-        RuntimeException failure = new IllegalStateException("Construction failed");
-
+        RuntimeException failure = _failure();
         f.close(wrapper, raw, failure);
-
         assertEquals(1, wrapper.closeCount);
         assertEquals(0, raw.closeCount);
         assertEquals(0, failure.getSuppressed().length);
-    }
 
-    // ... but if it fails, source/target Jackson opened must not be left leaked
-    @Test
-    void closeFallsBackToRawIfWrapperCloseFails() {
-        BackendFactory f = factoryWith(JsonRecyclerPools.newBoundedPool(5));
-        TrackedCloseable raw = new TrackedCloseable(false);
-        TrackedCloseable wrapper = new TrackedCloseable(true);
-        RuntimeException failure = new IllegalStateException("Construction failed");
-
+        // ... but if it fails, source/target Jackson opened must not be left leaked
+        raw = new TrackedCloseable(false);
+        wrapper = new TrackedCloseable(true);
+        failure = _failure();
         f.close(wrapper, raw, failure);
-
         assertEquals(1, wrapper.closeCount);
         assertEquals(1, raw.closeCount);
         assertEquals(1, failure.getSuppressed().length);
-    }
 
-    // Same if wrapper was never created (failure before decoration)
-    @Test
-    void closeUsesRawIfWrapperNotCreated() {
-        BackendFactory f = factoryWith(JsonRecyclerPools.newBoundedPool(5));
-        TrackedCloseable raw = new TrackedCloseable(false);
-        RuntimeException failure = new IllegalStateException("Construction failed");
-
+        // Same if wrapper was never created (failure before decoration)
+        raw = new TrackedCloseable(false);
+        failure = _failure();
         f.close(null, raw, failure);
-
         assertEquals(1, raw.closeCount);
         assertEquals(0, failure.getSuppressed().length);
+
+        // And nothing to close is fine too
+        RuntimeException failure2 = _failure();
+        assertDoesNotThrow(() -> f.close(null, null, failure2));
+        assertEquals(0, failure2.getSuppressed().length);
     }
 
-    // And nothing to close is fine too
-    @Test
-    void closeAllowsNothingToClose() {
-        BackendFactory f = factoryWith(JsonRecyclerPools.newBoundedPool(5));
-        RuntimeException failure = new IllegalStateException("Construction failed");
-
-        assertDoesNotThrow(() -> f.close(null, null, failure));
-        assertEquals(0, failure.getSuppressed().length);
+    private static RuntimeException _failure() {
+        return new IllegalStateException("Construction failed");
     }
 }

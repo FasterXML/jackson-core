@@ -7,7 +7,6 @@ import java.io.StringWriter;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.*;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -22,8 +21,6 @@ class BinaryWriteBufferSize1622Test
 {
     // Cap mirrored from JsonGeneratorImpl.MAX_BASE64_ENCODE_BUFFER_LENGTH
     private final static int MAX_BUFFER = 64 * 1024;
-
-    private final JsonFactory JSON_F = new JsonFactory();
 
     private final Base64Variant VARIANT = Base64Variants.MIME;
 
@@ -49,25 +46,13 @@ class BinaryWriteBufferSize1622Test
     }
 
     @Test
-    void sizeHintAppliedByteBacked() throws Exception {
-        // 50_000 is below the 64kB cap, so the read buffer should be sized to it
-        _testSizeHint(true, 50_000, 50_000);
-    }
-
-    @Test
-    void sizeHintAppliedCharBacked() throws Exception {
-        _testSizeHint(false, 50_000, 50_000);
-    }
-
-    @Test
-    void sizeHintCappedByteBacked() throws Exception {
-        // 200_000 exceeds the cap, so the read buffer should be limited to it
-        _testSizeHint(true, 200_000, MAX_BUFFER);
-    }
-
-    @Test
-    void sizeHintCappedCharBacked() throws Exception {
-        _testSizeHint(false, 200_000, MAX_BUFFER);
+    void sizeHint() throws Exception {
+        for (boolean useBytes : new boolean[] { true, false }) {
+            // 50_000 is below the 64kB cap, so the read buffer should be sized to it
+            _testSizeHint(useBytes, 50_000, 50_000);
+            // 200_000 exceeds the cap, so the read buffer should be limited to it
+            _testSizeHint(useBytes, 200_000, MAX_BUFFER);
+        }
     }
 
     private void _testSizeHint(boolean useBytes, int dataLength, int expectedMaxRead)
@@ -82,13 +67,13 @@ class BinaryWriteBufferSize1622Test
         byte[] rawJson;
         if (useBytes) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            try (JsonGenerator g = JSON_F.createGenerator(ObjectWriteContext.empty(), out, JsonEncoding.UTF8)) {
+            try (JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), out, JsonEncoding.UTF8)) {
                 g.writeBinary(VARIANT, in, dataLength);
             }
             rawJson = out.toByteArray();
         } else {
             StringWriter sw = new StringWriter();
-            try (JsonGenerator g = JSON_F.createGenerator(ObjectWriteContext.empty(), sw)) {
+            try (JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw)) {
                 g.writeBinary(VARIANT, in, dataLength);
             }
             rawJson = sw.toString().getBytes("UTF-8");
@@ -102,7 +87,7 @@ class BinaryWriteBufferSize1622Test
                 "read buffer must never exceed the cap");
 
         // ...and the produced base64 must still decode back to the original bytes.
-        try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), rawJson)) {
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), rawJson)) {
             assertEquals(JsonToken.VALUE_STRING, p.nextToken());
             byte[] decoded = p.getBinaryValue(VARIANT);
             assertArrayEquals(input, decoded);

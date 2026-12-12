@@ -121,7 +121,21 @@ public class JsonParserSequence extends JsonParserDelegate
 
     @Override
     public void close() throws JacksonException {
-        do { delegate.close(); } while (switchToNext());
+        RuntimeException failure = null;
+        do {
+            try {
+                delegate.close();
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else if (failure != e) {
+                    failure.addSuppressed(e);
+                }
+            }
+        } while (switchToNext());
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     @Override

@@ -14,7 +14,7 @@ a pure JSON library.
 === Releases ===
 ------------------------------------------------------------------------
 
-2.23.1 (not yet released)
+2.23.1 (12-Dec-2026)
 
 #1835: Don't merge symbol table that failed on hash collisions into root table
  (contributed by @ubeddulla)

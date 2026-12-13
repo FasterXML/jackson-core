@@ -89,7 +89,7 @@ a pure JSON library.
 
 No changes since 2.21
 
-2.21.10 (not yet released)
+2.21.10 (12-Dec-2026)
 
 #1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
  [GHSA-qfgh-52x5-cx93]

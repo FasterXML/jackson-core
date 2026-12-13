@@ -400,6 +400,23 @@ No changes since 3.2.0
 #1598: Possible TOCTOU timing bug in `BufferRecycler`
  (implemented by @pjfanning)
 
+3.1.10 (13-Dec-2026)
+
+#1839: `FilteringGeneratorDelegate` writes Objects in Array elements
+  excluded by filter
+ (contributed by @ubeddulla)
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ [GHSA-qfgh-52x5-cx93]
+ (contributed by @pjfanning)
+#1841: Improve `BinaryNameMatcher` hash mixing for long property names
+ (contributed by @pjfanning, w/ Claude code)
+#1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+ (contributed by @ubeddulla)
+#1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
+ (contributed by @ubeddulla)
+#1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
+ (contributed by @ubeddulla)
+
 3.1.9 (24-Nov-2026)
 
 #1784: UTF-8 parsers may return wrong cached property name for names

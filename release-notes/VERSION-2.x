@@ -24,7 +24,7 @@ a pure JSON library.
 #1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
  (contributed by @ubeddulla)
 
-2.23.1 (not yet released)
+2.23.1 (12-Dec-2026)
 
 #1835: Don't merge symbol table that failed on hash collisions into root table
  (contributed by @ubeddulla)
@@ -147,7 +147,7 @@ a pure JSON library.
 
 No changes since 2.21
 
-2.21.10 (not yet released)
+2.21.10 (12-Dec-2026)
 
 #1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
  [GHSA-qfgh-52x5-cx93]
@@ -355,6 +355,17 @@ No changes since 2.19.1
 #1421: Make `JsonReadContext` non-final
  (requested by Ilenia S)
  (fixed by @pjfanning)
+
+2.18.13 (12-Dec-2026)
+
+#1792: Validate final string length against `StreamReadConstraints.maxStringLength`
+  before writing string values through `JsonParser.getText(Writer)`
+ (reported by @Dongnyoung)
+ (fix by @Dongnyoung)
+#1794: `maxStringLength` not enforced by `getBinaryValue()` when decoding
+  Base64 directly from input
+ (reported by @ubeddulla)
+ (fix by @ubeddulla)
 
 2.18.12 (17-Oct-2026)
 

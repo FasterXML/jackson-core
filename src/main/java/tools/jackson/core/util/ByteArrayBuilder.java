@@ -52,11 +52,6 @@ public final class ByteArrayBuilder
     private byte[] _currBlock;
     private int _currBlockPtr;
 
-    // Block obtained from {@link #_bufferRecycler}, if any: may no longer be
-    // {@link #_currBlock} once content overflows, but is still what should be
-    // handed back on {@link #release()}.
-    private byte[] _recycledBlock;
-
     public ByteArrayBuilder() { this(null); }
     public ByteArrayBuilder(BufferRecycler br) { this(br, INITIAL_BLOCK_SIZE); }
     public ByteArrayBuilder(int firstBlockSize) { this(null, firstBlockSize); }
@@ -69,7 +64,6 @@ public final class ByteArrayBuilder
             firstBlockSize = MAX_BLOCK_SIZE;
         }
         _currBlock = (br == null) ? new byte[firstBlockSize] : br.allocByteBuffer(BufferRecycler.BYTE_WRITE_CONCAT_BUFFER);
-        _recycledBlock = (br == null) ? null : _currBlock;
     }
 
     private ByteArrayBuilder(BufferRecycler br, byte[] initialBlock, int initialLen) {
@@ -86,9 +80,19 @@ public final class ByteArrayBuilder
         _pastLen = 0;
         _currBlockPtr = 0;
 
-        if (_pastBlocks != null) {
-            _pastBlocks.clear();
+        if (_pastBlocks != null && !_pastBlocks.isEmpty()) {
+            _resetBlocks();
         }
+    }
+
+    // Keep the larger of the first and the current block: the first one may
+    // have come from the BufferRecycler, and release() hands back _currBlock
+    private void _resetBlocks() {
+        final byte[] first = _pastBlocks.get(0);
+        if (first.length > _currBlock.length) {
+            _currBlock = first;
+        }
+        _pastBlocks.clear();
     }
 
     /**
@@ -108,16 +112,8 @@ public final class ByteArrayBuilder
     public void release() {
         reset();
         if (_bufferRecycler != null && _currBlock != null) {
-            // Return the larger of the recycled first block and the current one:
-            // returning just the current (overflow) block would replace a bigger
-            // recycled buffer with a smaller one, forcing a new allocation next time
-            byte[] toRelease = _currBlock;
-            if (_recycledBlock != null && _recycledBlock.length > toRelease.length) {
-                toRelease = _recycledBlock;
-            }
-            _bufferRecycler.releaseByteBuffer(BufferRecycler.BYTE_WRITE_CONCAT_BUFFER, toRelease);
+            _bufferRecycler.releaseByteBuffer(BufferRecycler.BYTE_WRITE_CONCAT_BUFFER, _currBlock);
             _currBlock = null;
-            _recycledBlock = null;
         }
     }
 

@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository on branches of form "2.*" (like "2.21" and "2.x").
+This file provides guidance to AI coding agents (Claude Code, Codex, etc.) when working with code in this repository on branches of form "2.*" (like "2.21" and "2.x").
 
 ## Project
 

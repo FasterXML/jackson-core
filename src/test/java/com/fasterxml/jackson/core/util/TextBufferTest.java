@@ -9,6 +9,52 @@ import static org.junit.jupiter.api.Assertions.*;
 class TextBufferTest
     extends com.fasterxml.jackson.core.JUnit5TestBase
 {
+    // Trimming trailing spaces that fill a whole segment must not cause the
+    // largest segment to be replaced, in the recycler, by a smaller one
+    @Test
+    void releaseAfterTrimKeepsLargestSegment() throws Exception
+    {
+        BufferRecycler br = new BufferRecycler();
+        TextBuffer tb = new TextBuffer(br);
+        char[] seg = tb.emptyAndGetCurrentSegment();
+        java.util.Arrays.fill(seg, 'a');
+        char[] last = tb.finishCurrentSegment();
+        java.util.Arrays.fill(last, ' ');
+        assertEquals(seg.length, tb.finishAndReturn(last.length, true).length());
+        tb.releaseBuffers();
+
+        char[] recycled = br.allocCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER);
+        assertTrue(last == recycled,
+                "largest segment (length " + last.length + ") should be recycled, got length "
+                + recycled.length);
+    }
+
+    // Size must not count the segments dropped by trimming
+    @Test
+    void sizeAfterTrimAcrossSegments() throws Exception
+    {
+        TextBuffer tb = new TextBuffer(new BufferRecycler());
+        char[] seg = tb.emptyAndGetCurrentSegment();
+        java.util.Arrays.fill(seg, ' ');
+        seg[0] = 'a';
+        char[] last = tb.finishCurrentSegment();
+        java.util.Arrays.fill(last, ' ');
+        assertEquals("a", tb.finishAndReturn(last.length, true));
+        assertEquals(1, tb.size());
+        assertEquals(1, tb.contentsAsArray().length);
+
+        // and same when everything is trimmed
+        tb.resetWithEmpty();
+        java.util.Arrays.fill(tb.emptyAndGetCurrentSegment(), ' ');
+        last = tb.finishCurrentSegment();
+        java.util.Arrays.fill(last, ' ');
+        assertEquals("", tb.finishAndReturn(last.length, true));
+        tb.resetWithEmpty();
+        tb.append('a');
+        assertEquals(1, tb.size());
+        assertEquals(1, tb.contentsAsArray().length);
+    }
+
     /**
      * Trivially simple basic test to ensure all basic append
      * methods work

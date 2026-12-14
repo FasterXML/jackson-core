@@ -17,7 +17,7 @@ a pure JSON library.
 2.21.10 (12-Dec-2026)
 
 #1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
- [GHSA-qfgh-52x5-cx93]
+ [CVE-2026-142547]
  (contributed by @pjfanning)
 
 2.21.9 (24-Nov-2026)

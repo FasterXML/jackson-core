@@ -19,7 +19,7 @@ a pure JSON library.
 #1835: Don't merge symbol table that failed on hash collisions into root table
  (contributed by @ubeddulla)
 #1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
- [GHSA-qfgh-52x5-cx93]
+ [CVE-2026-142547]
  (contributed by @pjfanning)
 
 2.23.0 (07-Nov-2026)

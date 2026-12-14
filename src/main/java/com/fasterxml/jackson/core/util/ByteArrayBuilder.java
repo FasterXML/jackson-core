@@ -79,8 +79,18 @@ public final class ByteArrayBuilder
         _currBlockPtr = 0;
 
         if (!_pastBlocks.isEmpty()) {
-            _pastBlocks.clear();
+            _resetBlocks();
         }
+    }
+
+    // Keep the larger of the first and the current block: the first one may
+    // have come from the BufferRecycler, and release() hands back _currBlock
+    private void _resetBlocks() {
+        final byte[] first = _pastBlocks.getFirst();
+        if (first.length > _currBlock.length) {
+            _currBlock = first;
+        }
+        _pastBlocks.clear();
     }
 
     /**

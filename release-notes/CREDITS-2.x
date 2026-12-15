@@ -616,6 +616,9 @@ Ubeddulla Khan (@ubeddulla)
   (2.24.0)
 
 Francesco Nigro (@franz1981)
+ * Reported, contributed fix for #1911: `ByteArrayBuilder.release()` returns the overflow
+   block to `BufferRecycler`, so the first block is reallocated on every use
+  (2.24.0)
  * Reported, contributed fix for #1914: `TextBuffer` gives a smaller segment back
    to the `BufferRecycler` after trimming trailing spaces
   (2.24.0)

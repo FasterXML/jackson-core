@@ -1085,7 +1085,13 @@ public class TextBuffer
             if (_segments == null || _segments.isEmpty()) {
                 break;
             }
+            // [core#1914]: recycle dropped segment (recycler only keeps the larger buffer)
+            if (_allocator != null) {
+                _allocator.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, curr);
+            }
             _currentSegment = _segments.remove(_segments.size() - 1);
+            _segmentSize -= _currentSegment.length;
+            _hasSegments = !_segments.isEmpty();
             ptr = _currentSegment.length;
         }
         // we get here if everything was trimmed, so:

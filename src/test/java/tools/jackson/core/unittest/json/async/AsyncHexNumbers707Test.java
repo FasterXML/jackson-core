@@ -1,5 +1,6 @@
 package tools.jackson.core.unittest.json.async;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -83,6 +84,34 @@ class AsyncHexNumbers707Test extends AsyncTestBase
         // Boundary case in _parseHexInt: hexLen == 16 && topNibble < 0x8.
         for (int readSize : new int[] {1, 5, 1000}) {
             _expectInt(HEX_F, "0x7fffffffffffffff", Long.MAX_VALUE, readSize);
+        }
+    }
+
+    // [core#707]: textual form of a hex literal is base-16, so conversions must use
+    // the decoded value; result must not depend on which accessor was called first
+    @Test
+    void hexDecimalValueAfterDoubleOrFloat() throws Exception {
+        for (String literal : new String[] { "0x1F", "-0x10", "0x1ffffffffffffffff" }) {
+            byte[] doc = _jsonDoc(" " + literal + " ");
+            for (int readSize : new int[] {1, 5, 1000}) {
+                final BigDecimal expected;
+                try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize, doc, 1)) {
+                    assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
+                    expected = r.getDecimalValue();
+                }
+                try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize, doc, 1)) {
+                    assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
+                    r.getDoubleValue();
+                    assertEquals(expected, r.getDecimalValue(),
+                            "after getDoubleValue() for " + literal + " (readSize " + readSize + ")");
+                }
+                try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize, doc, 1)) {
+                    assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
+                    r.getFloatValue();
+                    assertEquals(expected, r.getDecimalValue(),
+                            "after getFloatValue() for " + literal + " (readSize " + readSize + ")");
+                }
+            }
         }
     }
 

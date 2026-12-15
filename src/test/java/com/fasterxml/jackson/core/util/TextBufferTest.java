@@ -1,6 +1,7 @@
 package com.fasterxml.jackson.core.util;
 
 import java.io.StringWriter;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,14 +18,14 @@ class TextBufferTest
         BufferRecycler br = new BufferRecycler();
         TextBuffer tb = new TextBuffer(br);
         char[] seg = tb.emptyAndGetCurrentSegment();
-        java.util.Arrays.fill(seg, 'a');
+        Arrays.fill(seg, 'a');
         char[] last = tb.finishCurrentSegment();
-        java.util.Arrays.fill(last, ' ');
+        Arrays.fill(last, ' ');
         assertEquals(seg.length, tb.finishAndReturn(last.length, true).length());
         tb.releaseBuffers();
 
         char[] recycled = br.allocCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER);
-        assertTrue(last == recycled,
+        assertSame(last, recycled,
                 "largest segment (length " + last.length + ") should be recycled, got length "
                 + recycled.length);
     }
@@ -35,19 +36,19 @@ class TextBufferTest
     {
         TextBuffer tb = new TextBuffer(new BufferRecycler());
         char[] seg = tb.emptyAndGetCurrentSegment();
-        java.util.Arrays.fill(seg, ' ');
+        Arrays.fill(seg, ' ');
         seg[0] = 'a';
         char[] last = tb.finishCurrentSegment();
-        java.util.Arrays.fill(last, ' ');
+        Arrays.fill(last, ' ');
         assertEquals("a", tb.finishAndReturn(last.length, true));
         assertEquals(1, tb.size());
         assertEquals(1, tb.contentsAsArray().length);
 
         // and same when everything is trimmed
         tb.resetWithEmpty();
-        java.util.Arrays.fill(tb.emptyAndGetCurrentSegment(), ' ');
+        Arrays.fill(tb.emptyAndGetCurrentSegment(), ' ');
         last = tb.finishCurrentSegment();
-        java.util.Arrays.fill(last, ' ');
+        Arrays.fill(last, ' ');
         assertEquals("", tb.finishAndReturn(last.length, true));
         tb.resetWithEmpty();
         tb.append('a');

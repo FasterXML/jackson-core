@@ -97,6 +97,8 @@ public class TextBuffer
     /**
      * Largest segment dropped by trailing-space trimming, kept so that
      * {@link #releaseBuffers} can return it instead of a smaller one.
+     *
+     * @since 2.24
      */
     private char[] _trimmedSegment;
 

@@ -61,7 +61,16 @@ JSON library.
 #1869: `JsonParserDelegate` does not delegate `releaseBuffered()`
  (fix by @cowtowncoder, w/ Claude code)
 
-3.3.1 (not yet released)
+3.3.2 (not yet released)
+
+#1911: `ByteArrayBuilder.release()` returns the overflow block to `BufferRecycler`,
+  so the first block is reallocated on every use
+ (reported, fix contributed by @franz1981)
+#1914: `TextBuffer` gives a smaller segment back to the `BufferRecycler` after
+  trimming trailing spaces
+ (reported, fix contributed by @franz1981)
+
+3.3.1 (13-Dec-2026)
 
 #1824: Concurrent `BufferRecycler.releaseToPool()` calls can return the same
   recycler more than once
@@ -79,7 +88,7 @@ JSON library.
   excluded by filter
  (contributed by @ubeddulla)
 #1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
- [GHSA-qfgh-52x5-cx93]
+ [CVE-2026-142547]
  (contributed by @pjfanning)
 #1841: Improve `BinaryNameMatcher` hash mixing for long property names
  (contributed by @pjfanning, w/ Claude code)
@@ -91,6 +100,8 @@ JSON library.
  (contributed by @ubeddulla)
 #1866: Non-blocking `nextNameMatch()` returns `MATCH_END_OBJECT` on `NOT_AVAILABLE`
   after nested Object end
+ (contributed by @ubeddulla)
+#1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
  (contributed by @ubeddulla)
 
 3.3.0 (07-Nov-2026)
@@ -397,6 +408,23 @@ No changes since 3.2.0
  (implemented by @cowtowncoder, w/ Claude code)
 #1598: Possible TOCTOU timing bug in `BufferRecycler`
  (implemented by @pjfanning)
+
+3.1.10 (13-Dec-2026)
+
+#1839: `FilteringGeneratorDelegate` writes Objects in Array elements
+  excluded by filter
+ (contributed by @ubeddulla)
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ [CVE-2026-142547]
+ (contributed by @pjfanning)
+#1841: Improve `BinaryNameMatcher` hash mixing for long property names
+ (contributed by @pjfanning, w/ Claude code)
+#1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+ (contributed by @ubeddulla)
+#1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
+ (contributed by @ubeddulla)
+#1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
+ (contributed by @ubeddulla)
 
 3.1.9 (24-Nov-2026)
 

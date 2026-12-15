@@ -133,6 +133,14 @@ public class StreamReadConstraints
         /**
          * Sets the maximum nesting depth. The depth is a count of objects and arrays that have not
          * been closed, `{` and `[` respectively.
+         *<p>
+         * NOTE: the default limit ({@link StreamReadConstraints#DEFAULT_MAX_DEPTH}) assumes
+         * default JVM thread stack sizes. Data-binding (like {@code jackson-databind})
+         * typically recurses once per nesting level, using more stack per level than
+         * the parser itself does.
+         * Applications that read content on threads with reduced stack sizes
+         * (for example, {@code -Xss256k}) should lower this limit (for example, to 200),
+         * so that it is reached before a {@link StackOverflowError} occurs.
          *
          * @param maxNestingDepth the maximum depth
          *

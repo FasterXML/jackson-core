@@ -23,6 +23,9 @@ a pure JSON library.
  (contributed by @ubeddulla)
 #1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
  (contributed by @ubeddulla)
+#1914: `TextBuffer` gives a smaller segment back to the `BufferRecycler` after
+  trimming trailing spaces
+ (reported, fix contributed by @franz1981)
 
 2.23.1 (12-Dec-2026)
 

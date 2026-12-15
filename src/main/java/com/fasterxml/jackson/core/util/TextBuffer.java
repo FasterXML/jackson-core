@@ -94,14 +94,6 @@ public class TextBuffer
      */
     private int _segmentSize;
 
-    /**
-     * Largest segment dropped by trailing-space trimming, kept so that
-     * {@link #releaseBuffers} can return it instead of a smaller one.
-     *
-     * @since 2.24
-     */
-    private char[] _trimmedSegment;
-
     private char[] _currentSegment;
 
     /**
@@ -187,13 +179,9 @@ public class TextBuffer
 
         if (_allocator != null) {
             if (_currentSegment != null) {
-                // And then return that array (or the larger one dropped by trimming)
+                // And then return that array
                 char[] buf = _currentSegment;
-                if (_trimmedSegment != null && _trimmedSegment.length > buf.length) {
-                    buf = _trimmedSegment;
-                }
                 _currentSegment = null;
-                _trimmedSegment = null;
                 _allocator.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, buf);
             }
         }
@@ -1085,10 +1073,9 @@ public class TextBuffer
             if (_segments == null || _segments.isEmpty()) {
                 break;
             }
-            // Keep the largest dropped segment, for releaseBuffers() to recycle
-            if (_allocator != null
-                    && (_trimmedSegment == null || curr.length > _trimmedSegment.length)) {
-                _trimmedSegment = curr;
+            // [core#1914]: recycle dropped segment (recycler only keeps the larger buffer)
+            if (_allocator != null) {
+                _allocator.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, curr);
             }
             _currentSegment = _segments.remove(_segments.size() - 1);
             _segmentSize -= _currentSegment.length;

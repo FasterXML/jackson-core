@@ -90,6 +90,12 @@ public class FilteringParserDelegate extends JsonParserDelegate
      */
     protected int _matchCount;
 
+    // 15-Dec-2026, dnlee: Names may be buffered independently of the
+    // delegate's current token, so keep our own lazy copy buffer.
+    private char[] _nameCopyBuffer;
+
+    private boolean _nameCopied;
+
     /*
     /**********************************************************************
     /* Construction, initialization
@@ -238,7 +244,18 @@ public class FilteringParserDelegate extends JsonParserDelegate
      */
 
     @Override
+    public void close() {
+        try {
+            super.close();
+        } finally {
+            _nameCopyBuffer = null;
+            _nameCopied = false;
+        }
+    }
+
+    @Override
     public void clearCurrentToken() {
+        _nameCopied = false;
         if (_currToken != null) {
             _lastClearedToken = _currToken;
             _currToken = null;
@@ -265,6 +282,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
     @Override
     public JsonToken nextToken() throws JacksonException
     {
+        _nameCopied = false;
         // 23-May-2017, tatu: To be honest, code here is rather hairy and I don't like all
         //    conditionals; and it seems odd to return `null` but NOT considering input
         //    as closed... would love a rewrite to simplify/clear up logic here.
@@ -982,16 +1000,23 @@ public class FilteringParserDelegate extends JsonParserDelegate
 
     @Override public boolean hasStringCharacters() {
         if (_currToken == JsonToken.PROPERTY_NAME) {
-            return false;
+            return _nameCopied;
         }
         return delegate.hasStringCharacters();
     }
 
     @Override public char[] getStringCharacters() throws JacksonException {
-        // Not optimal but is correct, unlike delegating (as underlying stream
-        // may point to something else due to buffering)
         if (_currToken == JsonToken.PROPERTY_NAME) {
-            return currentName().toCharArray();
+            if (!_nameCopied) {
+                final String name = currentName();
+                final int len = name.length();
+                if (_nameCopyBuffer == null || _nameCopyBuffer.length < len) {
+                    _nameCopyBuffer = new char[Math.max(32, len)];
+                }
+                name.getChars(0, len, _nameCopyBuffer, 0);
+                _nameCopied = true;
+            }
+            return _nameCopyBuffer;
         }
         return delegate.getStringCharacters();
     }

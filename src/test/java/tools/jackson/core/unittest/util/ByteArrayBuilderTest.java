@@ -17,6 +17,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class ByteArrayBuilderTest extends JacksonCoreTestBase
 {
+    // Content larger than the recycled first block must not cause that block
+    // to be replaced, in the recycler, by the smaller overflow block
+    @Test
+    void releaseKeepsRecycledBlockAfterOverflow() throws Exception
+    {
+        BufferRecycler br = new BufferRecycler();
+        ByteArrayBuilder b = new ByteArrayBuilder(br);
+        byte[] first = b.getCurrentSegment();
+        b.write(new byte[first.length + 1]);
+        assertEquals(first.length + 1, b.getClearAndRelease().length);
+
+        ByteArrayBuilder b2 = new ByteArrayBuilder(br);
+        assertTrue(first == b2.getCurrentSegment(),
+                "recycled first block should be reused, got a block of length "
+                + b2.getCurrentSegment().length);
+        b2.release();
+    }
+
     @Test
     void testSimple() throws Exception
     {

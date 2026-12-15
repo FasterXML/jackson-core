@@ -210,6 +210,10 @@ Francesco Nigro (@franz1981)
    to the `BufferRecycler` after trimming trailing spaces
   (3.1.11, 3.3.2)
 
+@subotac
+ * Contributed #601: Track byte offsets for DataInput-backed parsers
+  (3.3.0)
+
 Ubeddulla Khan (@ubeddulla)
  * Reported, contributed fix for #1794: `maxStringLength` not enforced by
    `getBinaryValue()` when decoding Base64 directly from input

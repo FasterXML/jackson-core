@@ -614,3 +614,8 @@ Ubeddulla Khan (@ubeddulla)
  * Reported #1828: `JsonParser.getDecimalValue()` throws raw `NumberFormatException` for
    out-of-range exponent (instead of `StreamReadException`)
   (2.24.0)
+
+Francesco Nigro (@franz1981)
+ * Reported, contributed fix for #1914: `TextBuffer` gives a smaller segment back
+   to the `BufferRecycler` after trimming trailing spaces
+  (2.24.0)

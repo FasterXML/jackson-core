@@ -203,6 +203,9 @@ Francesco Nigro (@franz1981)
  * Reported, contributed fix for #1680: Avoid per-character escape-table load in
    JSON generator String fast loops
   (3.3.0)
+ * Reported, contributed fix for #1914: `TextBuffer` gives a smaller segment back
+   to the `BufferRecycler` after trimming trailing spaces
+  (3.1.11, 3.3.2)
 
 Ubeddulla Khan (@ubeddulla)
  * Reported, contributed fix for #1794: `maxStringLength` not enforced by

@@ -5,9 +5,10 @@ import java.math.BigInteger;
 
 import org.junit.jupiter.api.Test;
 
-import tools.jackson.core.JsonParser;
+import tools.jackson.core.*;
 import tools.jackson.core.JsonParser.NumberType;
-import tools.jackson.core.JsonToken;
+import tools.jackson.core.base.ParserBase;
+import tools.jackson.core.exc.InputCoercionException;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,7 +20,77 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class ParserBaseNumberConversionTest extends JacksonCoreTestBase
 {
+    /**
+     * Minimal parser that exposes a single {@link BigDecimal} value, without
+     * retaining its text (as binary format backends do).
+     */
+    static class BigDecimalParser extends ParserBase
+    {
+        private final BigDecimal _value;
+
+        BigDecimalParser(BigDecimal value) {
+            super(ObjectReadContext.empty(), testIOContext(), 0);
+            _value = value;
+        }
+
+        @Override
+        public JsonToken nextToken() {
+            return _updateToken(JsonToken.VALUE_NUMBER_FLOAT);
+        }
+
+        @Override
+        protected void _parseNumericValue(int expType) {
+            _numberBigDecimal = _value;
+            _numTypesValid = NR_BIGDECIMAL;
+        }
+
+        @Override
+        protected int _parseIntValue() {
+            _parseNumericValue(NR_INT);
+            convertNumberToInt();
+            return _numberInt;
+        }
+
+        @Override protected void _closeInput() { }
+
+        @Override public Version version() { return Version.unknownVersion(); }
+        @Override public TokenStreamContext streamReadContext() { return null; }
+        @Override public Object streamReadInputSource() { return null; }
+        @Override public String currentName() { return null; }
+        @Override public TokenStreamLocation currentLocation() { return TokenStreamLocation.NA; }
+        @Override public TokenStreamLocation currentTokenLocation() { return TokenStreamLocation.NA; }
+        @Override public Object currentValue() { return null; }
+        @Override public void assignCurrentValue(Object v) { }
+
+        @Override public String getString() { return _value.toString(); }
+        @Override public char[] getStringCharacters() { return getString().toCharArray(); }
+        @Override public int getStringLength() { return getString().length(); }
+        @Override public int getStringOffset() { return 0; }
+    }
+
     private final static String BIG_INT = "12345678901234567890123456789";
+
+    // [core#1925]: exact `BigDecimal` to be used over (rounded) `double`
+    @Test
+    void longFromBigDecimalAfterDouble() throws Exception
+    {
+        for (boolean doubleFirst : new boolean[] { false, true }) {
+            try (JsonParser p = new BigDecimalParser(new BigDecimal("9223372036854775807.0"))) {
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                if (doubleFirst) {
+                    assertEquals(0x1p63, p.getDoubleValue());
+                }
+                assertEquals(Long.MAX_VALUE, p.getLongValue());
+            }
+            try (JsonParser p = new BigDecimalParser(new BigDecimal("9223372036854775808.0"))) {
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                if (doubleFirst) {
+                    assertEquals(0x1p63, p.getDoubleValue());
+                }
+                assertThrows(InputCoercionException.class, p::getLongValue);
+            }
+        }
+    }
 
     @Test
     void numberConversions() throws Exception

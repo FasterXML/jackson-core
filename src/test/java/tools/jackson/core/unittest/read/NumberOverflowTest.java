@@ -65,6 +65,16 @@ class NumberOverflowTest
                 _verifyFPToLongOverflow(mode, doc, JsonParser::getDoubleValue);
                 _verifyFPToLongOverflow(mode, doc, JsonParser::getDecimalValue);
             }
+            // Fits only without the fraction
+            _verifyFPToLongOverflow(mode, "9223372036854775807.5", p -> { });
+            // In range, but rounds up to 2^63 as `double`: exact value needed
+            for (String doc : new String[] { "9223372036854775807.0", "9.223372036854775807E18" }) {
+                _verifyFPToLong(mode, doc, Long.MAX_VALUE);
+                _verifyFPToLong(mode, doc, Long.MAX_VALUE, JsonParser::getFloatValue);
+                _verifyFPToLong(mode, doc, Long.MAX_VALUE, JsonParser::getDoubleValue);
+                _verifyFPToLong(mode, doc, Long.MAX_VALUE, JsonParser::getDecimalValue);
+            }
+            _verifyFPToLong(mode, "9223372036854775296.0", 9223372036854775296L);
             // Biggest `double` below 2^63
             _verifyFPToLong(mode, "9223372036854774784.0", 9223372036854774784L);
         }
@@ -83,8 +93,15 @@ class NumberOverflowTest
 
     private void _verifyFPToLong(int mode, String doc, long exp) throws Exception
     {
+        _verifyFPToLong(mode, doc, exp, p -> { });
+    }
+
+    private void _verifyFPToLong(int mode, String doc, long exp, Consumer<JsonParser> firstAccess)
+        throws Exception
+    {
         try (JsonParser p = createParser(FACTORY, mode, doc + " ")) {
             assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            firstAccess.accept(p);
             assertEquals(exp, p.getLongValue());
         }
     }

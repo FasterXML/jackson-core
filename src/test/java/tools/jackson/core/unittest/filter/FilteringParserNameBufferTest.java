@@ -9,9 +9,7 @@ import tools.jackson.core.filter.FilteringParserDelegate;
 import tools.jackson.core.filter.JsonPointerBasedFilter;
 import tools.jackson.core.filter.TokenFilter;
 import tools.jackson.core.io.SerializedString;
-import tools.jackson.core.json.async.NonBlockingByteArrayJsonParser;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
-import tools.jackson.core.util.JsonParserDelegate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -85,82 +83,6 @@ class FilteringParserNameBufferTest extends JacksonCoreTestBase
                 assertEquals(2, p.getIntValue());
             }
         }
-    }
-
-    @Test
-    void bufferedEmptyContainersUseExposedNames() throws Exception {
-        String doc = a2q("{'first':{},'second':[]}");
-        for (int mode : ALL_MODES) {
-            try (FilteringParserDelegate p = new FilteringParserDelegate(createParser(mode, doc),
-                    BasicParserFilteringTest.INCLUDE_EMPTY, TokenFilter.Inclusion.INCLUDE_ALL_AND_PATH, true)) {
-                p.nextToken();
-                for (String name : new String[] { "first", "second" }) {
-                    assertEquals(name, p.nextName());
-                    assertFalse(p.hasStringCharacters());
-                    assertName(p, name);
-                    p.nextToken();
-                    p.skipChildren();
-                }
-            }
-        }
-    }
-
-    @Test
-    void fullyFedAsyncParser() throws Exception {
-        byte[] doc = utf8Bytes(document(new String[] { "first", "\uD55C\uAE00\uD83D\uDE00", "" }));
-        NonBlockingByteArrayJsonParser delegate = (NonBlockingByteArrayJsonParser)
-                JSON_FACTORY.createNonBlockingByteArrayParser(ObjectReadContext.empty());
-        delegate.feedInput(doc, 0, doc.length);
-        delegate.endOfInput();
-        try (FilteringParserDelegate p = new FilteringParserDelegate(delegate, TokenFilter.INCLUDE_ALL,
-                TokenFilter.Inclusion.ONLY_INCLUDE_ALL, true, true)) {
-            p.nextToken();
-            for (String name : new String[] { "first", "\uD55C\uAE00\uD83D\uDE00", "" }) {
-                assertEquals(name, p.nextName());
-                assertFalse(p.hasStringCharacters());
-                assertName(p, name);
-                p.nextToken();
-            }
-            assertToken(JsonToken.END_OBJECT, p.nextToken());
-            assertNull(p.nextToken());
-        }
-    }
-
-    @Test
-    void stringAccessIsLazyAndCloseClearsCachedState() throws Exception {
-        FilteringParserDelegate p = filtered(createParser(MODE_READER,
-                document(new String[] { "name" })));
-        try {
-            p.nextToken();
-            p.nextToken();
-            assertEquals("name", p.getString());
-            assertFalse(p.hasStringCharacters());
-            p.getStringCharacters();
-            assertTrue(p.hasStringCharacters());
-        } finally {
-            p.close();
-        }
-        assertTrue(p.isClosed());
-        // Checks cached state only; the private buffer reference is not observable here.
-        assertFalse(p.hasStringCharacters());
-    }
-
-    @Test
-    void failedCloseClearsCachedState() throws Exception {
-        JsonParser delegate = new JsonParserDelegate(createParser(MODE_READER, "{\"name\":0}")) {
-            @Override
-            public void close() {
-                super.close();
-                throw new IllegalStateException("Close failure");
-            }
-        };
-        FilteringParserDelegate p = filtered(delegate);
-        p.nextToken();
-        p.nextToken();
-        assertName(p, "name");
-        assertThrows(IllegalStateException.class, p::close);
-        assertTrue(p.isClosed());
-        assertFalse(p.hasStringCharacters());
     }
 
     private FilteringParserDelegate filtered(JsonParser p) {

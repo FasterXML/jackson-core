@@ -244,16 +244,6 @@ public class FilteringParserDelegate extends JsonParserDelegate
      */
 
     @Override
-    public void close() {
-        try {
-            super.close();
-        } finally {
-            _nameCopyBuffer = null;
-            _nameCopied = false;
-        }
-    }
-
-    @Override
     public void clearCurrentToken() {
         _nameCopied = false;
         if (_currToken != null) {

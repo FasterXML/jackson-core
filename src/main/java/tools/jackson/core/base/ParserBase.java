@@ -798,11 +798,7 @@ public abstract class ParserBase extends ParserMinimalBase
         //   rounded or truncated other representations
         final String fpText = _floatNumberText();
         if (fpText != null) {
-            final double d = _exactDouble(fpText);
-            if (d < MIN_LONG_D || d > MAX_LONG_D) {
-                _reportOverflowLong();
-            }
-            _numberLong = (long) d;
+            _numberLong = _checkedLong(_exactDouble(fpText), fpText);
         } else if ((_numTypesValid & NR_INT) != 0) {
             _numberLong = _numberInt;
         } else if ((_numTypesValid & NR_BIGINT) != 0) {
@@ -813,19 +809,9 @@ public abstract class ParserBase extends ParserMinimalBase
             }
             _numberLong = bigInteger.longValue();
         } else if ((_numTypesValid & NR_DOUBLE) != 0) {
-            // Need to check boundaries
-            final double d = _getNumberDouble();
-            if (d < MIN_LONG_D || d > MAX_LONG_D) {
-                _reportOverflowLong();
-            }
-            _numberLong = (long) d;
+            _numberLong = _checkedLong(_getNumberDouble(), null);
         } else if ((_numTypesValid & NR_BIGDECIMAL) != 0) {
-            final BigDecimal bigDecimal = _getBigDecimal();
-            if (BD_MIN_LONG.compareTo(bigDecimal) > 0
-                || BD_MAX_LONG.compareTo(bigDecimal) < 0) {
-                _reportOverflowLong();
-            }
-            _numberLong = bigDecimal.longValue();
+            _numberLong = _checkedLong(_getBigDecimal());
         } else if ((_numTypesValid & NR_FLOAT) != 0) {
             final float f = _getNumberFloat();
             if (f < MIN_LONG_D || f > MAX_LONG_D) {
@@ -836,6 +822,37 @@ public abstract class ParserBase extends ParserMinimalBase
             _throwInternal();
         }
         _numTypesValid |= NR_LONG;
+    }
+
+    // @since 3.4
+    private long _checkedLong(double value, String fpText) throws InputCoercionException {
+        // 15-Dec-2026, tatu: [core#1925] May be rounded up from value that fits: need to
+        //   check exact value (but must not change number type exposed, so not retained)
+        if (value == TWO_POW_63_D) {
+            if ((_numTypesValid & NR_BIGDECIMAL) != 0) {
+                return _checkedLong(_getBigDecimal());
+            }
+            try {
+                return _checkedLong(NumberInput.parseBigDecimal(
+                        (fpText == null) ? getString() : fpText,
+                        isEnabled(StreamReadFeature.USE_FAST_BIG_NUMBER_PARSER)));
+            } catch (NumberFormatException e) {
+                // No exact value available from text: use `double`, out of range
+                _reportOverflowLong();
+            }
+        }
+        if (value < MIN_LONG_D || value > MAX_LONG_D) {
+            _reportOverflowLong();
+        }
+        return (long) value;
+    }
+
+    // @since 3.4
+    private long _checkedLong(BigDecimal value) throws InputCoercionException {
+        if (BD_MIN_LONG.compareTo(value) > 0 || BD_MAX_LONG.compareTo(value) < 0) {
+            _reportOverflowLong();
+        }
+        return value.longValue();
     }
 
     protected void convertNumberToBigInteger()

@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest.read;
 
 import java.math.BigInteger;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +13,7 @@ import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class NumberOverflowTest
@@ -48,6 +50,54 @@ class NumberOverflowTest
                     }
                 }
             }
+        }
+    }
+
+    // `Long.MAX_VALUE` is not representable as `double`: rounds up to 2^63, out of range
+    @Test
+    void fpToLongAtUpperBound() throws Exception
+    {
+        for (int mode : ALL_MODES) {
+            for (String doc : new String[] { "9223372036854775808.0", "9.223372036854775808E18" }) {
+                _verifyFPToLongOverflow(mode, doc, p -> { });
+                // and should not matter if accessed as another type first
+                _verifyFPToLongOverflow(mode, doc, JsonParser::getFloatValue);
+                _verifyFPToLongOverflow(mode, doc, JsonParser::getDoubleValue);
+                _verifyFPToLongOverflow(mode, doc, JsonParser::getDecimalValue);
+            }
+            // Biggest `double` below 2^63
+            _verifyFPToLong(mode, "9223372036854774784.0", 9223372036854774784L);
+        }
+    }
+
+    @Test
+    void fpToLongAtLowerBound() throws Exception
+    {
+        for (int mode : ALL_MODES) {
+            // `Long.MIN_VALUE` is exactly representable as `double`
+            _verifyFPToLong(mode, "-9223372036854775808.0", Long.MIN_VALUE);
+            // Biggest `double` below -2^63
+            _verifyFPToLongOverflow(mode, "-9223372036854777856.0", p -> { });
+        }
+    }
+
+    private void _verifyFPToLong(int mode, String doc, long exp) throws Exception
+    {
+        try (JsonParser p = createParser(FACTORY, mode, doc + " ")) {
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(exp, p.getLongValue());
+        }
+    }
+
+    private void _verifyFPToLongOverflow(int mode, String doc, Consumer<JsonParser> firstAccess)
+        throws Exception
+    {
+        try (JsonParser p = createParser(FACTORY, mode, doc + " ")) {
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            firstAccess.accept(p);
+            InputCoercionException e = assertThrows(InputCoercionException.class, p::getLongValue);
+            verifyException(e, "out of range of `long`");
+            assertEquals(Long.TYPE, e.getTargetType());
         }
     }
 

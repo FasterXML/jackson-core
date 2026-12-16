@@ -60,6 +60,11 @@ JSON library.
  (fix by @cowtowncoder, w/ Claude code)
 #1869: `JsonParserDelegate` does not delegate `releaseBuffered()`
  (fix by @cowtowncoder, w/ Claude code)
+#1925: `JsonParser.getLongValue()` returns `Long.MAX_VALUE` for floating-point 2^63
+  instead of failing
+  (NOTE: floating-point values that round up to 2^63 as `double`, like
+  `9223372036854775807.0`, now fail as well)
+ (fix by @cowtowncoder, w/ Claude code)
 
 3.3.2 (not yet released)
 

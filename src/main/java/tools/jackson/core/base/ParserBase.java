@@ -22,10 +22,6 @@ import tools.jackson.core.util.TextBuffer;
  */
 public abstract class ParserBase extends ParserMinimalBase
 {
-    // 2^63, first value above `long` range: values closest to `Long.MAX_VALUE` round up to it
-    // @since 3.4
-    private final static double TWO_POW_63_D = 0x1p63;
-
     /*
     /**********************************************************************
     /* Current input data offsets

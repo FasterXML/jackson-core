@@ -125,6 +125,15 @@ public abstract class ParserMinimalBase extends JsonParser
     // which does not fit in `long`
     protected final static double MAX_LONG_D = 0x1.fffffffffffffp62;
 
+    /**
+     * 2^63 as {@code double}: first value above {@code long} range. Since values closest to
+     * {@link Long#MAX_VALUE} round up to it, exact value (if available) needs to be
+     * checked to determine whether number fits in {@code long}.
+     *
+     * @since 3.4
+     */
+    protected final static double TWO_POW_63_D = 0x1p63;
+
     protected final static double MIN_INT_D = (double) Integer.MIN_VALUE;
     protected final static double MAX_INT_D = (double) Integer.MAX_VALUE;
 

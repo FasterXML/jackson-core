@@ -21,16 +21,28 @@ import static org.junit.jupiter.api.Assertions.*;
 class ParserBaseNumberConversionTest extends JacksonCoreTestBase
 {
     /**
-     * Minimal parser that exposes a single {@link BigDecimal} value, without
-     * retaining its text (as binary format backends do).
+     * Minimal parser that exposes a single {@link BigDecimal} or {@code double} value,
+     * without providing its text via {@code _floatNumberText()} (as non-JSON backends do).
      */
-    static class BigDecimalParser extends ParserBase
+    static class FPValueParser extends ParserBase
     {
-        private final BigDecimal _value;
+        private final BigDecimal _decimal;
+        private final double _double;
+        private final String _text;
 
-        BigDecimalParser(BigDecimal value) {
+        FPValueParser(BigDecimal value) {
+            this(value, 0.0, value.toString());
+        }
+
+        FPValueParser(double value, String text) {
+            this(null, value, text);
+        }
+
+        private FPValueParser(BigDecimal decimal, double d, String text) {
             super(ObjectReadContext.empty(), testIOContext(), 0);
-            _value = value;
+            _decimal = decimal;
+            _double = d;
+            _text = text;
         }
 
         @Override
@@ -40,8 +52,13 @@ class ParserBaseNumberConversionTest extends JacksonCoreTestBase
 
         @Override
         protected void _parseNumericValue(int expType) {
-            _numberBigDecimal = _value;
-            _numTypesValid = NR_BIGDECIMAL;
+            if (_decimal == null) {
+                _numberDouble = _double;
+                _numTypesValid = NR_DOUBLE;
+            } else {
+                _numberBigDecimal = _decimal;
+                _numTypesValid = NR_BIGDECIMAL;
+            }
         }
 
         @Override
@@ -62,7 +79,7 @@ class ParserBaseNumberConversionTest extends JacksonCoreTestBase
         @Override public Object currentValue() { return null; }
         @Override public void assignCurrentValue(Object v) { }
 
-        @Override public String getString() { return _value.toString(); }
+        @Override public String getString() { return _text; }
         @Override public char[] getStringCharacters() { return getString().toCharArray(); }
         @Override public int getStringLength() { return getString().length(); }
         @Override public int getStringOffset() { return 0; }
@@ -75,14 +92,14 @@ class ParserBaseNumberConversionTest extends JacksonCoreTestBase
     void longFromBigDecimalAfterDouble() throws Exception
     {
         for (boolean doubleFirst : new boolean[] { false, true }) {
-            try (JsonParser p = new BigDecimalParser(new BigDecimal("9223372036854775807.0"))) {
+            try (JsonParser p = new FPValueParser(new BigDecimal("9223372036854775807.0"))) {
                 assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
                 if (doubleFirst) {
                     assertEquals(0x1p63, p.getDoubleValue());
                 }
                 assertEquals(Long.MAX_VALUE, p.getLongValue());
             }
-            try (JsonParser p = new BigDecimalParser(new BigDecimal("9223372036854775808.0"))) {
+            try (JsonParser p = new FPValueParser(new BigDecimal("9223372036854775808.0"))) {
                 assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
                 if (doubleFirst) {
                     assertEquals(0x1p63, p.getDoubleValue());
@@ -111,6 +128,66 @@ class ParserBaseNumberConversionTest extends JacksonCoreTestBase
                 assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
                 NumberType nt = p.getNumberType();
                 assertTrue(nt == NumberType.DOUBLE || nt == NumberType.BIG_DECIMAL);
+            }
+        }
+    }
+
+    // [core#1925]: `double` decoded from text, and text only available via `getString()`
+    @Test
+    void longFromDoubleWithText() throws Exception
+    {
+        for (boolean decimalFirst : new boolean[] { false, true }) {
+            _verifyLongFromDouble(0x1p63, "9223372036854775807.0", decimalFirst, Long.MAX_VALUE);
+            _verifyLongFromDouble(0x1p63, "9223372036854775808.0", decimalFirst, null);
+        }
+        // Not valid as `BigDecimal`
+        _verifyLongFromDouble(0x1p63, "0x1p63", false, null);
+    }
+
+    // [core#1925]: native `double` is exact, `BigDecimal` constructed from it may not be
+    @Test
+    void longFromNativeDouble() throws Exception
+    {
+        for (boolean decimalFirst : new boolean[] { false, true }) {
+            for (double d : new double[] { -0x1p63, 0x1p62, 0x1.fffffffffffffp62 }) {
+                _verifyLongFromDouble(d, Double.toString(d), decimalFirst, (long) d);
+            }
+            _verifyLongFromDouble(0x1p63, Double.toString(0x1p63), decimalFirst, null);
+        }
+    }
+
+    // [core#1925]: exact check must not change type exposed
+    @Test
+    void numberTypeAfterLong() throws Exception
+    {
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, "9223372036854775807.0 ")) {
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertEquals(Long.MAX_VALUE, p.getLongValue());
+                assertEquals(NumberType.DOUBLE, p.getNumberType());
+                assertEquals(0x1p63, p.getNumberValue());
+            }
+            try (JsonParser p = createParser(mode, "9223372036854775808.0 ")) {
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertThrows(InputCoercionException.class, p::getLongValue);
+                assertEquals(NumberType.DOUBLE, p.getNumberType());
+                assertEquals(0x1p63, p.getNumberValue());
+            }
+        }
+    }
+
+    // @param exp Expected value; {@code null} if overflow expected
+    private void _verifyLongFromDouble(double value, String text, boolean decimalFirst, Long exp)
+    {
+        try (JsonParser p = new FPValueParser(value, text)) {
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            if (decimalFirst) {
+                assertEquals(new BigDecimal(text), p.getDecimalValue());
+            }
+            if (exp == null) {
+                assertThrows(InputCoercionException.class, p::getLongValue);
+            } else {
+                assertEquals(exp.longValue(), p.getLongValue());
             }
         }
     }

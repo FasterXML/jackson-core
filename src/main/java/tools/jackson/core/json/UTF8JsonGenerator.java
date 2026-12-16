@@ -1,8 +1,11 @@
 package tools.jackson.core.json;
 
 import java.io.*;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.ByteOrder;
 
 import tools.jackson.core.*;
 import tools.jackson.core.io.CharTypes;
@@ -38,6 +41,15 @@ public class UTF8JsonGenerator
     private final static byte[] NULL_BYTES = { 'n', 'u', 'l', 'l' };
     private final static byte[] TRUE_BYTES = { 't', 'r', 'u', 'e' };
     private final static byte[] FALSE_BYTES = { 'f', 'a', 'l', 's', 'e' };
+
+    // 16-Dec-2026: [core#1384] Packed transform table for default 7-bit escapes:
+    //   bits 0..7   = first output byte
+    //   bits 8..15  = second output byte (placeholder 0 for 1-byte entries)
+    //   bits 16..31 = output length (1 or 2); 0 marks generic control escape (slow path)
+    private final static int[] DEFAULT_ESCAPES_PACKED = _buildDefaultEscapesPacked();
+
+    private final static VarHandle SHORT_WRITER = MethodHandles
+            .byteArrayViewVarHandle(short[].class, ByteOrder.LITTLE_ENDIAN);
 
     /*
     /**********************************************************************
@@ -1667,12 +1679,35 @@ public class UTF8JsonGenerator
         return offset;
     }
 
+    // 16-Dec-2026: [core#1384] Build packed transform table for default escapes.
+    private static int[] _buildDefaultEscapesPacked() {
+        final int[] escapes = CharTypes.get7BitOutputEscapes();
+        final int[] table = new int[escapes.length];
+        for (int i = 0; i < escapes.length; ++i) {
+            int escape = escapes[i];
+            if (escape == 0) {
+                // ordinary byte: write char, then overwrite placeholder on next write
+                table[i] = (1 << 16) | i;
+            } else if (escape > 0) {
+                // two-byte escape: backslash + escape char
+                table[i] = (2 << 16) | ((escape & 0xFF) << 8) | ('\\' & 0xFF);
+            }
+            // negative (generic control escape) stays 0: handle on slow path
+        }
+        return table;
+    }
+
     /**
      * Secondary method called when content contains characters to escape,
      * and/or multi-byte UTF-8 characters.
      */
     private final void _writeStringSegment2(final char[] cbuf, int offset, final int end) throws JacksonException
     {
+        if ((_characterEscapes == null) && (_maximumNonEscapedChar == 0)
+                && (_quoteChar == '"') && (_outputEscapes == DEFAULT_OUTPUT_ESCAPES)) {
+            _writeStringSegment2Default(cbuf, offset, end);
+            return;
+        }
         // Ok: caller guarantees buffer can have room; but that may require flushing:
         if ((_outputTail +  6 * (end - offset)) > _outputEnd) {
             _flushBuffer();
@@ -1725,6 +1760,11 @@ public class UTF8JsonGenerator
 
     private final void _writeStringSegment2(final String text, int offset, final int end) throws JacksonException
     {
+        if ((_characterEscapes == null) && (_maximumNonEscapedChar == 0)
+                && (_quoteChar == '"') && (_outputEscapes == DEFAULT_OUTPUT_ESCAPES)) {
+            _writeStringSegment2Default(text, offset, end);
+            return;
+        }
         if ((_outputTail +  6 * (end - offset)) > _outputEnd) {
             _flushBuffer();
         }
@@ -1756,6 +1796,109 @@ public class UTF8JsonGenerator
                 outputBuffer[outputPtr++] = (byte) (0x80 | (ch & 0x3f));
             } else {
                 // 3- or 4-byte character
+                if (_isStartOfSurrogatePair(ch)) {
+                    final boolean combineSurrogates = JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8.enabledIn(_formatWriteFeatures);
+                    if (combineSurrogates && offset < end) {
+                        char highSurrogate = (char) ch;
+                        char lowSurrogate = text.charAt(offset);
+                        if (_isEndOfSurrogatePair(lowSurrogate)) {
+                            offset++;
+                            outputPtr = _outputSurrogatePair(highSurrogate, lowSurrogate, outputPtr);
+                            continue;
+                        }
+                    }
+                }
+                outputPtr = _outputMultiByteChar(ch, outputPtr);
+            }
+        }
+        _outputTail = outputPtr;
+    }
+
+    // [core#1384]: packed-table loop for the default escape configuration. Ordinary
+    // ASCII and two-byte escapes are always written as two bytes (one short store)
+    // and the pointer is advanced by the packed length; the next write overwrites
+    // any placeholder byte. Only generic control escapes and non-ASCII chars leave
+    // this fast loop. Masking the table index lets C2 drop the table bounds check.
+    private final void _writeStringSegment2Default(final char[] cbuf, int offset, final int end)
+        throws JacksonException
+    {
+        // Callers pass a segment of at most _outputMaxContiguous chars; reserve 6 bytes
+        // per remaining char so the two-byte stores and slow-path writes cannot overrun.
+        if ((_outputTail + 6 * (end - offset)) > _outputEnd) {
+            _flushBuffer();
+        }
+        int outputPtr = _outputTail;
+        final byte[] outputBuffer = _outputBuffer;
+        final int[] table = DEFAULT_ESCAPES_PACKED;
+
+        while (offset < end) {
+            int ch = cbuf[offset];
+            if (ch < 0x80) {
+                int entry = table[ch & 0x7F];
+                int len = entry >>> 16;
+                if (len != 0) {
+                    SHORT_WRITER.set(outputBuffer, outputPtr, (short) entry);
+                    outputPtr += len;
+                    ++offset;
+                    continue;
+                }
+                outputPtr = _writeGenericEscape(ch, outputPtr);
+                ++offset;
+                continue;
+            }
+            ++offset;
+            if (ch <= 0x7FF) { // fine, just needs 2 byte output
+                outputBuffer[outputPtr++] = (byte) (0xc0 | (ch >> 6));
+                outputBuffer[outputPtr++] = (byte) (0x80 | (ch & 0x3f));
+            } else {
+                if (_isStartOfSurrogatePair(ch)) {
+                    final boolean combineSurrogates = JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8.enabledIn(_formatWriteFeatures);
+                    if (combineSurrogates && offset < end) {
+                        char highSurrogate = (char) ch;
+                        char lowSurrogate = cbuf[offset];
+                        if (_isEndOfSurrogatePair(lowSurrogate)) {
+                            offset++;
+                            outputPtr = _outputSurrogatePair(highSurrogate, lowSurrogate, outputPtr);
+                            continue;
+                        }
+                    }
+                }
+                outputPtr = _outputMultiByteChar(ch, outputPtr);
+            }
+        }
+        _outputTail = outputPtr;
+    }
+
+    private final void _writeStringSegment2Default(final String text, int offset, final int end)
+        throws JacksonException
+    {
+        if ((_outputTail + 6 * (end - offset)) > _outputEnd) {
+            _flushBuffer();
+        }
+        int outputPtr = _outputTail;
+        final byte[] outputBuffer = _outputBuffer;
+        final int[] table = DEFAULT_ESCAPES_PACKED;
+
+        while (offset < end) {
+            int ch = text.charAt(offset);
+            if (ch < 0x80) {
+                int entry = table[ch & 0x7F];
+                int len = entry >>> 16;
+                if (len != 0) {
+                    SHORT_WRITER.set(outputBuffer, outputPtr, (short) entry);
+                    outputPtr += len;
+                    ++offset;
+                    continue;
+                }
+                outputPtr = _writeGenericEscape(ch, outputPtr);
+                ++offset;
+                continue;
+            }
+            ++offset;
+            if (ch <= 0x7FF) { // fine, just needs 2 byte output
+                outputBuffer[outputPtr++] = (byte) (0xc0 | (ch >> 6));
+                outputBuffer[outputPtr++] = (byte) (0x80 | (ch & 0x3f));
+            } else {
                 if (_isStartOfSurrogatePair(ch)) {
                     final boolean combineSurrogates = JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8.enabledIn(_formatWriteFeatures);
                     if (combineSurrogates && offset < end) {

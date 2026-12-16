@@ -60,6 +60,8 @@ JSON library.
  (fix by @cowtowncoder, w/ Claude code)
 #1869: `JsonParserDelegate` does not delegate `releaseBuffered()`
  (fix by @cowtowncoder, w/ Claude code)
+#1922: Avoid repeated property-name array allocation in `FilteringParserDelegate`
+ (reported, fix by DongNyoung L)
 
 3.3.2 (not yet released)
 

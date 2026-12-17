@@ -35,17 +35,20 @@ public class UTF8JsonGenerator
     private final static byte[] HEX_BYTES_UPPER = CharTypes.copyHexBytes(true);
     private final static byte[] HEX_BYTES_LOWER = CharTypes.copyHexBytes(false);
 
-    // Keep the 7-bit escape codes and mark the rest of Latin-1 as non-ASCII.
-    // This lets the String and char[] paths classify a character with one indexed load.
+    // Short-escape codes for Latin-1, unsigned: 0 = no escape, 1..0x7F = the char to
+    // write after a backslash, 0xFF = needs the general path (generic escape or non-ASCII).
+    // Unsigned so the load can zero-extend: on Zen 4 a sign-extending indexed byte load
+    // is two macro-ops, a zero-extending one is one.
     private final static byte[] LATIN1_ESCAPES = _latin1Escapes();
 
     private static byte[] _latin1Escapes()
     {
         byte[] codes = new byte[256];
         for (int i = 0; i < 128; ++i) {
-            codes[i] = (byte) DEFAULT_OUTPUT_ESCAPES[i];
+            int esc = DEFAULT_OUTPUT_ESCAPES[i];
+            codes[i] = (byte) (esc < 0 ? 0xFF : esc);
         }
-        java.util.Arrays.fill(codes, 128, codes.length, (byte) CharacterEscapes.ESCAPE_STANDARD);
+        java.util.Arrays.fill(codes, 128, codes.length, (byte) 0xFF);
         return codes;
     }
 
@@ -1763,10 +1766,10 @@ public class UTF8JsonGenerator
             int ch = text.charAt(offset);
             // Guard against truncating UTF-16. The mask bounds the table index.
             final int index = ch <= 0xFF ? ch : 0xFF;
-            int escape = LATIN1_ESCAPES[index & 0xFF];
+            int escape = LATIN1_ESCAPES[index & 0xFF] & 0xFF;
             // Test zero first: ordinary characters then take a single branch.
             if (escape != 0) {
-                if (escape < 0) {
+                if (escape > 0x7F) {
                     break;
                 }
                 outputBuffer[outputPtr++] = BYTE_BACKSLASH;
@@ -1793,10 +1796,10 @@ public class UTF8JsonGenerator
             int ch = cbuf[offset];
             // Guard against truncating UTF-16. The mask bounds the table index.
             final int index = ch <= 0xFF ? ch : 0xFF;
-            int escape = LATIN1_ESCAPES[index & 0xFF];
+            int escape = LATIN1_ESCAPES[index & 0xFF] & 0xFF;
             // Test zero first: ordinary characters then take a single branch.
             if (escape != 0) {
-                if (escape < 0) {
+                if (escape > 0x7F) {
                     break;
                 }
                 outputBuffer[outputPtr++] = BYTE_BACKSLASH;

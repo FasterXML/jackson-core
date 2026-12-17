@@ -1764,10 +1764,11 @@ public class UTF8JsonGenerator
             // Guard against truncating UTF-16. The mask bounds the table index.
             final int index = ch <= 0xFF ? ch : 0xFF;
             int escape = LATIN1_ESCAPES[index & 0xFF];
-            if (escape < 0) {
-                break;
-            }
-            if (escape > 0) {
+            // Test zero first: ordinary characters then take a single branch.
+            if (escape != 0) {
+                if (escape < 0) {
+                    break;
+                }
                 outputBuffer[outputPtr++] = BYTE_BACKSLASH;
                 ch = escape;
             }
@@ -1793,10 +1794,11 @@ public class UTF8JsonGenerator
             // Guard against truncating UTF-16. The mask bounds the table index.
             final int index = ch <= 0xFF ? ch : 0xFF;
             int escape = LATIN1_ESCAPES[index & 0xFF];
-            if (escape < 0) {
-                break;
-            }
-            if (escape > 0) {
+            // Test zero first: ordinary characters then take a single branch.
+            if (escape != 0) {
+                if (escape < 0) {
+                    break;
+                }
                 outputBuffer[outputPtr++] = BYTE_BACKSLASH;
                 ch = escape;
             }

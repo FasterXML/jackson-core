@@ -36,7 +36,7 @@ public class UTF8JsonGenerator
     private final static byte[] HEX_BYTES_LOWER = CharTypes.copyHexBytes(false);
 
     // Keep the 7-bit escape codes and mark the rest of Latin-1 as non-ASCII.
-    // This lets the compact String path classify a character with one indexed load.
+    // This lets the String and char[] paths classify a character with one indexed load.
     private final static byte[] LATIN1_ESCAPES = _latin1Escapes();
 
     private static byte[] _latin1Escapes()
@@ -1609,7 +1609,12 @@ public class UTF8JsonGenerator
             if (_characterEscapes != null) {
                 _writeCustomStringSegment2(cbuf, offset, len);
             } else if (_maximumNonEscapedChar == 0) {
-                _writeStringSegment2(cbuf, offset, len);
+                if (_outputEscapes == DEFAULT_OUTPUT_ESCAPES && cbuf[offset] <= 0x7F) {
+                    offset = _writeShortEscapes(cbuf, offset, len);
+                }
+                if (offset < len) {
+                    _writeStringSegment2(cbuf, offset, len);
+                }
             } else {
                 _writeStringSegmentASCII2(cbuf, offset, len);
             }
@@ -1756,6 +1761,35 @@ public class UTF8JsonGenerator
 
         while (offset < end) {
             int ch = text.charAt(offset);
+            // Guard against truncating UTF-16. The mask bounds the table index.
+            final int index = ch <= 0xFF ? ch : 0xFF;
+            int escape = LATIN1_ESCAPES[index & 0xFF];
+            if (escape < 0) {
+                break;
+            }
+            if (escape > 0) {
+                outputBuffer[outputPtr++] = BYTE_BACKSLASH;
+                ch = escape;
+            }
+            outputBuffer[outputPtr++] = (byte) ch;
+            ++offset;
+        }
+        _outputTail = outputPtr;
+        return offset;
+    }
+
+    // Same as above, for char[] content.
+    private final int _writeShortEscapes(final char[] cbuf, int offset, final int end) throws JacksonException
+    {
+        if ((_outputTail + 6 * (end - offset)) > _outputEnd) {
+            _flushBuffer();
+        }
+
+        int outputPtr = _outputTail;
+        final byte[] outputBuffer = _outputBuffer;
+
+        while (offset < end) {
+            int ch = cbuf[offset];
             // Guard against truncating UTF-16. The mask bounds the table index.
             final int index = ch <= 0xFF ? ch : 0xFF;
             int escape = LATIN1_ESCAPES[index & 0xFF];

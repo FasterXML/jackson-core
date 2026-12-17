@@ -203,7 +203,7 @@ Francesco Nigro (@franz1981)
  * Reported, contributed fix for #1680: Avoid per-character escape-table load in
    JSON generator String fast loops
   (3.3.0)
- * Contributed #1384: Faster `UTF8JsonGenerator.writeString(String)` for ASCII
+ * Contributed #1384: Faster `UTF8JsonGenerator.writeString()` for ASCII
    content with short escapes
   (3.4.0)
  * Reported, contributed fix for #1911: `ByteArrayBuilder.release()` returns the overflow

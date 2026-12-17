@@ -37,8 +37,6 @@ public class UTF8JsonGenerator
 
     // Short-escape codes for Latin-1, unsigned: 0 = no escape, 1..0x7F = the char to
     // write after a backslash, 0xFF = needs the general path (generic escape or non-ASCII).
-    // Unsigned so the load can zero-extend: on Zen 4 a sign-extending indexed byte load
-    // is two macro-ops, a zero-extending one is one.
     private final static byte[] LATIN1_ESCAPES = _latin1Escapes();
 
     private static byte[] _latin1Escapes()

@@ -35,6 +35,20 @@ public class UTF8JsonGenerator
     private final static byte[] HEX_BYTES_UPPER = CharTypes.copyHexBytes(true);
     private final static byte[] HEX_BYTES_LOWER = CharTypes.copyHexBytes(false);
 
+    // Keep the 7-bit escape codes and mark the rest of Latin-1 as non-ASCII.
+    // This lets the compact String path classify a character with one indexed load.
+    private final static byte[] LATIN1_ESCAPES = _latin1Escapes();
+
+    private static byte[] _latin1Escapes()
+    {
+        byte[] codes = new byte[256];
+        for (int i = 0; i < 128; ++i) {
+            codes[i] = (byte) DEFAULT_OUTPUT_ESCAPES[i];
+        }
+        java.util.Arrays.fill(codes, 128, codes.length, (byte) CharacterEscapes.ESCAPE_STANDARD);
+        return codes;
+    }
+
     private final static byte[] NULL_BYTES = { 'n', 'u', 'l', 'l' };
     private final static byte[] TRUE_BYTES = { 't', 'r', 'u', 'e' };
     private final static byte[] FALSE_BYTES = { 'f', 'a', 'l', 's', 'e' };
@@ -1635,7 +1649,12 @@ public class UTF8JsonGenerator
             if (_characterEscapes != null) {
                 _writeCustomStringSegment2(text, offset, len);
             } else if (_maximumNonEscapedChar == 0) {
-                _writeStringSegment2(text, offset, len);
+                if (_outputEscapes == DEFAULT_OUTPUT_ESCAPES && text.charAt(offset) <= 0x7F) {
+                    offset = _writeShortEscapes(text, offset, len);
+                }
+                if (offset < len) {
+                    _writeStringSegment2(text, offset, len);
+                }
             } else {
                 _writeStringSegmentASCII2(text, offset, len);
             }
@@ -1721,6 +1740,37 @@ public class UTF8JsonGenerator
             }
         }
         _outputTail = outputPtr;
+    }
+
+    // 17-Dec-2026, franz1981: [core#1384] The initial scan stopped on an ASCII character in the default
+    // table. Handle short escapes and ordinary ASCII until a generic escape or
+    // non-ASCII character needs the general loop. Return its index unconsumed.
+    private final int _writeShortEscapes(final String text, int offset, final int end) throws JacksonException
+    {
+        if ((_outputTail + 6 * (end - offset)) > _outputEnd) {
+            _flushBuffer();
+        }
+
+        int outputPtr = _outputTail;
+        final byte[] outputBuffer = _outputBuffer;
+
+        while (offset < end) {
+            int ch = text.charAt(offset);
+            // Guard against truncating UTF-16. The mask bounds the table index.
+            final int index = ch <= 0xFF ? ch : 0xFF;
+            int escape = LATIN1_ESCAPES[index & 0xFF];
+            if (escape < 0) {
+                break;
+            }
+            if (escape > 0) {
+                outputBuffer[outputPtr++] = BYTE_BACKSLASH;
+                ch = escape;
+            }
+            outputBuffer[outputPtr++] = (byte) ch;
+            ++offset;
+        }
+        _outputTail = outputPtr;
+        return offset;
     }
 
     private final void _writeStringSegment2(final String text, int offset, final int end) throws JacksonException

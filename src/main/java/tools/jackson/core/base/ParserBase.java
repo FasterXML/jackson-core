@@ -961,7 +961,11 @@ public abstract class ParserBase extends ParserMinimalBase
         if (_numberIsNaN) { // [core#1828]
             _reportNonNumericConversion(BigDecimal.class);
         }
-        if ((_numTypesValid & (NR_DOUBLE | NR_FLOAT)) != 0) {
+        // 15-Dec-2026, ubeddulla: [core#707] Only floating-point tokens need the
+        //   textual form: an integral token already has an exact decoded value, and
+        //   its text is not necessarily base-10 (JSON5 hex literal like `0x1F`)
+        if ((_currToken != JsonToken.VALUE_NUMBER_INT)
+                && ((_numTypesValid & (NR_DOUBLE | NR_FLOAT)) != 0)) {
             // Let's actually parse from String representation, to avoid
             // rounding errors that non-decimal floating operations could incur
             String numStr = _floatNumberText();

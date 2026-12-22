@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest.base64;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
@@ -21,27 +22,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class Base64GenerationTest
     extends JacksonCoreTestBase
 {
-    /* The usual sample input string, from Thomas Hobbes's "Leviathan"
-     * (via Wikipedia)
-     */
-    private final static String WIKIPEDIA_BASE64_TEXT = "Man is distinguished, not only by his reason, but by this singular passion from other animals, which is a lust of the mind, that by a perseverance of delight in the continued and indefatigable generation of knowledge, exceeds the short vehemence of any carnal pleasure.";
-    private final static byte[] WIKIPEDIA_BASE64_AS_BYTES;
-    static {
-        try {
-            WIKIPEDIA_BASE64_AS_BYTES = WIKIPEDIA_BASE64_TEXT.getBytes("US-ASCII");
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
-    }
+    // The usual sample input string, from Thomas Hobbes's "Leviathan"
+    // (via Wikipedia); also used by Base64BinaryParsingTest
+    final static byte[] WIKIPEDIA_BASE64_AS_BYTES = ("Man is distinguished, not only by his reason, but by this singular passion from other animals, which is a lust of the mind, that by a perseverance of delight in the continued and indefatigable generation of knowledge, exceeds the short vehemence of any carnal pleasure.")
+            .getBytes(StandardCharsets.US_ASCII);
 
-    private final String WIKIPEDIA_BASE64_ENCODED =
+    final static String WIKIPEDIA_BASE64_ENCODED =
 "TWFuIGlzIGRpc3Rpbmd1aXNoZWQsIG5vdCBvbmx5IGJ5IGhpcyByZWFzb24sIGJ1dCBieSB0aGlz"
 +"IHNpbmd1bGFyIHBhc3Npb24gZnJvbSBvdGhlciBhbmltYWxzLCB3aGljaCBpcyBhIGx1c3Qgb2Yg"
 +"dGhlIG1pbmQsIHRoYXQgYnkgYSBwZXJzZXZlcmFuY2Ugb2YgZGVsaWdodCBpbiB0aGUgY29udGlu"
 +"dWVkIGFuZCBpbmRlZmF0aWdhYmxlIGdlbmVyYXRpb24gb2Yga25vd2xlZGdlLCBleGNlZWRzIHRo"
 +"ZSBzaG9ydCB2ZWhlbWVuY2Ugb2YgYW55IGNhcm5hbCBwbGVhc3VyZS4="
         ;
-
 
     private final static Base64Variant[] VARIANTS = {
             Base64Variants.MIME,
@@ -56,20 +48,18 @@ class Base64GenerationTest
     /**********************************************************
      */
 
-    private final JsonFactory JSON_F = new JsonFactory();
-
     @Test
     void streamingBinaryWrites() throws Exception
     {
-        _testStreamingWrites(JSON_F, true);
-        _testStreamingWrites(JSON_F, false);
+        _testStreamingWrites(JSON_FACTORY, true);
+        _testStreamingWrites(JSON_FACTORY, false);
     }
 
     // For [core#55]
     @Test
     void issue55() throws Exception
     {
-        final JsonFactory f = new JsonFactory();
+        final JsonFactory f = JSON_FACTORY;
 
         // First,  byte-backed:
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -113,13 +103,13 @@ class Base64GenerationTest
         JsonGenerator g;
 
         StringWriter sw = new StringWriter();
-        g = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
+        g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw);
         g.writeEmbeddedObject(WIKIPEDIA_BASE64_AS_BYTES);
         g.close();
         assertEquals(q(WIKIPEDIA_BASE64_ENCODED), sw.toString());
 
         ByteArrayOutputStream bytes =  new ByteArrayOutputStream(100);
-        g = JSON_F.createGenerator(ObjectWriteContext.empty(), bytes);
+        g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), bytes);
         g.writeEmbeddedObject(WIKIPEDIA_BASE64_AS_BYTES);
         g.close();
         assertEquals(q(WIKIPEDIA_BASE64_ENCODED), bytes.toString("UTF-8"));
@@ -137,7 +127,7 @@ class Base64GenerationTest
          * values in root, array and object contexts.
          */
         Base64Variant b64v = Base64Variants.getDefaultVariant();
-        JsonFactory jf = new JsonFactory();
+        JsonFactory jf = JSON_FACTORY;
 
         for (int i = 0; i < 3; ++i) {
             JsonGenerator gen;

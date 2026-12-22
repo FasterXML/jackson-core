@@ -80,7 +80,13 @@ public final class ByteArrayBuilder
         _pastLen = 0;
         _currBlockPtr = 0;
 
-        if (_pastBlocks != null) {
+        if (_pastBlocks != null && !_pastBlocks.isEmpty()) {
+            // [core#1911]: keep the larger of first and current block; first may have
+            // come from BufferRecycler, and release() hands back _currBlock
+            final byte[] first = _pastBlocks.get(0);
+            if (first.length > _currBlock.length) {
+                _currBlock = first;
+            }
             _pastBlocks.clear();
         }
     }
@@ -272,24 +278,23 @@ public final class ByteArrayBuilder
 
     @Override
     public void write(byte[] b) {
-        write(b, 0, b.length);
+        _write(b, 0, b.length);
     }
 
+    /**
+     * Appends {@code len} bytes from {@code b} starting at {@code off}.
+     * Bounds are validated before anything is written: on failure no content
+     * is appended.
+     *
+     * @throws IndexOutOfBoundsException if {@code off} or {@code len} is negative,
+     *    or {@code off + len > b.length}
+     */
     @Override
     public void write(byte[] b, int off, int len)
     {
-        while (true) {
-            int max = _currBlock.length - _currBlockPtr;
-            int toCopy = Math.min(max, len);
-            if (toCopy > 0) {
-                System.arraycopy(b, off, _currBlock, _currBlockPtr, toCopy);
-                off += toCopy;
-                _currBlockPtr += toCopy;
-                len -= toCopy;
-            }
-            if (len <= 0) break;
-            _allocMore();
-        }
+        // 12-Oct-2026, pjfanning: validate up front, to avoid partial writes
+        Objects.checkFromIndexSize(off, len, b.length);
+        _write(b, off, len);
     }
 
     @Override
@@ -310,6 +315,23 @@ public final class ByteArrayBuilder
     /* Internal methods
     /**********************************************************************
      */
+
+    // No bounds checks: callers must validate
+    private void _write(byte[] b, int off, int len)
+    {
+        while (true) {
+            int max = _currBlock.length - _currBlockPtr;
+            int toCopy = Math.min(max, len);
+            if (toCopy > 0) {
+                System.arraycopy(b, off, _currBlock, _currBlockPtr, toCopy);
+                off += toCopy;
+                _currBlockPtr += toCopy;
+                len -= toCopy;
+            }
+            if (len <= 0) break;
+            _allocMore();
+        }
+    }
 
     private void _allocMore()
     {

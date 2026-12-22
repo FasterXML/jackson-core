@@ -14,14 +14,115 @@ a pure JSON library.
 === Releases ===
 ------------------------------------------------------------------------
 
-2.23.0 (not yet released)
+2.24.0 (not yet released)
+
+#1828: `JsonParser.getDecimalValue()` throws raw `NumberFormatException` for
+  out-of-range exponent (instead of `StreamReadException`)
+ (reported by @Mengxi-Xu)
+#1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
+ (contributed by @ubeddulla)
+#1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
+ (contributed by @ubeddulla)
+#1911: `ByteArrayBuilder.release()` returns the overflow block to `BufferRecycler`,
+  so the first block is reallocated on every use
+ (reported, fix contributed by @franz1981)
+#1914: `TextBuffer` gives a smaller segment back to the `BufferRecycler` after
+  trimming trailing spaces
+ (reported, fix contributed by @franz1981)
+
+2.23.1 (12-Dec-2026)
+
+#1835: Don't merge symbol table that failed on hash collisions into root table
+ (contributed by @ubeddulla)
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ [CVE-2026-142547]
+ (contributed by @pjfanning)
+
+2.23.0 (07-Nov-2026)
 
 #1622: `UTF8JsonGenerator.writeBinary()` should allocate buffer
   based on supplied length
  (requested by @kilink)
  (contributed by @seonwooj0810)
+#1748: Unquoted non-ASCII property names fail in UTF-8 byte parsers with
+  `ALLOW_UNQUOTED_FIELD_NAMES`
+ (fix by @pjfanning)
+#1784: UTF-8 parsers may return wrong cached property name for names
+  containing 0xFF bytes
+ (reported by @un5h4d0w)
+ (fix by @pjfanning)
+#1782: Reject invalid (overlong, surrogate, beyond U+10FFFF) UTF-8 sequences
+  in String values (and comments, except for non-blocking parser)
+ (fix by @pjfanning)
+#1787: `CharTypes#charToHex` handles non-ASCII incorrectly
+ (reported by @Marcono1234)
+ (fix by @pjfanning)
+#1794: `maxStringLength` not enforced by `getBinaryValue()` when decoding
+  Base64 directly from input
+ (reported by @ubeddulla)
+ (fix by @ubeddulla)
+#1795: `UTF8DataInputJsonParser` accepts any control character as white space
+  between tokens (also: CR-LF and token line numbers; Record Separator no longer
+  accepted directly after root-level number or comment, same as other parsers)
+ (reported, fix by @ItsDeadlyProgrammer)
+#1800: Don't read past end of `byte[]` in `ByteSourceJsonBootstrapper`
+ (contributed by @ubeddulla)
+#1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for deferred
+  floating-point value
+ (contributed by @vera-rubin)
+#1814: `getBigIntegerValue()` fails after `getNumberType()`, `getDoubleValue()`/
+  `getFloatValue()` for big integer (also: number accessor results no longer
+  depend on order of access)
+ (fix by @cowtowncoder)
+#1815: Stale `BigDecimal` from previous token returned by `getBigIntegerValue()`
+  after `getNumberType()`
+ (fix by @cowtowncoder)
 
-2.22.3 (not yet released)
+2.22.5 (not yet released)
+
+#1792: Validate final string length against `StreamReadConstraints.maxStringLength`
+  before writing string values through `JsonParser.getText(Writer)`
+ (reported by @Dongnyoung)
+ (fix by @Dongnyoung)
+#1794: `maxStringLength` not enforced by `getBinaryValue()` when decoding
+  Base64 directly from input
+ (reported by @ubeddulla)
+ (fix by @ubeddulla)
+#1800: Don't read past end of `byte[]` in `ByteSourceJsonBootstrapper`
+ (contributed by @ubeddulla)
+#1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for deferred
+  floating-point value
+ (contributed by @vera-rubin)
+#1815: Stale `BigDecimal` from previous token returned by `getBigIntegerValue()`
+  after `getNumberType()`
+ (fix by @cowtowncoder)
+
+2.22.4 (17-Oct-2026)
+
+#1683: JSON`\uXXXX` escape accepts lone surrogates in field names for
+  `ReaderBasedJsonParser`
+ (contributed by @elang2)
+#1730: Make `FilteringGeneratorDelegate` handle `writeEmbeddedObject()`,
+  typed `writeArray()` and raw/binary values consistently
+ (fix by @pjfanning)
+#1742: Non-blocking parser returns `NOT_AVAILABLE` but does not resume when
+  a feed ends inside an escaped surrogate pair in a property name
+ (reported by @DRMacIver)
+ (fix by @pjfanning)
+#1744: `UTF8DataInputJsonParser` fails on JSON-escaped surrogate pairs in
+  property names
+ (fix by @pjfanning)
+#1746: Non-blocking parser rejects leading-decimal-point numbers after `,` or `:`
+  with `ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS`
+ (fix by @pjfanning)
+#1750: `ALLOW_UNESCAPED_CONTROL_CHARS` ignored for single-quoted string values
+  in UTF-8 byte parsers
+ (fix by @pjfanning)
+#1756: Non-blocking parser does not decode multi-byte UTF-8 character after
+  backslash escape
+ (contributed by @ItsDeadlyProgrammer)
+
+2.22.3 (21-Sep-2026)
 
 #1649: Optimize `NumberInput.looksLikeValidNumber` [CVE-2026-89407]
  (fix by @cowtowncoder, w/ Claude code)
@@ -31,6 +132,10 @@ a pure JSON library.
  (fix by @kalayciburak)
 #1698: `UTF8DataInputJsonParser` does not honor `maxErrorTokenLength`
   when reporting an unrecognized token [CVE-2026-89425]
+ (fix by @pjfanning)
+#1713: `UTF32Reader` corrupts or drops the low surrogate when a supplementary
+  character splits across a `read()` boundary
+ (reported by @youdie006)
  (fix by @pjfanning)
 
 2.22.2 (16-Aug-2026)
@@ -48,7 +153,59 @@ a pure JSON library.
 
 No changes since 2.21
 
-2.21.7 (not yet released)
+2.21.10 (12-Dec-2026)
+
+#1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
+ [CVE-2026-142547]
+ (contributed by @pjfanning)
+
+2.21.9 (24-Nov-2026)
+
+#1792: Validate final string length against `StreamReadConstraints.maxStringLength`
+  before writing string values through `JsonParser.getText(Writer)`
+ (reported by @Dongnyoung)
+ (fix by @Dongnyoung)
+#1794: `maxStringLength` not enforced by `getBinaryValue()` when decoding
+  Base64 directly from input
+ (reported by @ubeddulla)
+ (fix by @ubeddulla)
+#1800: Don't read past end of `byte[]` in `ByteSourceJsonBootstrapper`
+ (contributed by @ubeddulla)
+#1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for deferred
+  floating-point value
+ (contributed by @vera-rubin)
+#1815: Stale `BigDecimal` from previous token returned by `getBigIntegerValue()`
+  after `getNumberType()`
+ (fix by @cowtowncoder)
+#1835: Don't merge symbol table that failed on hash collisions into root table
+ (contributed by @ubeddulla)
+
+2.21.8 (17-Oct-2026)
+
+#1683: JSON`\uXXXX` escape accepts lone surrogates in field names for
+  `ReaderBasedJsonParser`
+ (contributed by @elang2)
+#1730: Make `FilteringGeneratorDelegate` handle `writeEmbeddedObject()`,
+  typed `writeArray()` and raw/binary values consistently
+ (fix by @pjfanning)
+#1742: Non-blocking parser returns `NOT_AVAILABLE` but does not resume when
+  a feed ends inside an escaped surrogate pair in a property name
+ (reported by @DRMacIver)
+ (fix by @pjfanning)
+#1744: `UTF8DataInputJsonParser` fails on JSON-escaped surrogate pairs in
+  property names
+ (fix by @pjfanning)
+#1746: Non-blocking parser rejects leading-decimal-point numbers after `,` or `:`
+  with `ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS`
+ (fix by @pjfanning)
+#1750: `ALLOW_UNESCAPED_CONTROL_CHARS` ignored for single-quoted string values
+  in UTF-8 byte parsers
+ (fix by @pjfanning)
+#1756: Non-blocking parser does not decode multi-byte UTF-8 character after
+  backslash escape
+ (contributed by @ItsDeadlyProgrammer)
+
+2.21.7 (21-Sep-2026)
 
 #1649: Optimize `NumberInput.looksLikeValidNumber` [CVE-2026-89407]
  (fix by @cowtowncoder, w/ Claude code)
@@ -58,6 +215,10 @@ No changes since 2.21
  (fix by @kalayciburak)
 #1698: `UTF8DataInputJsonParser` does not honor `maxErrorTokenLength`
   when reporting an unrecognized token [CVE-2026-89425]
+ (fix by @pjfanning)
+#1713: `UTF32Reader` corrupts or drops the low surrogate when a supplementary
+  character splits across a `read()` boundary
+ (reported by @youdie006)
  (fix by @pjfanning)
 
 2.21.6 (14-Aug-2026)
@@ -201,7 +362,22 @@ No changes since 2.19.1
  (requested by Ilenia S)
  (fixed by @pjfanning)
 
-2.18.11 (not yet released)
+2.18.13 (12-Dec-2026)
+
+#1792: Validate final string length against `StreamReadConstraints.maxStringLength`
+  before writing string values through `JsonParser.getText(Writer)`
+ (reported by @Dongnyoung)
+ (fix by @Dongnyoung)
+#1794: `maxStringLength` not enforced by `getBinaryValue()` when decoding
+  Base64 directly from input
+ (reported by @ubeddulla)
+ (fix by @ubeddulla)
+
+2.18.12 (17-Oct-2026)
+
+No changes since 2.18.11
+
+2.18.11 (20-Sep-2026)
 
 #1649: Optimize `NumberInput.looksLikeValidNumber` [CVE-2026-89407]
  (fix by @cowtowncoder, w/ Claude code)

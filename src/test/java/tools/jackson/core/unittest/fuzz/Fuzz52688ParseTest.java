@@ -9,7 +9,6 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.exc.StreamReadException;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.unittest.testutil.ThrottledInputStream;
 
@@ -20,8 +19,6 @@ import static org.junit.jupiter.api.Assertions.fail;
 // (reported as [core#834]
 class Fuzz52688ParseTest extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
-
     private final static BigInteger BIG_NUMBER = new BigInteger("3222"
             +"2222"
             +"2222"
@@ -41,21 +38,9 @@ class Fuzz52688ParseTest extends JacksonCoreTestBase
                 0x32
         };
 
-        try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(),
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(),
                 new ByteArrayInputStream(DOC))) {
-            assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(BIG_NUMBER, p.getBigIntegerValue());
-            assertEquals(1, p.currentLocation().getLineNr());
-
-            // and now we should fail for the weird character
-            try {
-                JsonToken t = p.nextToken();
-                fail("Should not pass, next token = "+t);
-            } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character");
-                assertEquals(2, p.currentLocation().getLineNr());
-                assertEquals(2, e.getLocation().getLineNr());
-            }
+            _verifyBigNumberThenFail(p);
         }
     }
 
@@ -73,22 +58,26 @@ class Fuzz52688ParseTest extends JacksonCoreTestBase
         };
 
         // Try to force buffer condition
-        try (ThrottledInputStream in = new ThrottledInputStream(DOC, 1)) {
-            try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), in)) {
-                assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(BIG_NUMBER, p.getBigIntegerValue());
-                assertEquals(1, p.currentLocation().getLineNr());
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(),
+                new ThrottledInputStream(DOC, 1))) {
+            _verifyBigNumberThenFail(p);
+        }
+    }
 
-                // and now we should fail for the weird character
-                try {
-                    JsonToken t = p.nextToken();
-                    fail("Should not pass, next token = "+t);
-                } catch (StreamReadException e) {
-                    verifyException(e, "Unexpected character");
-                    assertEquals(2, p.currentLocation().getLineNr());
-                    assertEquals(2, e.getLocation().getLineNr());
-                }
-            }
+    private void _verifyBigNumberThenFail(JsonParser p)
+    {
+        assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        assertEquals(BIG_NUMBER, p.getBigIntegerValue());
+        assertEquals(1, p.currentLocation().getLineNr());
+
+        // and now we should fail for the weird character
+        try {
+            JsonToken t = p.nextToken();
+            fail("Should not pass, next token = "+t);
+        } catch (StreamReadException e) {
+            verifyException(e, "Unexpected character");
+            assertEquals(2, p.currentLocation().getLineNr());
+            assertEquals(2, e.getLocation().getLineNr());
         }
     }
 }

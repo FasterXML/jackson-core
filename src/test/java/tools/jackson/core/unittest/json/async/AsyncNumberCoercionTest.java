@@ -3,6 +3,7 @@ package tools.jackson.core.unittest.json.async;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 class AsyncNumberCoercionTest extends AsyncTestBase
 {
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
 
     /*
     /**********************************************************
@@ -71,84 +72,39 @@ class AsyncNumberCoercionTest extends AsyncTestBase
     {
         // long -> error
         long big = 1L + Integer.MAX_VALUE;
-        try (AsyncReaderWrapper p = createParser(String.valueOf(big))) {
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(big, p.getLongValue());
-            try {
-                p.getIntValue();
-                fail("Should not pass");
-            } catch (InputCoercionException e) {
-                verifyException(e, "out of range of `int`");
-                assertEquals(JsonToken.VALUE_NUMBER_INT, e.getInputType());
-                assertEquals(Integer.TYPE, e.getTargetType());
-            }
-        }
-
+        _verifyIntOutOfRange(String.valueOf(big), JsonToken.VALUE_NUMBER_INT,
+                p -> assertEquals(big, p.getLongValue()));
         long small = -1L + Integer.MIN_VALUE;
-        try (AsyncReaderWrapper p = createParser(String.valueOf(small))) {
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+        _verifyIntOutOfRange(String.valueOf(small), JsonToken.VALUE_NUMBER_INT, p -> {
             assertEquals(Long.valueOf(small), p.getNumberValue());
             assertEquals(small, p.getLongValue());
-            try {
-                p.getIntValue();
-                fail("Should not pass");
-            } catch (InputCoercionException e) {
-                verifyException(e, "out of range of `int`");
-                assertEquals(JsonToken.VALUE_NUMBER_INT, e.getInputType());
-                assertEquals(Integer.TYPE, e.getTargetType());
-            }
-        }
+        });
 
         // double -> error
-        try (AsyncReaderWrapper p = createParser(String.valueOf(big)+".0")) {
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals((double) big, p.getDoubleValue());
-            try {
-                p.getIntValue();
-                fail("Should not pass");
-            } catch (InputCoercionException e) {
-                verifyException(e, "out of range of `int`");
-                assertEquals(JsonToken.VALUE_NUMBER_FLOAT, e.getInputType());
-                assertEquals(Integer.TYPE, e.getTargetType());
-            }
-        }
-
-        try (AsyncReaderWrapper p = createParser(String.valueOf(small)+".0")) {
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals((double) small, p.getDoubleValue());
-            try {
-                p.getIntValue();
-                fail("Should not pass");
-            } catch (InputCoercionException e) {
-                verifyException(e, "out of range of `int`");
-                assertEquals(JsonToken.VALUE_NUMBER_FLOAT, e.getInputType());
-                assertEquals(Integer.TYPE, e.getTargetType());
-            }
-        }
+        _verifyIntOutOfRange(big+".0", JsonToken.VALUE_NUMBER_FLOAT,
+                p -> assertEquals((double) big, p.getDoubleValue()));
+        _verifyIntOutOfRange(small+".0", JsonToken.VALUE_NUMBER_FLOAT,
+                p -> assertEquals((double) small, p.getDoubleValue()));
 
         // BigInteger -> error
-        try (AsyncReaderWrapper p = createParser(String.valueOf(big))) {
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(BigInteger.valueOf(big), p.getBigIntegerValue());
-            try {
-                p.getIntValue();
-                fail("Should not pass");
-            } catch (InputCoercionException e) {
-                verifyException(e, "out of range of `int`");
-                assertEquals(JsonToken.VALUE_NUMBER_INT, e.getInputType());
-                assertEquals(Integer.TYPE, e.getTargetType());
-            }
-        }
+        _verifyIntOutOfRange(String.valueOf(big), JsonToken.VALUE_NUMBER_INT,
+                p -> assertEquals(BigInteger.valueOf(big), p.getBigIntegerValue()));
+        _verifyIntOutOfRange(String.valueOf(small), JsonToken.VALUE_NUMBER_INT,
+                p -> assertEquals(BigInteger.valueOf(small), p.getBigIntegerValue()));
+    }
 
-        try (AsyncReaderWrapper p = createParser(String.valueOf(small))) {
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(BigInteger.valueOf(small), p.getBigIntegerValue());
+    private void _verifyIntOutOfRange(String doc, JsonToken expToken,
+            Consumer<AsyncReaderWrapper> before) throws Exception
+    {
+        try (AsyncReaderWrapper p = createParser(doc)) {
+            assertToken(expToken, p.nextToken());
+            before.accept(p);
             try {
                 p.getIntValue();
                 fail("Should not pass");
             } catch (InputCoercionException e) {
                 verifyException(e, "out of range of `int`");
-                assertEquals(JsonToken.VALUE_NUMBER_INT, e.getInputType());
+                assertEquals(expToken, e.getInputType());
                 assertEquals(Integer.TYPE, e.getTargetType());
             }
         }

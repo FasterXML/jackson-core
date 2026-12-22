@@ -20,15 +20,11 @@ class Fuzz51806JsonPointerParse818Test extends JacksonCoreTestBase
 
     // Verify that a very deep/long (by number of segments) JsonPointer
     // may still be parsed ok, for "simple" case (no quoted chars)
+    // ... with and without quoted chars
     @Test
-    void jsonPointerParseTailSimple()
+    void jsonPointerParseTail()
     {
         _testJsonPointer(_generatePath(TOO_DEEP_PATH, false));
-    }
-
-    @Test
-    void jsonPointerParseTailWithQuoted()
-    {
         _testJsonPointer(_generatePath(TOO_DEEP_PATH, true));
     }
 
@@ -39,15 +35,18 @@ class Fuzz51806JsonPointerParse818Test extends JacksonCoreTestBase
         // But also verify it didn't change
         assertEquals(pathExpr, p.toString());
 
-        // And then verify segment by segment, easiest way is to
-        // check that tail segment is proper substring
+        // And then verify segment count, and (sampled, since each `toString()`
+        // is O(length)) that tail is proper substring
         JsonPointer curr = p;
-
+        int count = 0;
         while ((curr = curr.tail()) != null) {
-            String act = curr.toString();
-            String exp = pathExpr.substring(pathExpr.length() - act.length());
-            assertEquals(exp, act);
+            if ((++count % 97) == 0 || curr.matches()) {
+                String act = curr.toString();
+                String exp = pathExpr.substring(pathExpr.length() - act.length());
+                assertEquals(exp, act);
+            }
         }
+        assertEquals(TOO_DEEP_PATH, count);
     }
 
     private String _generatePath(int depth, boolean escaped) {

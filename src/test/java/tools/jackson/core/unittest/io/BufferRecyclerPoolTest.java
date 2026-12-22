@@ -25,28 +25,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class BufferRecyclerPoolTest extends JacksonCoreTestBase
 {
     @Test
-    void noOp() throws Exception {
+    void poolImplementations() throws Exception {
         // no-op pool doesn't actually pool anything, so avoid checking it
         checkBufferRecyclerPoolImpl(JsonRecyclerPools.nonRecyclingPool(), false, true);
-    }
-
-    @Test
-    void threadLocal() throws Exception {
         checkBufferRecyclerPoolImpl(JsonRecyclerPools.threadLocalPool(), true, false);
-    }
-
-    @Test
-    void concurrentDequeue() throws Exception {
         checkBufferRecyclerPoolImpl(JsonRecyclerPools.newConcurrentDequePool(), true, true);
-    }
-
-    @Test
-    void bounded() throws Exception {
         checkBufferRecyclerPoolImpl(JsonRecyclerPools.newBoundedPool(1), true, true);
+        checkBufferRecyclerPoolImpl(JsonRecyclerPools.newStripedArrayPool(4), true, true);
+        // clear() returns false: the platform-thread leave-in instances cannot
+        // be dropped (same as the ThreadLocal pool)
+        checkBufferRecyclerPoolImpl(JsonRecyclerPools.newHybridPool(4), true, false);
+        // and custom ("plugged") implementation
+        checkBufferRecyclerPoolImpl(new TestPool(), true, true);
     }
 
     @Test
-    void boundedPoolDoesNotExceedCapacity() {
+    void boundedPoolCapacityAndClear() {
         RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(2);
 
         BufferRecycler br1 = pool.acquireAndLinkPooled();
@@ -57,21 +51,10 @@ class BufferRecyclerPoolTest extends JacksonCoreTestBase
         br2.releaseToPool();
         br3.releaseToPool();
 
-        assertEquals(2, pool.pooledCount());
-    }
-
-    @Test
-    void boundedPoolClearDropsRetainedRecyclers() {
-        RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(2);
-
-        BufferRecycler br1 = pool.acquireAndLinkPooled();
-        BufferRecycler br2 = pool.acquireAndLinkPooled();
-
-        br1.releaseToPool();
-        br2.releaseToPool();
-
+        // Does not exceed capacity
         assertEquals(2, pool.pooledCount());
 
+        // and clear() drops retained recyclers
         assertTrue(pool.clear());
         assertEquals(0, pool.pooledCount());
     }
@@ -85,6 +68,20 @@ class BufferRecyclerPoolTest extends JacksonCoreTestBase
         recycler.releaseToPool();
 
         assertEquals(1, pool.pooledCount());
+    }
+
+    // An instance from acquireAndLinkPooled() is released with releaseToPool(),
+    // which unlinks it; releasePooled() leaves it linked, so the next acquire fails
+    @Test
+    void linkedRecyclerMustBeReleasedWithReleaseToPool() {
+        RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(1);
+
+        BufferRecycler br = pool.acquireAndLinkPooled();
+        br.releaseToPool();
+        assertSame(br, pool.acquireAndLinkPooled());
+
+        pool.releasePooled(br);
+        assertThrows(IllegalStateException.class, pool::acquireAndLinkPooled);
     }
 
     // NOTE: parser/generator close() releasing the recycler exactly once is covered
@@ -149,11 +146,6 @@ class BufferRecyclerPoolTest extends JacksonCoreTestBase
         int pooled = pool.pooledCount();
         assertTrue(pooled > 0 && pooled <= capacity,
                 "Unexpected pooledCount(): "+pooled);
-    }
-
-    @Test
-    void pluggingPool() throws Exception {
-        checkBufferRecyclerPoolImpl(new TestPool(), true, true);
     }
 
     private void checkBufferRecyclerPoolImpl(RecyclerPool<BufferRecycler> pool,

@@ -8,7 +8,6 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonPointer;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -16,59 +15,43 @@ import static org.junit.jupiter.api.Assertions.*;
 // Tests for [core#1637]: `JsonPointer.startsWith(JsonPointer)`
 class JsonPointerStartsWithTest extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
-
     @Test
-    void startsWithEmpty() {
+    void startsWithEmptyOrNull() {
         JsonPointer ptr = JsonPointer.compile("/a/b/c");
         assertTrue(ptr.startsWith(JsonPointer.empty()), "Any pointer should start with the empty pointer");
         assertTrue(JsonPointer.empty().startsWith(JsonPointer.empty()), "Empty pointer should start with empty pointer");
-    }
-
-    @Test
-    void startsWithNull() {
-        JsonPointer ptr = JsonPointer.compile("/a/b/c");
         assertFalse(ptr.startsWith(null), "Should return false for null input");
     }
 
     @ParameterizedTest
     @CsvSource({
-        "/a/b/c, /a",
-        "/a/b/c, /a/b",
-        "/a/b/c, /a/b/c",
-        "/1/2/3, /1",
-        "/1/2/3, /1/2",
-        "/prop/0/leaf, /prop/0",
-        "/~1slash/~0tilde, /~1slash"
-    })
-    void startsWithValidPrefix(String full, String prefix) {
-        JsonPointer fullPtr = JsonPointer.compile(full);
-        JsonPointer prefixPtr = JsonPointer.compile(prefix);
-        assertTrue(fullPtr.startsWith(prefixPtr),
-            String.format("Pointer '%s' should start with '%s'", full, prefix));
-    }
+        "/a/b/c, /a, true",
+        "/a/b/c, /a/b, true",
+        "/a/b/c, /a/b/c, true",
+        "/1/2/3, /1, true",
+        "/1/2/3, /1/2, true",
+        "/prop/0/leaf, /prop/0, true",
+        "/~1slash/~0tilde, /~1slash, true",
 
-    @ParameterizedTest
-    @CsvSource({
-        "/a/b/c, /b",
-        "/a/b/c, /a/c",
-        "/a/b/c, /a/b/c/d",
-        "/1/2/3, /2",
-        "/1/2/3, /1/3",
-        "/1/2/3, /1/2/3/4",
-        "/prop/0, /prop/1",
-        "/a, /b",
+        "/a/b/c, /b, false",
+        "/a/b/c, /a/c, false",
+        // Longer prefix never matches
+        "/a/b/c, /a/b/c/d, false",
+        "/a/b, /a/b/c, false",
+        "/1/2/3, /2, false",
+        "/1/2/3, /1/3, false",
+        "/1/2/3, /1/2/3/4, false",
+        "/prop/0, /prop/1, false",
+        "/a, /b, false",
         // Matching is by segment, not by raw String prefix:
-        "/abc, /ab",
-        "/abc/d, /ab",
-        "/abc/d, /abc/d/e",
-        "/12/3, /1"
+        "/abc, /ab, false",
+        "/abc/d, /ab, false",
+        "/abc/d, /abc/d/e, false",
+        "/12/3, /1, false"
     })
-    void startsWithInvalidPrefix(String full, String prefix) {
-        JsonPointer fullPtr = JsonPointer.compile(full);
-        JsonPointer prefixPtr = JsonPointer.compile(prefix);
-        assertFalse(fullPtr.startsWith(prefixPtr),
-            String.format("Pointer '%s' should NOT start with '%s'", full, prefix));
+    void startsWithPrefix(String full, String prefix, boolean expected) {
+        assertEquals(expected, JsonPointer.compile(full).startsWith(JsonPointer.compile(prefix)),
+            String.format("Pointer '%s' startsWith '%s'", full, prefix));
     }
 
     @Test
@@ -111,13 +94,6 @@ class JsonPointerStartsWithTest extends JacksonCoreTestBase
 
         assertTrue(propPtr.startsWith(JsonPointer.compile("/00")));
         assertFalse(propPtr.startsWith(JsonPointer.compile("/0")));
-    }
-
-    @Test
-    void startsWithLongerPrefix() {
-        JsonPointer ptr = JsonPointer.compile("/a/b");
-        JsonPointer longer = JsonPointer.compile("/a/b/c");
-        assertFalse(ptr.startsWith(longer), "Pointer should not start with a longer pointer");
     }
 
     // [core#788]: empty String ("") is a valid property name, distinct from EMPTY pointer
@@ -172,7 +148,7 @@ class JsonPointerStartsWithTest extends JacksonCoreTestBase
     {
         final String DOC = a2q("{'ob':{'array':[1,{'leaf':true}]}}");
 
-        try (JsonParser p = JSON_F.createParser(ObjectReadContext.empty(), DOC)) {
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), DOC)) {
             while (p.nextToken() != null) {
                 if (p.currentToken() == JsonToken.VALUE_TRUE) {
                     break;

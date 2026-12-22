@@ -8,7 +8,6 @@ import tools.jackson.core.*;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.io.CharacterEscapes;
 import tools.jackson.core.json.JsonFactory;
-import tools.jackson.core.json.JsonFactoryBuilder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -45,8 +44,6 @@ class TestCharEscaping
     /**********************************************************
       */
 
-    private final static JsonFactory JSON_F = new JsonFactory();
-
     @Test
     void missingEscaping() throws Exception {
         for (int mode : ALL_MODES) {
@@ -61,7 +58,7 @@ class TestCharEscaping
         final String DOC = "["
             +"\"Linefeed: \n.\""
             +"]";
-        JsonParser jp = createParser(JSON_F, readMode, DOC);
+        JsonParser jp = createParser(readMode, DOC);
         assertToken(JsonToken.START_ARRAY, jp.nextToken());
         try {
             // This may or may not trigger exception
@@ -79,43 +76,27 @@ class TestCharEscaping
     @Test
     void simpleEscaping() throws Exception {
         for (int mode : ALL_MODES) {
-            _testSimpleEscaping(mode);
+            _testSimpleEscaping(mode, "[\"LF=\\n\"]", "LF=\n");
+            // Note: must split Strings, so that javac won't try to handle
+            // escape and inline null char
+            _testSimpleEscaping(mode, "[\"NULL:\\u0000!\"]", "NULL:\0!");
+            // Then just a single char escaping
+            _testSimpleEscaping(mode, "[\"\\u0123\"]", "\u0123");
+            // And then double sequence
+            _testSimpleEscaping(mode, "[\"\\u0041\\u0043\"]", "AC");
+            // Decoder must not allow 8-digit escapes (non-BMP characters must be
+            // escaped using two 4-digit sequences)
+            _testSimpleEscaping(mode, "[\"\\u00411234\"]", "A1234");
         }
     }
 
-    private void _testSimpleEscaping(int readMode) throws Exception
+    private void _testSimpleEscaping(int readMode, String doc, String exp) throws Exception
     {
-        String DOC = "["
-            +"\"LF=\\n\""
-            +"]";
-
-        JsonParser jp = createParser(JSON_F, readMode, DOC);
-        assertToken(JsonToken.START_ARRAY, jp.nextToken());
-        assertToken(JsonToken.VALUE_STRING, jp.nextToken());
-        assertEquals("LF=\n", jp.getString());
-        jp.close();
-
-        // Note: must split Strings, so that javac won't try to handle
-        // escape and inline null char
-        jp = createParser(JSON_F, readMode, "[\"NULL:\\u0000!\"]");
-        assertToken(JsonToken.START_ARRAY, jp.nextToken());
-        assertToken(JsonToken.VALUE_STRING, jp.nextToken());
-        assertEquals("NULL:\0!", jp.getString());
-        jp.close();
-
-        // Then just a single char escaping
-        jp = createParser(JSON_F, readMode, "[\"\\u0123\"]");
-        assertToken(JsonToken.START_ARRAY, jp.nextToken());
-        assertToken(JsonToken.VALUE_STRING, jp.nextToken());
-        assertEquals("\u0123", jp.getString());
-        jp.close();
-
-        // And then double sequence
-        jp = createParser(JSON_F, readMode, "[\"\\u0041\\u0043\"]");
-        assertToken(JsonToken.START_ARRAY, jp.nextToken());
-        assertToken(JsonToken.VALUE_STRING, jp.nextToken());
-        assertEquals("AC", jp.getString());
-        jp.close();
+        JsonParser p = createParser(readMode, doc);
+        assertToken(JsonToken.START_ARRAY, p.nextToken());
+        assertToken(JsonToken.VALUE_STRING, p.nextToken());
+        assertEquals(exp, p.getString());
+        p.close();
     }
 
     @Test
@@ -133,7 +114,7 @@ class TestCharEscaping
             final String inputKey = q(base + "\\\"");
             final String expKey = base + "\"";
             // note: append spaces so there's no buffer boundary issue
-            JsonParser p = createParser(JSON_F, readMode, "{"+inputKey+" : 123456789}       ");
+            JsonParser p = createParser(readMode, "{"+inputKey+" : 123456789}       ");
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
             assertEquals(expKey, p.currentName());
@@ -156,7 +137,7 @@ class TestCharEscaping
     {
         // 2-char sequences not allowed:
         String DOC = "[\"\\u41=A\"]";
-        JsonParser jp = createParser(JSON_F, readMode, DOC);
+        JsonParser jp = createParser(readMode, DOC);
         assertToken(JsonToken.START_ARRAY, jp.nextToken());
         try {
             jp.nextToken();
@@ -168,32 +149,11 @@ class TestCharEscaping
         jp.close();
     }
 
-    /**
-     * Test to verify that decoder does not allow 8-digit escapes
-     * (non-BMP characters must be escaped using two 4-digit sequences)
-     */
-    @Test
-    void test8DigitSequence() throws Exception {
-        for (int mode : ALL_MODES) {
-            _test8DigitSequence(mode);
-        }
-    }
-
-    private void _test8DigitSequence(int readMode) throws Exception
-    {
-        String DOC = "[\"\\u00411234\"]";
-        JsonParser jp = createParser(JSON_F, readMode, DOC);
-        assertToken(JsonToken.START_ARRAY, jp.nextToken());
-        assertToken(JsonToken.VALUE_STRING, jp.nextToken());
-        assertEquals("A1234", jp.getString());
-        jp.close();
-    }
-
     // [jackson-core#116]
     @Test
     void escapesForCharArrays() throws Exception {
         StringWriter writer = new StringWriter();
-        JsonGenerator jgen = JSON_F.createGenerator(ObjectWriteContext.empty(), writer);
+        JsonGenerator jgen = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), writer);
         // must call #writeString(char[],int,int) and not #writeString(String)
         jgen.writeString(new char[] { '\0' }, 0, 1);
         jgen.close();
@@ -211,7 +171,7 @@ class TestCharEscaping
     private void _testInvalidEscape(int readMode) throws Exception
     {
         String DOC = q("\\u\u0080...");
-        JsonParser p = createParser(JSON_F, readMode, DOC);
+        JsonParser p = createParser(readMode, DOC);
         assertToken(JsonToken.VALUE_STRING, p.nextToken());
         // this is where we should get proper exception
         try {
@@ -225,30 +185,20 @@ class TestCharEscaping
 
     // [jackson-core#116]
     @Test
-    void escapeNonLatin1Chars() throws Exception {
-        _testEscapeNonLatin1ViaChars(false);
-    }
-
-    // [jackson-core#116]
-    @Test
-    void escapeNonLatin1Bytes() throws Exception {
-        _testEscapeNonLatin1ViaChars(true);
-    }
-
-    private void _testEscapeNonLatin1ViaChars(boolean useBytes) throws Exception {
+    void escapeNonLatin1() throws Exception {
         // NOTE! First one is outside latin-1, so escape; second one within, do NOT escape:
         final String VALUE_IN = "Line\u2028feed, \u00D6l!";
         final String VALUE_ESCAPED = "Line\\u2028feed, \u00D6l!";
-        final JsonFactory DEFAULT_F = new JsonFactory();
-
-        // First: with default settings, no auto-escaping
-        _testEscapeNonLatin1(DEFAULT_F, VALUE_IN, VALUE_IN, useBytes); // char
-
-        // Second: with escaping beyond Latin-1 range
-        final JsonFactory latinF = ((JsonFactoryBuilder)JsonFactory.builder())
+        final JsonFactory latinF = JsonFactory.builder()
                 .highestNonEscapedChar(255)
                 .build();
-        _testEscapeNonLatin1(latinF, VALUE_IN, VALUE_ESCAPED, useBytes);
+
+        for (boolean useBytes : new boolean[] { false, true }) {
+            // First: with default settings, no auto-escaping
+            _testEscapeNonLatin1(JSON_FACTORY, VALUE_IN, VALUE_IN, useBytes);
+            // Second: with escaping beyond Latin-1 range
+            _testEscapeNonLatin1(latinF, VALUE_IN, VALUE_ESCAPED, useBytes);
+        }
     }
 
     private void _testEscapeNonLatin1(JsonFactory f, String valueIn, String expEncoded,

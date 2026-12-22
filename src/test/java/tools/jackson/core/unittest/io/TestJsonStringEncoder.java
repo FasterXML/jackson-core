@@ -6,9 +6,7 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonGenerator;
-import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.io.JsonStringEncoder;
-import tools.jackson.core.json.JsonFactory;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -19,88 +17,47 @@ class TestJsonStringEncoder
     @Test
     void quoteAsString() throws Exception
     {
-        JsonStringEncoder encoder = new JsonStringEncoder();
-        char[] result = encoder.quoteAsCharArray("foobar");
-        assertArrayEquals("foobar".toCharArray(), result);
-        result = encoder.quoteAsCharArray("\"x\"");
-        assertArrayEquals("\\\"x\\\"".toCharArray(), result);
+        _verifyQuoting("foobar", "foobar");
+        _verifyQuoting("\"x\"", "\\\"x\\\"");
+        // For [JACKSON-853]
+        _verifyQuoting("\"".repeat(1111), "\\\"".repeat(1111));
+        // [JACKSON-884]
+        _verifyQuoting(new String(new char[] { 0, 1, 2, 3, 4 }),
+                "\\u0000\\u0001\\u0002\\u0003\\u0004");
     }
 
-    @Test
-    void quoteCharSequenceAsString() throws Exception
+    // Verify both String-to-char[] and CharSequence-to-StringBuilder variants
+    private void _verifyQuoting(String input, String exp)
     {
+        assertEquals(exp, new String(JsonStringEncoder.getInstance().quoteAsCharArray(input)));
         StringBuilder output = new StringBuilder();
-        StringBuilder builder = new StringBuilder();
-        builder.append("foobar");
-        JsonStringEncoder.getInstance().quoteAsString(builder, output);
-        assertEquals("foobar", output.toString());
-        builder.setLength(0);
-        output.setLength(0);
-        builder.append("\"x\"");
-        JsonStringEncoder.getInstance().quoteAsString(builder, output);
-        assertEquals("\\\"x\\\"", output.toString());
-    }
-
-    // For [JACKSON-853]
-    @Test
-    void quoteLongAsString() throws Exception
-    {
-        JsonStringEncoder encoder = new JsonStringEncoder();
-        StringBuilder sb = new StringBuilder();
-        StringBuilder sb2 = new StringBuilder();
-        for (int i = 0; i < 1111; ++i) {
-            sb.append('"');
-            sb2.append("\\\"");
-        }
-        String input = sb.toString();
-        String exp = sb2.toString();
-        char[] result = encoder.quoteAsCharArray(input);
-        assertEquals(2*input.length(), result.length);
-        assertEquals(exp, new String(result));
-
-    }
-
-    @Test
-    void quoteLongCharSequenceAsString() throws Exception
-    {
-        StringBuilder output = new StringBuilder();
-        StringBuilder input = new StringBuilder();
-        StringBuilder sb2 = new StringBuilder();
-        for (int i = 0; i < 1111; ++i) {
-            input.append('"');
-            sb2.append("\\\"");
-        }
-        String exp = sb2.toString();
-        JsonStringEncoder.getInstance().quoteAsString(input, output);
-        assertEquals(2*input.length(), output.length());
+        JsonStringEncoder.getInstance().quoteAsString(new StringBuilder(input), output);
         assertEquals(exp, output.toString());
-
     }
 
     @Test
     void quoteAsUTF8() throws Exception
     {
         // In this case, let's actually use existing JsonGenerator to produce expected values
-        JsonFactory f = new JsonFactory();
         JsonStringEncoder encoder = new JsonStringEncoder();
         for (int length : new int[] {
                 5, 19, 200, 7000, 21000, 37000
             }) {
-            _quoteAsUTF8(f, encoder, length);
+            _quoteAsUTF8(encoder, length);
         }
     }
 
-    private void _quoteAsUTF8(JsonFactory f, JsonStringEncoder encoder, int length) throws Exception
+    private void _quoteAsUTF8(JsonStringEncoder encoder, int length) throws Exception
     {
         String str = generateRandom(length);
         StringWriter sw = new StringWriter(length*2);
-        try (JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), sw)) {
+        try (JsonGenerator g = createGenerator(sw)) {
             g.writeString(str);
         }
         String encoded = sw.toString();
         // ok, except need to remove surrounding quotes
         encoded = encoded.substring(1, encoded.length() - 1);
-        byte[] expected = encoded.getBytes("UTF-8");
+        byte[] expected = utf8Bytes(encoded);
         byte[] actual = encoder.quoteAsUTF8(str);
         assertArrayEquals(expected, actual,
                 "For content length "+length);
@@ -117,7 +74,7 @@ class TestJsonStringEncoder
                 generateRandom(39000)
         };
         for (String str : strings) {
-            assertArrayEquals(str.getBytes("UTF-8"), encoder.encodeAsUTF8(str));
+            assertArrayEquals(utf8Bytes(str), encoder.encodeAsUTF8(str));
         }
     }
 

@@ -133,6 +133,14 @@ public class StreamReadConstraints
         /**
          * Sets the maximum nesting depth. The depth is a count of objects and arrays that have not
          * been closed, `{` and `[` respectively.
+         *<p>
+         * NOTE: the default limit ({@link StreamReadConstraints#DEFAULT_MAX_DEPTH}) assumes
+         * default JVM thread stack sizes. Data-binding (like {@code jackson-databind})
+         * typically recurses once per nesting level, using more stack per level than
+         * the parser itself does.
+         * Applications that read content on threads with reduced stack sizes
+         * (for example, {@code -Xss256k}) should lower this limit (for example, to 200),
+         * so that it is reached before a {@link StackOverflowError} occurs.
          *
          * @param maxNestingDepth the maximum depth
          *
@@ -432,6 +440,21 @@ public class StreamReadConstraints
         return _maxNameLen;
     }
 
+    /**
+     * Accessor for maximum magnitude (absolute value) of {@link java.math.BigDecimal}
+     * scale that may be converted to {@link java.math.BigInteger}:
+     * see {@link #validateBigIntegerScale(int)} for details.
+     *<p>
+     * Note: unlike other limits, this one is not configurable (yet).
+     *
+     * @return Maximum allowed scale magnitude
+     *
+     * @since 3.3
+     */
+    public int getMaxBigIntegerScale() {
+        return MAX_BIGINT_SCALE_MAGNITUDE;
+    }
+
     /*
     /**********************************************************************
     /* Convenience methods for validation, document limits
@@ -627,10 +650,10 @@ public class StreamReadConstraints
      */
 
     /**
-     * Convenience method that can be used to verify that a conversion to
-     * {@link java.math.BigInteger}
-     * {@link StreamConstraintsException}
-     * is thrown.
+     * Convenience method that can be used to verify that the scale of a
+     * {@link java.math.BigDecimal} to convert to {@link java.math.BigInteger}
+     * does not exceed the maximum magnitude specified by this constraints
+     * object: if it does, a {@link StreamConstraintsException} is thrown.
      *
      * @param scale Scale (possibly negative) of {@link java.math.BigDecimal} to convert
      *
@@ -639,13 +662,16 @@ public class StreamReadConstraints
      */
     public void validateBigIntegerScale(int scale) throws StreamConstraintsException
     {
-        final int absScale = Math.abs(scale);
-        final int limit = MAX_BIGINT_SCALE_MAGNITUDE;
+        // 15-Sep-2026, tatu: [core#1715] Widen to `long`: `Math.abs(Integer.MIN_VALUE)`
+        //    is itself negative, and would slip past the check below
+        final long absScale = Math.abs((long) scale);
+        final int limit = getMaxBigIntegerScale();
 
         if (absScale > limit) {
             throw _constructException(
-                    "BigDecimal scale (%d) magnitude exceeds the maximum allowed (%d)",
-                    scale, limit);
+                    "BigDecimal scale (%d) magnitude exceeds the maximum allowed (%d, from %s)",
+                    scale, limit,
+                    _constrainRef("getMaxBigIntegerScale"));
         }
     }
 

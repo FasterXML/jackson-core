@@ -397,7 +397,9 @@ public class ByteQuadsCanonicalizer
     {
         // we will try to merge if child table has new entries
         // 28-Jul-2019, tatu: From [core#548]: do not share if immediate rehash needed
-        if ((_parent != null) && maybeDirty()) {
+        // 18-Nov-2026, ubeddulla: nor if spill-over area is full (failed due to hash collisions),
+        //   as all later child tables would inherit it
+        if ((_parent != null) && maybeDirty() && !_spilloverFull()) {
             _parent.mergeChild(_parentTableInfo, new TableInfo(this));
             // Let's also mark this instance as dirty, so that just in
             // case release was too early, there's no corruption of possibly shared data.
@@ -1051,23 +1053,21 @@ public class ByteQuadsCanonicalizer
 
         // and if even tertiary full, append at the end of spill area
         offset = _spilloverEnd;
-        _spilloverEnd += 4;
 
 //System.err.printf(" SPIll-over at x%X; start x%X; end x%X, hash %X\n", offset, _spilloverStart(), _hashArea.length, (hash & 0x7F));
 
         // one caveat: in the unlikely event if spill-over filling up,
         // check if that could be considered a DoS attack; handle appropriately
         // (NOTE: approximate for now; we could verify details if that becomes necessary)
-        /* 31-Jul-2015, tatu: Note that spillover area does NOT end at end of array,
-         *   since "long names" area follows. Instead, need to calculate from hash size.
-         */
-        final int end = (_hashSize << 3);
-        if (_spilloverEnd >= end) {
+        // 18-Nov-2026, ubeddulla: Do not advance `_spilloverEnd` past the end when failing,
+        //   to keep table state consistent (release() also skips merging tables this full)
+        if (_spilloverFull()) {
             if (_failOnDoS) {
                 _reportTooManyCollisions();
             }
             return _resizeAndFindOffsetForAdd(hash);
         }
+        _spilloverEnd = offset + 4;
         return offset;
     }
 
@@ -1161,6 +1161,10 @@ public class ByteQuadsCanonicalizer
     private final static int MULT2 = 65599;
     private final static int MULT3 = 31;
 
+    // Multipliers for mixing quads past first 3 (constants from Murmur3)
+    private final static int TAIL_MULT1 = 0xcc9e2d51;
+    private final static int TAIL_MULT2 = 0x1b873593;
+
     public int calcHash(int q1)
     {
         int hash = q1 ^ _seed;
@@ -1218,6 +1222,17 @@ public class ByteQuadsCanonicalizer
      */
     public int calcHash(int[] q, int qlen)
     {
+        return _calcLongNameHash(q, qlen, _seed);
+    }
+
+    /**
+     * Hash for names of 4 or more quads: shared with {@link BinaryNameMatcher}
+     * (which has no seed and passes 0).
+     *
+     * @since 3.1.10
+     */
+    static int _calcLongNameHash(int[] q, int qlen, int seed)
+    {
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
@@ -1226,7 +1241,7 @@ public class ByteQuadsCanonicalizer
          * add seed bit later in the game, and switch plus/xor around,
          * use different shift lengths.
          */
-        int hash = q[0] ^ _seed;
+        int hash = q[0] ^ seed;
         hash += (hash >>> 9);
         hash += q[1];
         hash += (hash >>> 15);
@@ -1234,10 +1249,14 @@ public class ByteQuadsCanonicalizer
         hash ^= q[2];
         hash += (hash >>> 4);
 
+        // 29-Nov-2026: [core#1840] mix tail quads into (seed-dependent) state
+        //   non-linearly: with plain (or weighted) sum, tail contribution was
+        //   independent of seed, so same names would collide for every seed.
         for (int i = 3; i < qlen; ++i) {
-            int next = q[i];
-            next = next ^ (next >> 21);
-            hash += next;
+            hash ^= q[i];
+            hash *= TAIL_MULT1;
+            hash = Integer.rotateLeft(hash, 15);
+            hash *= TAIL_MULT2;
         }
         hash *= MULT2;
 
@@ -1363,6 +1382,19 @@ public class ByteQuadsCanonicalizer
         // So basically multiply by 7
         int offset = _hashSize;
         return (offset << 3) - offset;
+    }
+
+    /**
+     * Helper method that checks whether spill-over area has no room for
+     * more entries (note: last slot is left unused).
+     * Used both for detecting likely DoS attacks when adding names, and for
+     * avoiding merging of such tables into the root table.
+     */
+    private final boolean _spilloverFull() {
+        /* 31-Jul-2015, tatu: Note that spillover area does NOT end at end of array,
+         *   since "long names" area follows. Instead, need to calculate from hash size.
+         */
+        return (_spilloverEnd + 4) >= (_hashSize << 3);
     }
 
     protected void _reportTooManyCollisions() throws StreamConstraintsException

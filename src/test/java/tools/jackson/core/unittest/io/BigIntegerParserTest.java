@@ -8,45 +8,28 @@ import tools.jackson.core.io.BigIntegerParser;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 class BigIntegerParserTest extends JacksonCoreTestBase {
 
+    private final static String LONG_INVALID = "A".repeat(1500);
+
     @Test
     void fastParseBigIntegerFailsWithENotation() {
-        String num = "2e308";
-        try {
-            BigIntegerParser.parseWithFastParser(num);
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            // expected
-        }
+        assertThrows(NumberFormatException.class,
+                () -> BigIntegerParser.parseWithFastParser("2e308"));
     }
 
     @Test
     void longStringFastParseBigInteger() {
-        try {
-            BigIntegerParser.parseWithFastParser(genLongString());
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            assertTrue(nfe.getMessage().startsWith("Value \"AAAAA"), "exception message starts as expected?");
-            assertTrue(nfe.getMessage().contains("truncated"), "exception message value contains: truncated");
-            assertTrue(nfe.getMessage().contains("BigInteger"), "exception message value contains: BigInteger");
-        }
-    }
-
-    @Test
-    void longStringFastParseBigIntegerRadix() {
-        try {
-            BigIntegerParser.parseWithFastParser(genLongString(), 8);
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            assertTrue(nfe.getMessage().startsWith("Value \"AAAAA"), "exception message starts as expected?");
-            assertTrue(nfe.getMessage().contains("truncated"), "exception message value contains: truncated");
-            assertTrue(nfe.getMessage().contains("radix 8"), "exception message value contains: radix 8");
-            assertTrue(nfe.getMessage().contains("BigInteger"), "exception message value contains: BigInteger");
-        }
+        final char[] buf = LONG_INVALID.toCharArray();
+        _verifyLongInvalid(assertThrows(NumberFormatException.class,
+                () -> BigIntegerParser.parseWithFastParser(LONG_INVALID)), null);
+        _verifyLongInvalid(assertThrows(NumberFormatException.class,
+                () -> BigIntegerParser.parseWithFastParser(LONG_INVALID, 8)), "radix 8");
+        _verifyLongInvalid(assertThrows(NumberFormatException.class,
+                () -> BigIntegerParser.parseWithFastParser(buf, 0, buf.length, 8)), "radix 8");
     }
 
     @Test
@@ -58,26 +41,13 @@ class BigIntegerParserTest extends JacksonCoreTestBase {
         assertEquals(new BigInteger("DEADBEEFCAFEBABE0123", 16), actual);
     }
 
-    @Test
-    void longCharArrayFastParseBigIntegerRadix() {
-        char[] buf = genLongString().toCharArray();
-        try {
-            BigIntegerParser.parseWithFastParser(buf, 0, buf.length, 8);
-            fail("expected NumberFormatException");
-        } catch (NumberFormatException nfe) {
-            assertTrue(nfe.getMessage().startsWith("Value \"AAAAA"), "exception message starts as expected?");
-            assertTrue(nfe.getMessage().contains("truncated"), "exception message value contains: truncated");
-            assertTrue(nfe.getMessage().contains("radix 8"), "exception message value contains: radix 8");
-            assertTrue(nfe.getMessage().contains("BigInteger"), "exception message value contains: BigInteger");
+    private void _verifyLongInvalid(NumberFormatException nfe, String radixMsg) {
+        final String msg = nfe.getMessage();
+        assertTrue(msg.startsWith("Value \"AAAAA"), "exception message starts as expected?");
+        assertTrue(msg.contains("truncated"), "exception message value contains: truncated");
+        assertTrue(msg.contains("BigInteger"), "exception message value contains: BigInteger");
+        if (radixMsg != null) {
+            assertTrue(msg.contains(radixMsg), "exception message value contains: "+radixMsg);
         }
-    }
-
-    static String genLongString() {
-        final int len = 1500;
-        final StringBuilder sb = new StringBuilder(len);
-        for (int i = 0; i < len; i++) {
-            sb.append("A");
-        }
-        return sb.toString();
     }
 }

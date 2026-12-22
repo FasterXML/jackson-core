@@ -23,10 +23,15 @@ class JsonPointer1328Test extends JacksonCoreTestBase
         final String fullHead = head.toString();
         assertEquals(repeat("/a", DEPTH - 1), fullHead);
 
-        // But let's also traverse the hierarchy to make sure:
+        // But let's also traverse the hierarchy to make sure (sampled, since
+        // each `toString()` is O(length)):
+        int count = 0;
         for (JsonPointer ctr = head; ctr != JsonPointer.empty(); ctr = ctr.tail()) {
-            assertThat(fullHead).endsWith(ctr.toString());
+            if ((++count % 97) == 1) {
+                assertThat(fullHead).endsWith(ctr.toString());
+            }
         }
+        assertEquals(DEPTH - 1, count);
     }
 
     private final static String repeat(String part, int count) {

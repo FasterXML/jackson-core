@@ -118,10 +118,21 @@ public abstract class ParserMinimalBase extends JsonParser
     protected final static long MIN_INT_L = (long) Integer.MIN_VALUE;
     protected final static long MAX_INT_L = (long) Integer.MAX_VALUE;
 
-    // These are not very accurate, but have to do... (for bounds checks)
+    // For (inclusive) bounds checks: all exactly represented as `double`s
 
     protected final static double MIN_LONG_D = (double) Long.MIN_VALUE;
-    protected final static double MAX_LONG_D = (double) Long.MAX_VALUE;
+    // NOTE: biggest `double` below 2^63; `(double) Long.MAX_VALUE` would round up to 2^63,
+    // which does not fit in `long`
+    protected final static double MAX_LONG_D = 0x1.fffffffffffffp62;
+
+    /**
+     * 2^63 as {@code double}: first value above {@code long} range. Since values closest to
+     * {@link Long#MAX_VALUE} round up to it, exact value (if available) needs to be
+     * checked to determine whether number fits in {@code long}.
+     *
+     * @since 3.4
+     */
+    protected final static double TWO_POW_63_D = 0x1p63;
 
     protected final static double MIN_INT_D = (double) Integer.MIN_VALUE;
     protected final static double MAX_INT_D = (double) Integer.MAX_VALUE;
@@ -500,8 +511,17 @@ public abstract class ParserMinimalBase extends JsonParser
         return (nextToken() == JsonToken.PROPERTY_NAME) && str.getValue().equals(currentName());
     }
 
-    // Base implementation that should work well for most implementations but that
-    // is typically overridden for performance optimization purposes
+    /**
+     * Base implementation that should work well for most blocking implementations
+     * but that is typically overridden for performance optimization purposes.
+     *<p>
+     * NOTE: not suitable for non-blocking (async) parsers: when input runs out between
+     * tokens, {@link #nextToken()} returns {@link JsonToken#NOT_AVAILABLE} without
+     * changing {@code _currToken}, so a preceding {@link JsonToken#END_OBJECT} (of
+     * a nested Object) would be reported as {@link PropertyNameMatcher#MATCH_END_OBJECT}.
+     * Non-blocking parsers must override this method to check the token returned
+     * by {@link #nextToken()} instead (see [core#1866]).
+     */
     @Override
     public int nextNameMatch(PropertyNameMatcher matcher) throws JacksonException {
         String str = nextName();
@@ -1112,14 +1132,16 @@ public abstract class ParserMinimalBase extends JsonParser
 
     protected final static String _getCharDesc(int ch)
     {
-        char c = (char) ch;
-        if (Character.isISOControl(c)) {
+        if (Character.isISOControl(ch)) {
             return "(CTRL-CHAR, code "+ch+")";
         }
+        // 29-Sep-2026, burak: [core#1728] do not truncate supplementary code points to 16 bits
+        final String str = Character.isValidCodePoint(ch)
+                ? new String(Character.toChars(ch)) : String.valueOf((char) ch);
         if (ch > 255) {
-            return "'"+c+"' (code "+ch+" / 0x"+Integer.toHexString(ch)+")";
+            return "'"+str+"' (code "+ch+" / 0x"+Integer.toHexString(ch)+")";
         }
-        return "'"+c+"' (code "+ch+")";
+        return "'"+str+"' (code "+ch+")";
     }
 
     /*

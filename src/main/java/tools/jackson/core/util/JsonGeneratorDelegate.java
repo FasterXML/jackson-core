@@ -8,6 +8,16 @@ import java.math.BigInteger;
 import tools.jackson.core.*;
 import tools.jackson.core.io.CharacterEscapes;
 
+/**
+ * {@link JsonGenerator} implementation that forwards calls to a wrapped generator.
+ *<p>
+ * NOTE: overloaded write methods (like {@code writeRawValue()} and {@code writeBinary()}
+ * variants) are forwarded individually, not via a "primary" overload: subclasses that
+ * need to intercept such writes must override all overloads.
+ * Copy methods, {@link #writePOJO} and {@link #writeTree} are forwarded only if
+ * {@link #delegateCopyMethods} is enabled; type id methods
+ * ({@link #writeTypePrefix}, {@link #writeTypeSuffix}) are always handled locally.
+ */
 public class JsonGeneratorDelegate extends JsonGenerator
 {
     /**
@@ -18,6 +28,7 @@ public class JsonGeneratorDelegate extends JsonGenerator
     /**
      * Whether copy methods
      * ({@link #copyCurrentEvent}, {@link #copyCurrentStructure},
+     * {@link #copyCurrentEventExact}, {@link #copyCurrentStructureExact},
      * {@link #writeTree} and {@link #writePOJO})
      * are to be called (true), or handled by this object (false).
      */
@@ -35,7 +46,7 @@ public class JsonGeneratorDelegate extends JsonGenerator
 
     /**
      * @param d Underlying generator to delegate calls to
-     * @param delegateCopyMethods Flag assigned to <code>delagateCopyMethod</code>
+     * @param delegateCopyMethods Flag assigned to <code>delegateCopyMethods</code>
      *   and which defines whether copy methods are handled locally (false), or
      *   delegated to configured
      */
@@ -109,6 +120,11 @@ public class JsonGeneratorDelegate extends JsonGenerator
         return this;
     }
 
+    @Override
+    public StreamWriteConstraints streamWriteConstraints() {
+        return delegate.streamWriteConstraints();
+    }
+
     /*
     /**********************************************************************
     /* Configuring generator
@@ -120,6 +136,12 @@ public class JsonGeneratorDelegate extends JsonGenerator
 
     @Override
     public CharacterEscapes getCharacterEscapes() {  return delegate.getCharacterEscapes(); }
+
+    @Override
+    public JsonGenerator setCharacterEscapes(CharacterEscapes esc) {
+        delegate.setCharacterEscapes(esc);
+        return this;
+    }
 
     @Override
     public PrettyPrinter getPrettyPrinter() { return delegate.getPrettyPrinter(); }
@@ -317,6 +339,12 @@ public class JsonGeneratorDelegate extends JsonGenerator
     }
 
     @Override
+    public JsonGenerator writeRawValue(SerializableString text) throws JacksonException {
+        delegate.writeRawValue(text);
+        return this;
+    }
+
+    @Override
     public JsonGenerator writeBinary(Base64Variant b64variant, byte[] data, int offset, int len) throws JacksonException {
         delegate.writeBinary(b64variant, data, offset, len);
         return this;
@@ -325,6 +353,23 @@ public class JsonGeneratorDelegate extends JsonGenerator
     @Override
     public int writeBinary(Base64Variant b64variant, InputStream data, int dataLength) throws JacksonException {
         return delegate.writeBinary(b64variant, data, dataLength);
+    }
+
+    @Override
+    public JsonGenerator writeBinary(byte[] data, int offset, int len) throws JacksonException {
+        delegate.writeBinary(data, offset, len);
+        return this;
+    }
+
+    @Override
+    public JsonGenerator writeBinary(byte[] data) throws JacksonException {
+        delegate.writeBinary(data);
+        return this;
+    }
+
+    @Override
+    public int writeBinary(InputStream data, int dataLength) throws JacksonException {
+        return delegate.writeBinary(data, dataLength);
     }
 
     /*
@@ -521,6 +566,18 @@ public class JsonGeneratorDelegate extends JsonGenerator
     public void copyCurrentStructure(JsonParser p) throws JacksonException {
         if (delegateCopyMethods) delegate.copyCurrentStructure(p);
         else super.copyCurrentStructure(p);
+    }
+
+    @Override
+    public void copyCurrentEventExact(JsonParser p) throws JacksonException {
+        if (delegateCopyMethods) delegate.copyCurrentEventExact(p);
+        else super.copyCurrentEventExact(p);
+    }
+
+    @Override
+    public void copyCurrentStructureExact(JsonParser p) throws JacksonException {
+        if (delegateCopyMethods) delegate.copyCurrentStructureExact(p);
+        else super.copyCurrentStructureExact(p);
     }
 
     /*

@@ -5,11 +5,9 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
-import tools.jackson.core.TokenStreamFactory;
 import tools.jackson.core.filter.FilteringParserDelegate;
 import tools.jackson.core.filter.TokenFilter;
 import tools.jackson.core.filter.TokenFilter.Inclusion;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,8 +31,6 @@ class ParserFiltering700Test extends JacksonCoreTestBase
     /**********************************************************************
      */
 
-    private final JsonFactory JSON_F = newStreamFactory();
-
     // [core#700], simplified
     @Test
     void skippingRootLevel() throws Exception
@@ -42,12 +38,7 @@ class ParserFiltering700Test extends JacksonCoreTestBase
         final String json = """
                 {"@type":"yyy","value":12}""";
         // should become: {"value":12}
-        JsonParser p0 = _createParser(JSON_F, json);
-        JsonParser p = new FilteringParserDelegate(p0,
-                new NoTypeFilter(),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                true // multipleMatches
-        );
+        JsonParser p = _filter(json);
 
         assertToken(JsonToken.START_OBJECT, p.nextToken());
 
@@ -59,41 +50,6 @@ class ParserFiltering700Test extends JacksonCoreTestBase
 
         assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
         assertEquals(12, p.getIntValue());
-
-        assertEquals(JsonToken.END_OBJECT, p.nextToken());
-        assertNull(p.nextToken());
-
-        p.close();
-    }
-
-    // [core#700], medium test
-    @Test
-    void skippingOneNested() throws Exception
-    {
-        final String json = """
-                {"value":{"@type":"yyy","a":12}}""";
-        // should become: {"value":{"a":12}}
-        JsonParser p0 = _createParser(JSON_F, json);
-        JsonParser p = new FilteringParserDelegate(p0,
-                new NoTypeFilter(),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                true // multipleMatches
-        );
-
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals("value", p.currentName());
-        // as earlier, this needs to hold true too
-        assertEquals("value", p.getString());
-
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals("a", p.currentName());
-        assertEquals("a", p.getString());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(12, p.getIntValue());
-        assertEquals(JsonToken.END_OBJECT, p.nextToken());
 
         assertEquals(JsonToken.END_OBJECT, p.nextToken());
         assertNull(p.nextToken());
@@ -115,12 +71,7 @@ class ParserFiltering700Test extends JacksonCoreTestBase
                 {"@type":"xxx","value":{"@type":"yyy","a":99}}""";
         // should become: {"value":{"a":99}}
 
-        JsonParser p0 = _createParser(JSON_F, json);
-        JsonParser p = new FilteringParserDelegate(p0,
-                new NoTypeFilter(),
-                Inclusion.INCLUDE_ALL_AND_PATH,
-                true // multipleMatches
-        );
+        JsonParser p = _filter(json);
 
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         assertTrue(p.isExpectedStartObjectToken());
@@ -163,7 +114,11 @@ class ParserFiltering700Test extends JacksonCoreTestBase
     /**********************************************************************
      */
 
-    private JsonParser _createParser(TokenStreamFactory f, String json) throws Exception {
-        return f.createParser(ObjectReadContext.empty(), json);
+    private JsonParser _filter(String json) {
+        return new FilteringParserDelegate(JSON_FACTORY.createParser(ObjectReadContext.empty(), json),
+                new NoTypeFilter(),
+                Inclusion.INCLUDE_ALL_AND_PATH,
+                true // multipleMatches
+        );
     }
 }

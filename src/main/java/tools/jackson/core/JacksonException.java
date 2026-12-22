@@ -320,7 +320,11 @@ public class JacksonException
             String msg = _exceptionMessage(src);
             // Let's use a more meaningful placeholder if all we have is null
             if (msg == null || msg.isEmpty()) {
-                msg = "(was "+src.getClass().getName()+")";
+                Throwable messageSource = src;
+                if (src instanceof InvocationTargetException && src.getCause() != null) {
+                    messageSource = src.getCause();
+                }
+                msg = "(was "+messageSource.getClass().getName()+")";
             }
             jme = ctor.apply(msg, src);
         }
@@ -329,11 +333,11 @@ public class JacksonException
     }
 
     public static String _exceptionMessage(Throwable t) {
+        if (t instanceof InvocationTargetException && t.getCause() != null) {
+            t = t.getCause();
+        }
         if (t instanceof JacksonException jex) {
             return jex.getOriginalMessage();
-        }
-        if (t instanceof InvocationTargetException && t.getCause() != null) {
-            return t.getCause().getMessage();
         }
         return t.getMessage();
     }
@@ -415,13 +419,15 @@ public class JacksonException
     /**
      * Accessor for location information related to position within input
      * or output (depending on operation), if available; if not available
-     * may return {@link TokenStreamLocation#NA} (but never {@code null}).
+     * usually returns {@link TokenStreamLocation#NA}. May return {@code null}
+     * after {@link #clearLocation()} has been called.
      *<p>
      * Accuracy of location information depends on backend (format) as well
      * as (in some cases) operation being performed.
      *
      * @return Location in input or output that triggered the problem reported, if
-     *    available; {@code null} otherwise.
+     *    available; {@link TokenStreamLocation#NA} if not available; {@code null}
+     *    if cleared.
      */
     public TokenStreamLocation getLocation() { return _location; }
 

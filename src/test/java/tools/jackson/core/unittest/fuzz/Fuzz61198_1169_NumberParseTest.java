@@ -18,26 +18,16 @@ import static org.junit.jupiter.api.Assertions.fail;
 class Fuzz61198_1169_NumberParseTest extends JacksonCoreTestBase
 {
     // NOTE! Not enough to enable just first, but both it seem
-    private final JsonFactory JSON_F = JsonFactory.builder()
+    private final static JsonFactory JSON_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
             .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
             .build();
 
     @Test
-    void leadingPlusSignMalformedBytes() throws Exception {
-        _testLeadingPlusMalformed(JSON_F, MODE_INPUT_STREAM);
-        _testLeadingPlusMalformed(JSON_F, MODE_INPUT_STREAM_THROTTLED);
-    }
-
-    @Test
-    void leadingPlusSignMalformedReader() throws Exception {
-        _testLeadingPlusMalformed(JSON_F, MODE_READER);
-        _testLeadingPlusMalformed(JSON_F, MODE_READER_THROTTLED);
-    }
-
-    @Test
-    void leadingPlusSignMalformedOther() throws Exception {
-        _testLeadingPlusMalformed(JSON_F, MODE_DATA_INPUT);
+    void leadingPlusSignMalformed() throws Exception {
+        for (int mode : ALL_MODES) {
+            _testLeadingPlusMalformed(JSON_F, mode);
+        }
     }
 
     private void _testLeadingPlusMalformed(JsonFactory f, int mode) throws Exception

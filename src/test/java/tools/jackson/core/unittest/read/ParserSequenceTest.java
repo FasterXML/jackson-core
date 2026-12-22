@@ -1,5 +1,7 @@
 package tools.jackson.core.unittest.read;
 
+import java.util.function.Consumer;
+
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
@@ -136,16 +138,7 @@ class ParserSequenceTest
     @Test
     void readValueAsTreeUsesAllParsers() throws Exception
     {
-        CountingReadContext ctxt = new CountingReadContext();
-        // First parser yields 3 tokens, second yields 2: 5 total
-        JsonParser p1 = JSON_FACTORY.createParser(ctxt, "1 2 3");
-        JsonParser p2 = JSON_FACTORY.createParser(ctxt, "4 5");
-        JsonParserSequence seq = JsonParserSequence.createFlattened(false, p1, p2);
-
-        seq.readValueAsTree();
-        assertEquals(5, ctxt.tokenCount,
-                "readValueAsTree() must consume tokens from all parsers in sequence");
-        seq.close();
+        _verifyReadUsesAllParsers(false, JsonParser::readValueAsTree);
     }
 
     // [jackson-core#1616]: same, but mirroring the actual failing scenario more
@@ -156,17 +149,7 @@ class ParserSequenceTest
     @Test
     void readValueAsTreeUsesAllParsersWithExistingToken() throws Exception
     {
-        CountingReadContext ctxt = new CountingReadContext();
-        JsonParser p1 = JSON_FACTORY.createParser(ctxt, "1 2 3");
-        JsonParser p2 = JSON_FACTORY.createParser(ctxt, "4 5");
-        // advance first parser so it already points at a token before sequencing
-        assertToken(JsonToken.VALUE_NUMBER_INT, p1.nextToken());
-        JsonParserSequence seq = JsonParserSequence.createFlattened(true, p1, p2);
-
-        seq.readValueAsTree();
-        assertEquals(5, ctxt.tokenCount,
-                "readValueAsTree() must consume tokens from all parsers in sequence");
-        seq.close();
+        _verifyReadUsesAllParsers(true, JsonParser::readValueAsTree);
     }
 
     // [jackson-core#1616]: the same routing must apply to the non-tree
@@ -174,14 +157,24 @@ class ParserSequenceTest
     @Test
     void readValueAsUsesAllParsers() throws Exception
     {
+        _verifyReadUsesAllParsers(false, seq -> seq.readValueAs(Object.class));
+    }
+
+    private void _verifyReadUsesAllParsers(boolean existingToken, Consumer<JsonParser> reader)
+    {
         CountingReadContext ctxt = new CountingReadContext();
+        // First parser yields 3 tokens, second yields 2: 5 total
         JsonParser p1 = JSON_FACTORY.createParser(ctxt, "1 2 3");
         JsonParser p2 = JSON_FACTORY.createParser(ctxt, "4 5");
-        JsonParserSequence seq = JsonParserSequence.createFlattened(false, p1, p2);
+        if (existingToken) {
+            // advance first parser so it already points at a token before sequencing
+            assertToken(JsonToken.VALUE_NUMBER_INT, p1.nextToken());
+        }
+        JsonParserSequence seq = JsonParserSequence.createFlattened(existingToken, p1, p2);
 
-        seq.readValueAs(Object.class);
+        reader.accept(seq);
         assertEquals(5, ctxt.tokenCount,
-                "readValueAs(Class) must consume tokens from all parsers in sequence");
+                "read method must consume tokens from all parsers in sequence");
         seq.close();
     }
 

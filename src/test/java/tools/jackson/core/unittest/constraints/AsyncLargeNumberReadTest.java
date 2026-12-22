@@ -24,8 +24,6 @@ class AsyncLargeNumberReadTest
 {
     private static final int TEST_NUMBER_LENGTH = StreamReadConstraints.DEFAULT_MAX_NUM_LEN * 2;
 
-    private final JsonFactory JSON_F = newStreamFactory();
-
     // // // Streaming-chunk constraints (lower limit so tests stay fast)
 
     private static final int MAX_NUM_LEN = 1000;
@@ -36,7 +34,7 @@ class AsyncLargeNumberReadTest
     // build cannot OOM the CI machine.
     private static final int MAX_CHUNKS = 32;
 
-    private final JsonFactory STRICT_F = JsonFactory.builder()
+    private final static JsonFactory STRICT_F = JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder()
                     .maxNumberLength(MAX_NUM_LEN)
                     .build())
@@ -45,74 +43,32 @@ class AsyncLargeNumberReadTest
     // // // Complete-payload tests: oversized number fed in one shot with endOfInput()
 
     @Test
-    void asyncParserFailsTooLongInt() throws Exception {
-        byte[] payload = buildPayloadWithLongInteger(TEST_NUMBER_LENGTH);
-
-        try (JsonParser p = JSON_F.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
-            ByteArrayFeeder byteArrayFeeder = (ByteArrayFeeder) p;
-            byteArrayFeeder.feedInput(payload, 0, payload.length);
-            byteArrayFeeder.endOfInput();
-
-            _asyncParserFailsTooLongNumber(p, JsonToken.VALUE_NUMBER_INT);
-        }
-    }
-
-    @Test
-    void asyncParserFailsTooLongDecimal() throws Exception {
-        byte[] payload = buildPayloadWithLongDecimal(TEST_NUMBER_LENGTH);
-
-        try (JsonParser p = JSON_F.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
-            ByteArrayFeeder byteArrayFeeder = (ByteArrayFeeder) p;
-            byteArrayFeeder.feedInput(payload, 0, payload.length);
-            byteArrayFeeder.endOfInput();
-
-            _asyncParserFailsTooLongNumber(p, JsonToken.VALUE_NUMBER_FLOAT);
-        }
-    }
-
-    @Test
-    void asyncParserFailsTooLongDecimalWithExponent() throws Exception {
-        byte[] payload = buildPayloadWithLongExponent(TEST_NUMBER_LENGTH);
-
-        try (JsonParser p = JSON_F.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
-            ByteArrayFeeder byteArrayFeeder = (ByteArrayFeeder) p;
-            byteArrayFeeder.feedInput(payload, 0, payload.length);
-            byteArrayFeeder.endOfInput();
-
-            _asyncParserFailsTooLongNumber(p, JsonToken.VALUE_NUMBER_FLOAT);
-        }
+    void asyncParserFailsTooLongNumbers() throws Exception {
+        final String digits = digitString(TEST_NUMBER_LENGTH);
+        _asyncParserFailsTooLongNumber("{\"v\":" + digits + "}", JsonToken.VALUE_NUMBER_INT);
+        _asyncParserFailsTooLongNumber("{\"v\":0." + digits + "}", JsonToken.VALUE_NUMBER_FLOAT);
+        _asyncParserFailsTooLongNumber("{\"v\":1.1E" + digits, JsonToken.VALUE_NUMBER_FLOAT);
     }
 
     // // // Streaming-chunk tests: enforcement must fire mid-stream, before completion
 
     /**
-     * Streams the integer portion of a number across many chunks. Asserts that
-     * {@link StreamConstraintsException} is raised promptly once the accumulated
+     * Streams the integer (or fraction) portion of a number across many chunks. Asserts
+     * that {@link StreamConstraintsException} is raised promptly once the accumulated
      * digit length exceeds {@code maxNumberLength}, rather than only at value
      * completion.
      */
     @Test
-    void integerPath_streamingChunks_rejectsBeyondMaxNumberLength() throws Exception {
-        // CHUNK_SIZE > MAX_NUM_LEN, so failure must occur on the first chunk past
-        // the limit; chunksFed == 1 in practice.
-        int chunksFed = streamDigitsUntilRejected("{\"v\":", CHUNK_SIZE);
-        assertTrue(chunksFed <= 2,
-                "StreamConstraintsException raised too late: after " + chunksFed
-                        + " chunks of " + CHUNK_SIZE
-                        + " digits (maxNumberLength=" + MAX_NUM_LEN + ")");
-    }
-
-    /**
-     * Companion to the integer-path test: pins the fraction-path streaming behavior
-     * so a future refactor cannot regress it.
-     */
-    @Test
-    void fractionPath_streamingChunks_rejectsBeyondMaxNumberLength() throws Exception {
-        int chunksFed = streamDigitsUntilRejected("{\"v\":0.", CHUNK_SIZE);
-        assertTrue(chunksFed <= 2,
-                "StreamConstraintsException raised too late: after " + chunksFed
-                        + " chunks of " + CHUNK_SIZE
-                        + " digits (maxNumberLength=" + MAX_NUM_LEN + ")");
+    void streamingChunks_rejectBeyondMaxNumberLength() throws Exception {
+        for (String preamble : new String[] { "{\"v\":", "{\"v\":0." }) {
+            // CHUNK_SIZE > MAX_NUM_LEN, so failure must occur on the first chunk past
+            // the limit; chunksFed == 1 in practice.
+            int chunksFed = streamDigitsUntilRejected(preamble, CHUNK_SIZE);
+            assertTrue(chunksFed <= 2,
+                    "StreamConstraintsException raised too late: after " + chunksFed
+                            + " chunks of " + CHUNK_SIZE
+                            + " digits (maxNumberLength=" + MAX_NUM_LEN + ")");
+        }
     }
 
     /**
@@ -121,23 +77,31 @@ class AsyncLargeNumberReadTest
      * suspensions, so this exercises accumulation inside {@code _finishNumberIntegralPart}
      * (not just a single oversized first chunk). Asserts the exception fires at the
      * expected boundary — after more than one chunk, but as soon as the limit is passed.
+     *<p>
+     * Negative variant: a leading {@code '-'} routes through {@code _startNegativeNumber()}
+     * and the {@code negMod == -1} branch of {@code _finishNumberIntegralPart}, so the sign
+     * must be excluded from the validated digit length (same boundary as positive case).
      */
     @Test
-    void integerPath_smallChunksAccumulate_rejectAtBoundary() throws Exception {
+    void smallChunksAccumulate_rejectAtBoundary() throws Exception {
         final int smallChunk = 100; // < MAX_NUM_LEN, so several chunks are needed
         // Limit is crossed once accumulated digits exceed MAX_NUM_LEN; with 100-digit
         // chunks that is the 11th chunk (1000 ok at chunk 10, 1100 > 1000 at chunk 11).
         final int expectedFailChunk = (MAX_NUM_LEN / smallChunk) + 1;
 
-        int chunksFed = streamDigitsUntilRejected("{\"v\":", smallChunk);
-        // Must accumulate across several chunks before firing...
-        assertTrue(chunksFed > 1,
-                "Exception fired on a single chunk; cross-chunk accumulation not exercised");
-        // ...and fire as soon as the limit is passed, not arbitrarily later.
-        assertTrue(chunksFed <= expectedFailChunk + 1,
-                "StreamConstraintsException raised too late: after " + chunksFed
-                        + " chunks of " + smallChunk + " (expected ~" + expectedFailChunk
-                        + ", maxNumberLength=" + MAX_NUM_LEN + ")");
+        for (String preamble : new String[] { "{\"v\":", "{\"v\":-" }) {
+            int chunksFed = streamDigitsUntilRejected(preamble, smallChunk);
+            // Must accumulate across several chunks before firing (and sign not counted)...
+            assertTrue(chunksFed >= expectedFailChunk,
+                    "StreamConstraintsException raised too early: after " + chunksFed
+                            + " chunks of " + smallChunk + " (expected ~" + expectedFailChunk
+                            + ", maxNumberLength=" + MAX_NUM_LEN + "), preamble: " + preamble);
+            // ...and fire as soon as the limit is passed, not arbitrarily later.
+            assertTrue(chunksFed <= expectedFailChunk + 1,
+                    "StreamConstraintsException raised too late: after " + chunksFed
+                            + " chunks of " + smallChunk + " (expected ~" + expectedFailChunk
+                            + ", maxNumberLength=" + MAX_NUM_LEN + "), preamble: " + preamble);
+        }
     }
 
     /**
@@ -165,43 +129,15 @@ class AsyncLargeNumberReadTest
         }
     }
 
-    /**
-     * Negative-number variant of the cross-chunk rejection test: a leading {@code '-'}
-     * routes through {@code _startNegativeNumber()} and the {@code negMod == -1} branch
-     * of {@code _finishNumberIntegralPart}, so the sign must be excluded from the
-     * validated digit length. With chunk size below {@code maxNumberLength}, the limit
-     * is only crossed after accumulating across several streaming suspensions.
-     */
-    @Test
-    void negativeIntegerPath_smallChunksAccumulate_rejectAtBoundary() throws Exception {
-        final int smallChunk = 100; // < MAX_NUM_LEN, so several chunks are needed
-        // Sign is excluded from the validated length, so the limit is crossed once the
-        // accumulated *digit* count exceeds MAX_NUM_LEN: 1000 ok at chunk 10, 1100 > 1000
-        // at chunk 11 (same boundary as the positive case).
-        final int expectedFailChunk = (MAX_NUM_LEN / smallChunk) + 1;
-
-        // Note trailing '-': routes the value through the negative-number path.
-        int chunksFed = streamDigitsUntilRejected("{\"v\":-", smallChunk);
-        // Must accumulate across several chunks before firing...
-        assertTrue(chunksFed > 1,
-                "Exception fired on a single chunk; cross-chunk accumulation not exercised");
-        // ...and fire at the same boundary as the positive case (sign excluded from the
-        // validated length), not one chunk earlier.
-        assertTrue(chunksFed >= expectedFailChunk,
-                "StreamConstraintsException raised too early (sign likely counted): after "
-                        + chunksFed + " chunks of " + smallChunk
-                        + " (expected ~" + expectedFailChunk + ", maxNumberLength=" + MAX_NUM_LEN + ")");
-        assertTrue(chunksFed <= expectedFailChunk + 1,
-                "StreamConstraintsException raised too late: after " + chunksFed
-                        + " chunks of " + smallChunk + " (expected ~" + expectedFailChunk
-                        + ", maxNumberLength=" + MAX_NUM_LEN + ")");
-    }
-
     // // // Helper methods
 
-    private void _asyncParserFailsTooLongNumber(JsonParser p, JsonToken tokenMatch) throws Exception {
+    private void _asyncParserFailsTooLongNumber(String doc, JsonToken tokenMatch) throws Exception {
+        byte[] payload = utf8Bytes(doc);
         boolean foundNumber = false;
-        try {
+        try (JsonParser p = JSON_FACTORY.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
+            ByteArrayFeeder feeder = (ByteArrayFeeder) p;
+            feeder.feedInput(payload, 0, payload.length);
+            feeder.endOfInput();
             while (p.nextToken() != null) {
                 if (p.currentToken() == tokenMatch) {
                     foundNumber = true;
@@ -238,7 +174,7 @@ class AsyncLargeNumberReadTest
                 }
             }
 
-            byte[] digits = digitBytes(chunkSize);
+            byte[] digits = utf8Bytes(digitString(chunkSize));
             int chunksFed = 0;
             try {
                 for (int c = 0; c < MAX_CHUNKS; c++) {
@@ -260,26 +196,6 @@ class AsyncLargeNumberReadTest
                     + "; expected StreamConstraintsException");
             return -1; // unreachable
         }
-    }
-
-    private byte[] buildPayloadWithLongInteger(int numDigits) {
-        return utf8Bytes("{\"v\":" + digitString(numDigits) + "}");
-    }
-
-    private byte[] buildPayloadWithLongDecimal(int numDigits) {
-        return utf8Bytes("{\"v\":0." + digitString(numDigits) + "}");
-    }
-
-    private byte[] buildPayloadWithLongExponent(int numDigits) {
-        return utf8Bytes("{\"v\":1.1E" + digitString(numDigits));
-    }
-
-    private static byte[] digitBytes(int count) {
-        byte[] digits = new byte[count];
-        for (int i = 0; i < count; i++) {
-            digits[i] = (byte) ('1' + (i % 9));
-        }
-        return digits;
     }
 
     private static String digitString(int count) {

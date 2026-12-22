@@ -373,7 +373,7 @@ public class JsonFactory
         return new IOContext(_streamReadConstraints, _streamWriteConstraints,
                 _errorReportConfiguration,
                 _getBufferRecycler(),
-                ContentReference.rawReference(srcRef), false, JsonEncoding.UTF8);
+                _createContentReference(srcRef), false, JsonEncoding.UTF8);
     }
 
     /*
@@ -445,19 +445,30 @@ public class JsonFactory
     {
         // Also: while we can't do full bootstrapping (due to read-ahead limitations), should
         // at least handle possible UTF-8 BOM
-        int firstByte = ByteSourceJsonBootstrapper.skipUTF8BOM(input);
+        int firstByte;
+        try {
+            firstByte = input.readUnsignedByte();
+        } catch (IOException e) {
+            throw _wrapIOFailure(e);
+        }
+        int bytesProcessed = (firstByte == 0xEF) ? 4 : 1;
+        firstByte = ByteSourceJsonBootstrapper.skipUTF8BOM(input, firstByte);
         ByteQuadsCanonicalizer can = _byteSymbolCanonicalizer.makeChildOrPlaceholder(_factoryFeatures);
+        UTF8DataInputJsonParser parser;
         // [core#1575]: Support max doc length constraints with separate impl
         if (_streamReadConstraints.hasMaxDocumentLength()) {
-            return new UTF8DataInputWithDocLengthJsonParser(readCtxt, ioCtxt,
+            parser = new UTF8DataInputWithDocLengthJsonParser(readCtxt, ioCtxt,
+                    readCtxt.getStreamReadFeatures(_streamReadFeatures),
+                    readCtxt.getFormatReadFeatures(_formatReadFeatures),
+                    input, can, firstByte);
+        } else {
+            parser = new UTF8DataInputJsonParser(readCtxt, ioCtxt,
                     readCtxt.getStreamReadFeatures(_streamReadFeatures),
                     readCtxt.getFormatReadFeatures(_formatReadFeatures),
                     input, can, firstByte);
         }
-        return new UTF8DataInputJsonParser(readCtxt, ioCtxt,
-                readCtxt.getStreamReadFeatures(_streamReadFeatures),
-                readCtxt.getFormatReadFeatures(_formatReadFeatures),
-                input, can, firstByte);
+        parser._inputBytesProcessed = bytesProcessed;
+        return parser;
     }
 
     /*
@@ -518,12 +529,12 @@ public class JsonFactory
 
     @Override
     public PropertyNameMatcher constructNameMatcher(List<Named> matches, boolean alreadyInterned) {
-        return BinaryNameMatcher.constructFrom(matches, alreadyInterned);
+        return BinaryNameMatcher.constructFrom(matches, alreadyInterned, false);
     }
 
     @Override
     public PropertyNameMatcher constructCINameMatcher(List<Named> matches, boolean alreadyInterned,
             Locale locale) {
-        return BinaryNameMatcher.constructCaseInsensitive(locale, matches, alreadyInterned);
+        return BinaryNameMatcher.constructCaseInsensitive(locale, matches, alreadyInterned, false);
     }
 }

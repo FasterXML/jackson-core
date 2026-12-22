@@ -28,13 +28,10 @@ class TestWithTonsaSymbols
     final static int PROP_COUNT = 5000;
 
     @Test
-    void streamReaderParser() throws Exception {
-        _testWith(true);
-    }
-
-    @Test
-    void readerParser() throws Exception {
-        _testWith(false);
+    void manySymbols() throws Exception {
+        final String doc = buildDoc(PROP_COUNT);
+        _testWith(doc, true);
+        _testWith(doc, false);
     }
 
     /*
@@ -43,17 +40,18 @@ class TestWithTonsaSymbols
     /**********************************************************
      */
 
-    private void _testWith(boolean useStream)
+    private void _testWith(String doc, boolean useStream)
         throws Exception
     {
+        // Need a new factory to start with empty symbol table
         JsonFactory f = new JsonFactory();
-        String doc = buildDoc(PROP_COUNT);
+        final byte[] docBytes = utf8Bytes(doc);
 
         // And let's do this multiple times: just so that symbol table
         // state is different between runs.
         for (int x = 0; x < 3; ++x) {
             JsonParser p = useStream ?
-                f.createParser(ObjectReadContext.empty(), new ByteArrayInputStream(doc.getBytes("UTF-8")))
+                f.createParser(ObjectReadContext.empty(), new ByteArrayInputStream(docBytes))
                 : f.createParser(ObjectReadContext.empty(), new StringReader(doc));
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             for (int i = 0; i < PROP_COUNT; ++i) {

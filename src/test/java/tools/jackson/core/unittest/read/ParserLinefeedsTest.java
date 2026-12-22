@@ -1,7 +1,5 @@
 package tools.jackson.core.unittest.read;
 
-import java.io.IOException;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
@@ -18,24 +16,13 @@ class ParserLinefeedsTest
     extends JacksonCoreTestBase
 {
     @Test
-    void cr() throws Exception
+    void linefeeds() throws Exception
     {
-        _testLinefeeds("\r", true);
-        _testLinefeeds("\r", false);
-    }
-
-    @Test
-    void lf() throws Exception
-    {
-        _testLinefeeds("\n", true);
-        _testLinefeeds("\n", false);
-    }
-
-    @Test
-    void crlf() throws Exception
-    {
-        _testLinefeeds("\r\n", true);
-        _testLinefeeds("\r\n", false);
+        for (String lf : new String[] { "\r", "\n", "\r\n" }) {
+            for (int mode : ALL_MODES) {
+                _testLinefeeds(lf, mode);
+            }
+        }
     }
 
     /*
@@ -44,15 +31,11 @@ class ParserLinefeedsTest
     /**********************************************************
      */
 
-    private void _testLinefeeds(String lf, boolean useStream)
-        throws IOException
+    private void _testLinefeeds(String lf, int mode)
     {
-        String DOC = "[1,@2,@-478@]";
-        DOC = DOC.replaceAll("@", lf);
+        final String DOC = "[1,@2,@-478@]".replace("@", lf);
 
-        JsonParser jp = useStream ?
-            createParserUsingStream(DOC, "UTF-8")
-            : createParserUsingReader(DOC);
+        JsonParser jp = createParser(mode, DOC);
 
         assertToken(JsonToken.START_ARRAY, jp.nextToken());
         assertEquals(1, jp.currentLocation().getLineNr());

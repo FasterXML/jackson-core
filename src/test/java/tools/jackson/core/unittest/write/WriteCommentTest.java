@@ -20,67 +20,27 @@ import static org.junit.jupiter.api.Assertions.*;
 class WriteCommentTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = sharedStreamFactory();
+    private final static JsonFactory JSON_F = sharedStreamFactory();
 
-    // Verify that JSON generator does not support comments by default
+    // Verify that JSON generator does not support comments, nor does
+    // delegate (which forwards calls to underlying generator); also for null comment
     @Test
     void noCommentSupportForJson() throws Exception
     {
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw)) {
-            assertFalse(gen.canWriteComments());
-            try {
-                gen.writeComment("a comment");
-                fail("Should not pass");
-            } catch (UnsupportedOperationException e) {
-                verifyException(e, "does not support writing Comments");
-            }
-        }
-    }
-
-    // Verify null comment also throws for non-supporting format
-    @Test
-    void noCommentSupportNullComment() throws Exception
-    {
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw)) {
-            try {
-                gen.writeComment(null);
-                fail("Should not pass");
-            } catch (UnsupportedOperationException e) {
-                verifyException(e, "does not support writing Comments");
-            }
-        }
-    }
-
-    // Verify that delegate forwards canWriteComments() to underlying generator
-    @Test
-    void delegateCanWriteComments() throws Exception
-    {
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw)) {
+        try (JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), new StringWriter())) {
+            assertFalse(g0.canWriteComments());
             JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
             assertFalse(del.canWriteComments());
-            // Should match the underlying generator
-            assertEquals(g0.canWriteComments(), del.canWriteComments());
-            del.close();
-        }
-    }
-
-    // Verify that delegate forwards writeComment() to underlying generator
-    @Test
-    void delegateWriteComment() throws Exception
-    {
-        StringWriter sw = new StringWriter();
-        try (JsonGenerator g0 = JSON_F.createGenerator(ObjectWriteContext.empty(), sw)) {
-            JsonGeneratorDelegate del = new JsonGeneratorDelegate(g0);
-            try {
-                del.writeComment("test");
-                fail("Should not pass");
-            } catch (UnsupportedOperationException e) {
-                verifyException(e, "does not support writing Comments");
+            for (JsonGenerator gen : new JsonGenerator[] { g0, del }) {
+                for (String comment : new String[] { "a comment", null }) {
+                    try {
+                        gen.writeComment(comment);
+                        fail("Should not pass");
+                    } catch (UnsupportedOperationException e) {
+                        verifyException(e, "does not support writing Comments");
+                    }
+                }
             }
-            del.close();
         }
     }
 

@@ -1,10 +1,10 @@
 package tools.jackson.core.unittest.json;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import tools.jackson.core.*;
 import tools.jackson.core.io.SerializedString;
@@ -31,43 +31,28 @@ public class JsonFactoryTest
     /**********************************************************************
      */
 
-    private final JsonFactory JSON_F = newStreamFactory();
+    @TempDir
+    Path tempDir;
 
     @Test
-    public void testStreamWriteFeatures() throws Exception
+    public void testFeatures() throws Exception
     {
         JsonFactory f = JsonFactory.builder()
                 .enable(StreamWriteFeature.IGNORE_UNKNOWN)
-                .build();
-        assertTrue(f.isEnabled(StreamWriteFeature.IGNORE_UNKNOWN));
-        f = f.rebuild().configure(StreamWriteFeature.IGNORE_UNKNOWN, false)
-                .build();
-        assertFalse(f.isEnabled(StreamWriteFeature.IGNORE_UNKNOWN));
-    }
-
-    @Test
-    public void testJsonWriteFeatures() throws Exception
-    {
-        JsonFactory f = JsonFactory.builder()
                 .enable(JsonWriteFeature.QUOTE_PROPERTY_NAMES)
-                .build();
-        assertTrue(f.isEnabled(JsonWriteFeature.QUOTE_PROPERTY_NAMES));
-        f = f.rebuild().configure(JsonWriteFeature.QUOTE_PROPERTY_NAMES, false)
-                .build();
-        assertFalse(f.isEnabled(JsonWriteFeature.QUOTE_PROPERTY_NAMES));
-    }
-
-    @Test
-    public void testFactoryFeatures() throws Exception
-    {
-        JsonFactory f = JsonFactory.builder()
                 .enable(TokenStreamFactory.Feature.INTERN_PROPERTY_NAMES)
                 .build();
+        assertTrue(f.isEnabled(StreamWriteFeature.IGNORE_UNKNOWN));
+        assertTrue(f.isEnabled(JsonWriteFeature.QUOTE_PROPERTY_NAMES));
         assertTrue(f.isEnabled(JsonFactory.Feature.INTERN_PROPERTY_NAMES));
 
         f = f.rebuild()
+                .configure(StreamWriteFeature.IGNORE_UNKNOWN, false)
+                .configure(JsonWriteFeature.QUOTE_PROPERTY_NAMES, false)
                 .disable(JsonFactory.Feature.INTERN_PROPERTY_NAMES)
                 .build();
+        assertFalse(f.isEnabled(StreamWriteFeature.IGNORE_UNKNOWN));
+        assertFalse(f.isEnabled(JsonWriteFeature.QUOTE_PROPERTY_NAMES));
         assertFalse(f.isEnabled(JsonFactory.Feature.INTERN_PROPERTY_NAMES));
 
         assertFalse(f.canHandleBinaryNatively());
@@ -76,40 +61,14 @@ public class JsonFactoryTest
     @Test
     public void testFactoryMisc() throws Exception
     {
-        assertNull(JSON_F.getInputDecorator());
-        assertNull(JSON_F.getOutputDecorator());
+        assertNull(JSON_FACTORY.getInputDecorator());
+        assertNull(JSON_FACTORY.getOutputDecorator());
 
-        assertFalse(JSON_F.canUseSchema(null));
-        assertFalse(JSON_F.canUseSchema(new BogusSchema()));
+        assertFalse(JSON_FACTORY.canUseSchema(null));
+        assertFalse(JSON_FACTORY.canUseSchema(new BogusSchema()));
 
-        assertEquals(JsonReadFeature.class, JSON_F.getFormatReadFeatureType());
-        assertEquals(JsonWriteFeature.class, JSON_F.getFormatWriteFeatureType());
-    }
-
-    @Test
-    public void testJsonWithFiles() throws Exception
-    {
-        File file = File.createTempFile("jackson-test", null);
-        file.deleteOnExit();
-
-        JsonFactory f = new JsonFactory();
-
-        // First: create file via generator.. and use an odd encoding
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), file, JsonEncoding.UTF16_LE);
-        g.writeStartObject();
-        g.writeRaw("   ");
-        g.writeEndObject();
-        g.close();
-
-        // Ok: first read file directly
-        JsonParser p = f.createParser(ObjectReadContext.empty(), file);
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertToken(JsonToken.END_OBJECT, p.nextToken());
-        assertNull(p.nextToken());
-        p.close();
-
-        // ok, delete once we are done
-        file.delete();
+        assertEquals(JsonReadFeature.class, JSON_FACTORY.getFormatReadFeatureType());
+        assertEquals(JsonWriteFeature.class, JSON_FACTORY.getFormatWriteFeatureType());
     }
 
     @Test
@@ -142,7 +101,7 @@ public class JsonFactoryTest
     @Test
     public void testRootValues() throws Exception
     {
-        assertEquals(" ", JSON_F.getRootValueSeparator());
+        assertEquals(" ", JSON_FACTORY.getRootValueSeparator());
         JsonFactoryBuilder b = JsonFactory.builder()
                 .rootValueSeparator("/");
         assertEquals(new SerializedString("/"), b.rootValueSeparator());
@@ -150,13 +109,7 @@ public class JsonFactoryTest
         assertEquals("/", f.getRootValueSeparator());
 
         // but also test it is used
-        StringWriter w = new StringWriter();
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), w);
-        g.writeNumber(1);
-        g.writeNumber(2);
-        g.writeNumber(3);
-        g.close();
-        assertEquals("1/2/3", w.toString());
+        assertEquals("1/2/3", _writeRootNumbers(f));
 
         b = JsonFactory.builder()
                 .rootValueSeparator((String)null);
@@ -164,181 +117,106 @@ public class JsonFactoryTest
 
         f = b.build();
         assertNull(f.getRootValueSeparator());
-
-        w = new StringWriter();
-        g = f.createGenerator(ObjectWriteContext.empty(), w);
-        g.writeNumber(1);
-        g.writeNumber(2);
-        g.writeNumber(3);
-        g.close();
-        assertEquals("123",w.toString());
+        assertEquals("123", _writeRootNumbers(f));
     }
 
+    private String _writeRootNumbers(JsonFactory f) throws Exception
+    {
+        StringWriter w = new StringWriter();
+        try (JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), w)) {
+            g.writeNumber(1);
+            g.writeNumber(2);
+            g.writeNumber(3);
+        }
+        return w.toString();
+    }
+
+    // Generators for caller-provided targets: must not close them
     @Test
-    public void test_createGenerator_OutputStream() throws Exception
+    public void testCreateGeneratorForStreams() throws Exception
     {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        JsonGenerator jsonGenerator = new JsonFactory()
-                .createGenerator(ObjectWriteContext.empty(), outputStream);
-
-        jsonGenerator.writeString("value");
-        jsonGenerator.close();
-
-        assertEquals(new String(outputStream.toByteArray(), StandardCharsets.UTF_8), "\"value\"");
-
+        _writeValue(JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), outputStream));
+        assertEquals("\"value\"", utf8String(outputStream));
         // the stream has not been closed by close
         outputStream.write(1);
-    }
 
-    @Test
-    public void test_createGenerator_File() throws Exception
-    {
-        Path path = Files.createTempFile("", "");
-        JsonGenerator jsonGenerator = new JsonFactory()
-                .createGenerator(ObjectWriteContext.empty(), path.toFile(), JsonEncoding.UTF8);
-
-        jsonGenerator.writeString("value");
-        jsonGenerator.close();
-
-        assertEquals(new String(Files.readAllBytes(path), StandardCharsets.UTF_8), "\"value\"");
-    }
-
-    @Test
-    public void test_createGenerator_Path() throws Exception
-    {
-        Path path = Files.createTempFile("", "");
-        JsonGenerator jsonGenerator = new JsonFactory()
-                .createGenerator(ObjectWriteContext.empty(), path, JsonEncoding.UTF8);
-
-        jsonGenerator.writeString("value");
-        jsonGenerator.close();
-
-        assertEquals(new String(Files.readAllBytes(path), StandardCharsets.UTF_8), "\"value\"");
-    }
-
-    @Test
-    public void test_createGenerator_Writer() throws Exception
-    {
         Writer writer = new StringWriter();
-        JsonGenerator jsonGenerator = new JsonFactory()
-                .createGenerator(ObjectWriteContext.empty(), writer);
-
-        jsonGenerator.writeString("value");
-        jsonGenerator.close();
-
-        assertEquals(writer.toString(), "\"value\"");
-
+        _writeValue(JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), writer));
+        assertEquals("\"value\"", writer.toString());
         // the writer has not been closed by close
         writer.append('1');
-    }
 
-    @Test
-    public void test_createGenerator_DataOutput() throws Exception
-    {
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        outputStream = new ByteArrayOutputStream();
         DataOutput dataOutput = new DataOutputStream(outputStream);
-        JsonGenerator jsonGenerator = new JsonFactory()
-                .createGenerator(ObjectWriteContext.empty(), dataOutput);
-
-        jsonGenerator.writeString("value");
-        jsonGenerator.close();
-
-        assertEquals(new String(outputStream.toByteArray(), StandardCharsets.UTF_8), "\"value\"");
-
+        _writeValue(JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), dataOutput));
+        assertEquals("\"value\"", utf8String(outputStream));
         // the data output has not been closed by close
         dataOutput.write(1);
     }
 
     @Test
-    public void test_createParser_InputStream() throws Exception
+    public void testCreateParserForInputs() throws Exception
     {
-        InputStream inputStream = new ByteArrayInputStream("\"value\"".getBytes(StandardCharsets.UTF_8));
-        JsonParser jsonParser = new JsonFactory()
-                .createParser(ObjectReadContext.empty(), inputStream);
+        final String DOC = q("value");
+        final byte[] bytes = utf8Bytes(DOC);
+        final ObjectReadContext ctxt = ObjectReadContext.empty();
+        for (JsonParser p : new JsonParser[] {
+                JSON_FACTORY.createParser(ctxt, new ByteArrayInputStream(bytes)),
+                JSON_FACTORY.createParser(ctxt, new StringReader(DOC)),
+                JSON_FACTORY.createParser(ctxt, bytes),
+                JSON_FACTORY.createParser(ctxt, DOC),
+                JSON_FACTORY.createParser(ctxt, DOC.toCharArray()),
+                JSON_FACTORY.createParser(ctxt, (DataInput) new DataInputStream(new ByteArrayInputStream(bytes)))
+        }) {
+            try (p) {
+                assertEquals("value", p.nextStringValue());
+            }
+        }
+    }
 
-        assertEquals(jsonParser.nextStringValue(), "value");
+    // Generators and parsers for File and Path: Jackson opens (and must close) streams
+    @Test
+    public void testCreateForFileAndPath() throws Exception
+    {
+        final File file = tempDir.resolve("file.json").toFile();
+        _writeValue(JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), file, JsonEncoding.UTF8));
+        assertEquals("\"value\"", Files.readString(file.toPath()));
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), file)) {
+            assertEquals("value", p.nextStringValue());
+        }
+
+        final Path path = tempDir.resolve("path.json");
+        _writeValue(JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), path, JsonEncoding.UTF8));
+        assertEquals("\"value\"", Files.readString(path));
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), path)) {
+            assertEquals("value", p.nextStringValue());
+        }
+
+        // and then with an odd encoding
+        final File file16 = tempDir.resolve("utf16.json").toFile();
+        try (JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(),
+                file16, JsonEncoding.UTF16_LE)) {
+            g.writeStartObject();
+            g.writeRaw("   ");
+            g.writeEndObject();
+        }
+        try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), file16)) {
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            assertToken(JsonToken.END_OBJECT, p.nextToken());
+            assertNull(p.nextToken());
+        }
+    }
+
+    private void _writeValue(JsonGenerator g) throws Exception
+    {
+        g.writeString("value");
+        g.close();
     }
 
     @Test
-    public void test_createParser_File() throws Exception
-    {
-        Path path = Files.createTempFile("", "");
-        Files.write(path, "\"value\"".getBytes(StandardCharsets.UTF_8));
-        JsonParser jsonParser = new JsonFactory()
-                .createParser(ObjectReadContext.empty(), path.toFile());
-
-        assertEquals(jsonParser.nextStringValue(), "value");
-    }
-
-    @Test
-    public void test_createParser_Path() throws Exception
-    {
-        Path path = Files.createTempFile("", "");
-        Files.write(path, "\"value\"".getBytes(StandardCharsets.UTF_8));
-        JsonParser jsonParser = new JsonFactory()
-                .createParser(ObjectReadContext.empty(), path);
-
-        assertEquals(jsonParser.nextStringValue(), "value");
-    }
-
-    @Test
-    public void test_createParser_Reader() throws Exception
-    {
-        Reader reader = new StringReader("\"value\"");
-        JsonParser jsonParser = new JsonFactory()
-                .createParser(ObjectReadContext.empty(), reader);
-
-        assertEquals(jsonParser.nextStringValue(), "value");
-    }
-
-    @Test
-    public void test_createParser_ByteArray() throws Exception
-    {
-        byte[] bytes = "\"value\"".getBytes(StandardCharsets.UTF_8);
-        JsonParser jsonParser = new JsonFactory()
-                .createParser(ObjectReadContext.empty(), bytes);
-
-        assertEquals(jsonParser.nextStringValue(), "value");
-    }
-
-    @Test
-    public void test_createParser_String() throws Exception
-    {
-        String string = "\"value\"";
-        JsonParser jsonParser = new JsonFactory()
-                .createParser(ObjectReadContext.empty(), string);
-
-        assertEquals(jsonParser.nextStringValue(), "value");
-    }
-
-    @Test
-    public void test_createParser_CharArray() throws Exception
-    {
-        char[] chars = "\"value\"".toCharArray();
-        JsonParser jsonParser = new JsonFactory()
-                .createParser(ObjectReadContext.empty(), chars);
-
-        assertEquals(jsonParser.nextStringValue(), "value");
-    }
-
-    @Test
-    public void test_createParser_DataInput() throws Exception
-    {
-        InputStream inputStream = new ByteArrayInputStream("\"value\"".getBytes(StandardCharsets.UTF_8));
-        DataInput dataInput = new DataInputStream(inputStream);
-        JsonParser jsonParser = new JsonFactory()
-                .createParser(ObjectReadContext.empty(), dataInput);
-
-        assertEquals(jsonParser.nextStringValue(), "value");
-    }
-
-    @Test
-    public void testCanonicalizationEnabled() throws Exception {
+    public void testCanonicalization() throws Exception {
         doCanonicalizationTest(true);
-    }
-
-    @Test
-    public void testCanonicalizationDisabled() throws Exception {
         doCanonicalizationTest(false);
     }
 
@@ -355,31 +233,23 @@ public class JsonFactoryTest
     // to cover common JsonParser implementations.
     private void doCanonicalizationTest(boolean canonicalize) throws Exception {
         String contents = "{\"a\":true,\"a\":true}";
+        byte[] data = utf8Bytes(contents);
         JsonFactory factory = JsonFactory.builder()
                 .configure(JsonFactory.Feature.CANONICALIZE_PROPERTY_NAMES, canonicalize)
                 .build();
-        try (JsonParser parser = factory.createParser(ObjectReadContext.empty(), contents)) {
-            verifyCanonicalizationTestResult(parser, canonicalize);
-        }
-        try (JsonParser parser = factory.createParser(ObjectReadContext.empty(), 
-                contents.getBytes(StandardCharsets.UTF_8))) {
-            verifyCanonicalizationTestResult(parser, canonicalize);
-        }
-        try (JsonParser parser = factory.createParser(ObjectReadContext.empty(),
-                new ByteArrayInputStream(contents.getBytes(StandardCharsets.UTF_8)))) {
-            verifyCanonicalizationTestResult(parser, canonicalize);
-        }
-        try (JsonParser parser = factory.createParser(ObjectReadContext.empty(), 
-                new StringReader(contents))) {
-            verifyCanonicalizationTestResult(parser, canonicalize);
-        }
-        try (JsonParser parser = factory.createParser(ObjectReadContext.empty(),
-                (DataInput) new DataInputStream(
-                new ByteArrayInputStream(contents.getBytes(StandardCharsets.UTF_8))))) {
-            verifyCanonicalizationTestResult(parser, canonicalize);
+        final ObjectReadContext ctxt = ObjectReadContext.empty();
+        for (JsonParser p : new JsonParser[] {
+                factory.createParser(ctxt, contents),
+                factory.createParser(ctxt, data),
+                factory.createParser(ctxt, new ByteArrayInputStream(data)),
+                factory.createParser(ctxt, new StringReader(contents)),
+                factory.createParser(ctxt, (DataInput) new DataInputStream(new ByteArrayInputStream(data)))
+        }) {
+            try (p) {
+                verifyCanonicalizationTestResult(p, canonicalize);
+            }
         }
         try (NonBlockingByteArrayJsonParser parser = (NonBlockingByteArrayJsonParser) factory.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
-            byte[] data = contents.getBytes(StandardCharsets.UTF_8);
             parser.feedInput(data, 0, data.length);
             parser.endOfInput();
             verifyCanonicalizationTestResult(parser, canonicalize);

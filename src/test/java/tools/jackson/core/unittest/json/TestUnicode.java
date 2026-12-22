@@ -16,9 +16,8 @@ class TestUnicode extends tools.jackson.core.unittest.JacksonCoreTestBase
     @Test
     void surrogates() throws Exception
     {
-        JsonFactory f = new JsonFactory();
-        _testSurrogates(f, true);
-        _testSurrogates(f, false);
+        _testSurrogates(JSON_FACTORY, true);
+        _testSurrogates(JSON_FACTORY, false);
     }
 
     /*

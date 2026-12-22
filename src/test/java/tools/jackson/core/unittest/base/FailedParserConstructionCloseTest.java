@@ -6,7 +6,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import tools.jackson.core.*;
 import tools.jackson.core.base.BinaryTSFactory;
@@ -35,16 +39,26 @@ class FailedParserConstructionCloseTest extends JacksonCoreTestBase
 
     private final static String READ_FAIL = "Will not read, ever!";
 
+    private final static String CLOSE_FAIL = "Test-induced input close failure";
+
     /**
      * Where construction is to fail, for factories that open source themselves.
      */
     enum Failure {
         /** Fail before backend sees source at all (decorator failure) */
-        IN_DECORATOR,
+        IN_DECORATOR(IllegalStateException.class, DECORATOR_FAIL),
         /** Fail in backend's {@code _createParser()}, the way schema validation can */
-        IN_CREATE,
+        IN_CREATE(IllegalStateException.class, CREATE_FAIL),
         /** Fail deeper, on first actual read: exercises real backend code path */
-        ON_READ
+        ON_READ(JacksonException.class, READ_FAIL);
+
+        final Class<? extends Exception> expType;
+        final String expMsg;
+
+        Failure(Class<? extends Exception> expType, String expMsg) {
+            this.expType = expType;
+            this.expMsg = expMsg;
+        }
     }
 
     static class CloseTrackingInputStream extends FilterInputStream {
@@ -91,6 +105,45 @@ class FailedParserConstructionCloseTest extends JacksonCoreTestBase
         public Reader decorate(IOContext ctxt, Reader r) {
             throw new IllegalStateException(DECORATOR_FAIL);
         }
+    }
+
+    /**
+     * Wrapper whose {@code close()} throws, so closing the decorated stream
+     * does not close the stream Jackson opened.
+     */
+    static class FailingCloseInputStream extends FilterInputStream {
+        public boolean closeAttempted;
+
+        FailingCloseInputStream(InputStream in) { super(in); }
+
+        @Override
+        public void close() throws IOException {
+            closeAttempted = true;
+            throw new IOException(CLOSE_FAIL);
+        }
+    }
+
+    /**
+     * Decorator that returns a wrapper whose {@code close()} throws: used to
+     * prove the stream Jackson opened is still closed if wrapper close fails.
+     */
+    static class FailingCloseInputDecorator extends InputDecorator {
+        public final List<FailingCloseInputStream> wrappers = new ArrayList<>();
+
+        @Override
+        public InputStream decorate(IOContext ctxt, InputStream in) {
+            FailingCloseInputStream wrapped = new FailingCloseInputStream(in);
+            wrappers.add(wrapped);
+            return wrapped;
+        }
+
+        @Override
+        public InputStream decorate(IOContext ctxt, byte[] src, int offset, int length) {
+            return new ByteArrayInputStream(src, offset, length);
+        }
+
+        @Override
+        public Reader decorate(IOContext ctxt, Reader r) { return r; }
     }
 
     /**
@@ -144,6 +197,12 @@ class FailedParserConstructionCloseTest extends JacksonCoreTestBase
 
         private InputStream _track(InputStream in) {
             if (_failure == Failure.ON_READ) {
+                // Close the real stream: leaking it prevents `@TempDir` cleanup on Windows
+                try {
+                    in.close();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
                 in = new UnreadableInputStream();
             }
             CloseTrackingInputStream wrapped = new CloseTrackingInputStream(in);
@@ -245,95 +304,71 @@ class FailedParserConstructionCloseTest extends JacksonCoreTestBase
         public ToyBinaryFactory build() { return new ToyBinaryFactory(this); }
     }
 
-    /*
-    /**********************************************************************
-    /* Test methods: textual (JSON) factory
-    /**********************************************************************
-     */
+    private final static boolean[] FILE_OR_PATH = { true, false };
 
-    @Test
-    void jsonFileSourceClosedOnDecoratorFailure() throws Exception {
-        _verifyFileSourceClosed(_jsonFactory(Failure.IN_DECORATOR),
-                IllegalStateException.class, DECORATOR_FAIL);
-    }
+    // Only read, so one source file suffices for all tests
+    private static File _src;
 
-    @Test
-    void jsonPathSourceClosedOnDecoratorFailure() throws Exception {
-        _verifyPathSourceClosed(_jsonFactory(Failure.IN_DECORATOR),
-                IllegalStateException.class, DECORATOR_FAIL);
-    }
-
-    @Test
-    void jsonFileSourceClosedOnCreateFailure() throws Exception {
-        _verifyFileSourceClosed(_jsonFactory(Failure.IN_CREATE),
-                IllegalStateException.class, CREATE_FAIL);
-    }
-
-    @Test
-    void jsonPathSourceClosedOnCreateFailure() throws Exception {
-        _verifyPathSourceClosed(_jsonFactory(Failure.IN_CREATE),
-                IllegalStateException.class, CREATE_FAIL);
-    }
-
-    // [core#763] (and [databind#3455]): failure inside real backend, after
-    // hand-off -- that is, without test overriding `_createParser()` at all
-    @Test
-    void jsonFileSourceClosedOnReadFailure() throws Exception {
-        _verifyFileSourceClosed(_jsonFactory(Failure.ON_READ),
-                JacksonException.class, READ_FAIL);
-    }
-
-    @Test
-    void jsonPathSourceClosedOnReadFailure() throws Exception {
-        _verifyPathSourceClosed(_jsonFactory(Failure.ON_READ),
-                JacksonException.class, READ_FAIL);
-    }
-
-    // [core#763]: stream decorator creates from `byte[]` source is ours to close too
-    @Test
-    void jsonByteArraySourceClosedOnCreateFailure() throws Exception {
-        ByteArraySourceDecorator dec = new ByteArraySourceDecorator();
-        TrackingJsonFactory f = new TrackingJsonFactory(
-                JsonFactory.builder().inputDecorator(dec), Failure.IN_CREATE);
-        _verifyByteArraySourceClosed(f, dec);
+    @BeforeAll
+    static void writeSource(@TempDir Path dir) throws IOException {
+        _src = Files.write(dir.resolve("src.json"), utf8Bytes("{\"a\":1}")).toFile();
     }
 
     /*
     /**********************************************************************
-    /* Test methods: binary factory
+    /* Test methods
     /**********************************************************************
      */
 
-    @Test
-    void binaryFileSourceClosedOnDecoratorFailure() throws Exception {
-        _verifyFileSourceClosed(_binaryFactory(true),
-                IllegalStateException.class, DECORATOR_FAIL);
+    // [core#763] (and [databind#3455]): ON_READ is failure inside real backend,
+    // after hand-off -- that is, without test overriding `_createParser()` at all
+    @ParameterizedTest
+    @EnumSource(Failure.class)
+    void jsonSourceClosedOnFailure(Failure failure) throws Exception {
+        for (boolean fileSource : FILE_OR_PATH) {
+            JsonFactoryBuilder b = JsonFactory.builder();
+            if (failure == Failure.IN_DECORATOR) {
+                b = b.inputDecorator(new FailingInputDecorator());
+            }
+            _verifySourceClosed(new TrackingJsonFactory(b, failure), fileSource, failure);
+        }
     }
 
     @Test
-    void binaryPathSourceClosedOnDecoratorFailure() throws Exception {
-        _verifyPathSourceClosed(_binaryFactory(true),
-                IllegalStateException.class, DECORATOR_FAIL);
+    void binarySourceClosedOnFailure() throws Exception {
+        for (boolean fileSource : FILE_OR_PATH) {
+            _verifySourceClosed(new ToyBinaryFactoryBuilder()
+                    .inputDecorator(new FailingInputDecorator()).build(),
+                    fileSource, Failure.IN_DECORATOR);
+            _verifySourceClosed(new ToyBinaryFactoryBuilder().build(),
+                    fileSource, Failure.IN_CREATE);
+        }
     }
 
+    // [core#1718]: if decorated stream close throws, still close stream Jackson opened
     @Test
-    void binaryFileSourceClosedOnCreateFailure() throws Exception {
-        _verifyFileSourceClosed(_binaryFactory(false),
-                IllegalStateException.class, CREATE_FAIL);
-    }
-
-    @Test
-    void binaryPathSourceClosedOnCreateFailure() throws Exception {
-        _verifyPathSourceClosed(_binaryFactory(false),
-                IllegalStateException.class, CREATE_FAIL);
+    void sourceClosedWhenDecoratedInputCloseFails() throws Exception {
+        for (boolean fileSource : FILE_OR_PATH) {
+            FailingCloseInputDecorator dec = new FailingCloseInputDecorator();
+            _verifySourceClosedWhenDecoratedCloseFails(new TrackingJsonFactory(
+                    JsonFactory.builder().inputDecorator(dec), Failure.IN_CREATE),
+                    dec, fileSource);
+            dec = new FailingCloseInputDecorator();
+            _verifySourceClosedWhenDecoratedCloseFails(new ToyBinaryFactoryBuilder()
+                    .inputDecorator(dec).build(),
+                    dec, fileSource);
+        }
     }
 
     // [core#763]: stream decorator creates from `byte[]` source is ours to close too
     @Test
-    void binaryByteArraySourceClosedOnCreateFailure() throws Exception {
+    void byteArraySourceClosedOnCreateFailure() throws Exception {
         ByteArraySourceDecorator dec = new ByteArraySourceDecorator();
-        ToyBinaryFactory f = new ToyBinaryFactoryBuilder().inputDecorator(dec).build();
-        _verifyByteArraySourceClosed(f, dec);
+        _verifyByteArraySourceClosed(new TrackingJsonFactory(
+                JsonFactory.builder().inputDecorator(dec), Failure.IN_CREATE), dec);
+        dec = new ByteArraySourceDecorator();
+        _verifyByteArraySourceClosed(new ToyBinaryFactoryBuilder().inputDecorator(dec).build(),
+                dec);
     }
 
     /*
@@ -342,41 +377,16 @@ class FailedParserConstructionCloseTest extends JacksonCoreTestBase
     /**********************************************************************
      */
 
-    private TrackingJsonFactory _jsonFactory(Failure failure) {
-        JsonFactoryBuilder b = JsonFactory.builder();
-        if (failure == Failure.IN_DECORATOR) {
-            b = b.inputDecorator(new FailingInputDecorator());
-        }
-        return new TrackingJsonFactory(b, failure);
+    private static JsonParser _createParser(TokenStreamFactory f, boolean fileSource) {
+        return fileSource ? f.createParser(ObjectReadContext.empty(), _src)
+                : f.createParser(ObjectReadContext.empty(), _src.toPath());
     }
 
-    private ToyBinaryFactory _binaryFactory(boolean failingDecorator) {
-        ToyBinaryFactoryBuilder b = new ToyBinaryFactoryBuilder();
-        if (failingDecorator) {
-            b = b.inputDecorator(new FailingInputDecorator());
-        }
-        return b.build();
-    }
-
-    private <F extends TokenStreamFactory & SourceTracking> void _verifyFileSourceClosed(F f,
-            Class<? extends Exception> expType, String expFailMsg)
-        throws Exception
+    private <F extends TokenStreamFactory & SourceTracking> void _verifySourceClosed(F f,
+            boolean fileSource, Failure failure)
     {
-        final File src = _tempFile();
-        Exception e = assertThrows(expType,
-                () -> f.createParser(ObjectReadContext.empty(), src));
-        verifyException(e, expFailMsg);
-        _verifyClosed(f.openedSources());
-    }
-
-    private <F extends TokenStreamFactory & SourceTracking> void _verifyPathSourceClosed(F f,
-            Class<? extends Exception> expType, String expFailMsg)
-        throws Exception
-    {
-        final Path src = _tempFile().toPath();
-        Exception e = assertThrows(expType,
-                () -> f.createParser(ObjectReadContext.empty(), src));
-        verifyException(e, expFailMsg);
+        Exception e = assertThrows(failure.expType, () -> _createParser(f, fileSource));
+        verifyException(e, failure.expMsg);
         _verifyClosed(f.openedSources());
     }
 
@@ -398,10 +408,24 @@ class FailedParserConstructionCloseTest extends JacksonCoreTestBase
                 "InputStream Jackson opened should have been closed exactly once");
     }
 
-    private File _tempFile() throws IOException {
-        File f = File.createTempFile("jackson-core-test", ".json");
-        f.deleteOnExit();
-        Files.write(f.toPath(), utf8Bytes("{\"a\":1}"));
-        return f;
+    private <F extends TokenStreamFactory & SourceTracking> void _verifySourceClosedWhenDecoratedCloseFails(
+            F f, FailingCloseInputDecorator dec, boolean fileSource)
+    {
+        Exception e = assertThrows(IllegalStateException.class, () -> _createParser(f, fileSource));
+        verifyException(e, CREATE_FAIL);
+        _verifyClosed(f.openedSources());
+        assertEquals(1, dec.wrappers.size());
+        assertTrue(dec.wrappers.get(0).closeAttempted,
+                "Decorated InputStream close should have been attempted");
+        _verifySuppressed(e, CLOSE_FAIL);
+    }
+
+    private void _verifySuppressed(Throwable failure, String msg) {
+        for (Throwable suppressed : failure.getSuppressed()) {
+            if (suppressed.getMessage() != null && suppressed.getMessage().contains(msg)) {
+                return;
+            }
+        }
+        fail("Expected suppressed exception containing: "+msg);
     }
 }

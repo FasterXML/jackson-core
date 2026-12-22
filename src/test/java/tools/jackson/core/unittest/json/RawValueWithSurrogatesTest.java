@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.ObjectWriteContext;
-import tools.jackson.core.json.JsonFactory;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -53,45 +52,29 @@ class RawValueWithSurrogatesTest
         SURROGATES_307 = a2q(msg);
     }
 
-    private final JsonFactory JSON_F = new JsonFactory();
-
     // for [jackson-core#307]
     @Test
-    void rawWithSurrogatesString() throws Exception {
-        _testRawWithSurrogatesString(false);
-    }
-
-    // for [jackson-core#307]
-    @Test
-    void rawWithSurrogatesCharArray() throws Exception {
-        _testRawWithSurrogatesString(true);
-    }
-
-    private void _testRawWithSurrogatesString(boolean useCharArray) throws Exception
+    void rawWithSurrogates() throws Exception
     {
         // boundaries are not exact, may vary, so use this:
-
         final int OFFSET = 3;
         final int COUNT = 100;
 
-        for (int i = OFFSET; i < COUNT; ++i) {
-            StringBuilder sb = new StringBuilder(1000);
-            for (int j = 0; j < i; ++j) {
-                sb.append(' ');
+        for (boolean useCharArray : new boolean[] { false, true }) {
+            for (int i = OFFSET; i < COUNT; ++i) {
+                final String text = " ".repeat(i) + SURROGATES_307;
+                ByteArrayOutputStream out = new ByteArrayOutputStream(1000);
+                JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), out);
+                if (useCharArray) {
+                    char[] ch = text.toCharArray();
+                    g.writeRawValue(ch, OFFSET, ch.length - OFFSET);
+                } else {
+                    g.writeRawValue(text, OFFSET, text.length() - OFFSET);
+                }
+                g.close();
+                byte[] b = out.toByteArray();
+                assertNotNull(b);
             }
-            sb.append(SURROGATES_307);
-            final String text = sb.toString();
-            ByteArrayOutputStream out = new ByteArrayOutputStream(1000);
-            JsonGenerator g = JSON_F.createGenerator(ObjectWriteContext.empty(), out);
-            if (useCharArray) {
-                char[] ch = text.toCharArray();
-                g.writeRawValue(ch, OFFSET, ch.length - OFFSET);
-            } else {
-                g.writeRawValue(text, OFFSET, text.length() - OFFSET);
-            }
-            g.close();
-            byte[] b = out.toByteArray();
-            assertNotNull(b);
         }
     }
 }

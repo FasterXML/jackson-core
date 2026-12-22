@@ -21,27 +21,24 @@ import static org.junit.jupiter.api.Assertions.*;
 class ParserClosingTest
     extends JacksonCoreTestBase
 {
+    private final static JsonFactory NO_AUTO_CLOSE_F = JsonFactory.builder()
+            .disable(StreamReadFeature.AUTO_CLOSE_SOURCE)
+            .build();
+
     // [core#1438]: clear _currToken on parser.close()
     @Test
     void clearTokenOnClose() throws Exception
     {
-        _clearTokenOnClose(MODE_INPUT_STREAM);
-        _clearTokenOnClose(MODE_INPUT_STREAM_THROTTLED);
-        _clearTokenOnClose(MODE_READER);
-        _clearTokenOnClose(MODE_DATA_INPUT);
-        
-    }
-
-    private void _clearTokenOnClose(int mode) throws Exception
-    {
-        try (JsonParser p = createParser(mode, "[1, 2]")) {
-            assertNull(p.currentToken());
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            p.close();
-            assertNull(p.currentToken());
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, "[1, 2]")) {
+                assertNull(p.currentToken());
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                p.close();
+                assertNull(p.currentToken());
+            }
         }
     }
-    
+
     /**
      * This unit test checks the default behaviour; with no auto-close, no
      * automatic closing should occur, nor explicit one unless specific
@@ -54,15 +51,12 @@ class ParserClosingTest
         final String DOC = "[ 1 ]";
 
         // Check the default settings
-        assertTrue(sharedStreamFactory().isEnabled(StreamReadFeature.AUTO_CLOSE_SOURCE));
+        assertTrue(JSON_FACTORY.isEnabled(StreamReadFeature.AUTO_CLOSE_SOURCE));
         // then change
-        JsonFactory f = JsonFactory.builder()
-                .disable(StreamReadFeature.AUTO_CLOSE_SOURCE)
-                .build();
-        assertFalse(f.isEnabled(StreamReadFeature.AUTO_CLOSE_SOURCE));
+        assertFalse(NO_AUTO_CLOSE_F.isEnabled(StreamReadFeature.AUTO_CLOSE_SOURCE));
         @SuppressWarnings("resource")
         MyReader input = new MyReader(DOC);
-        JsonParser p = f.createParser(ObjectReadContext.empty(), input);
+        JsonParser p = NO_AUTO_CLOSE_F.createParser(ObjectReadContext.empty(), input);
 
         // shouldn't be closed to begin with...
         assertFalse(input.isClosed());
@@ -82,8 +76,8 @@ class ParserClosingTest
     void autoCloseReader() throws Exception
     {
         final String DOC = "[ 1 ]";
-        JsonFactory f = JsonFactory.builder()
-                .enable(StreamReadFeature.AUTO_CLOSE_SOURCE).build();
+        // enabled by default
+        JsonFactory f = JSON_FACTORY;
         assertTrue(f.isEnabled(StreamReadFeature.AUTO_CLOSE_SOURCE));
         MyReader input = new MyReader(DOC);
         JsonParser p = f.createParser(ObjectReadContext.empty(), input);
@@ -109,10 +103,8 @@ class ParserClosingTest
     void noAutoCloseInputStream() throws Exception
     {
         final String DOC = "[ 1 ]";
-        JsonFactory f = JsonFactory.builder()
-                .disable(StreamReadFeature.AUTO_CLOSE_SOURCE).build();
-        MyStream input = new MyStream(DOC.getBytes("UTF-8"));
-        JsonParser p = f.createParser(ObjectReadContext.empty(), input);
+        MyStream input = new MyStream(utf8Bytes(DOC));
+        JsonParser p = NO_AUTO_CLOSE_F.createParser(ObjectReadContext.empty(), input);
 
         // shouldn't be closed to begin with...
         assertFalse(input.isClosed());
@@ -131,15 +123,15 @@ class ParserClosingTest
     @Test
     void releaseContentBytes() throws Exception
     {
-        byte[] input = "[1]foobar".getBytes("UTF-8");
-        JsonParser p = sharedStreamFactory().createParser(ObjectReadContext.empty(), input);
+        byte[] input = utf8Bytes("[1]foobar");
+        JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), input);
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
         assertToken(JsonToken.END_ARRAY, p.nextToken());
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         // theoretically could have only read subset; but current impl is more greedy
         assertEquals(6, p.releaseBuffered(out));
-        assertArrayEquals("foobar".getBytes("UTF-8"), out.toByteArray());
+        assertArrayEquals(utf8Bytes("foobar"), out.toByteArray());
         // also will "drain" so cannot release twice
         assertEquals(0, p.releaseBuffered(out));
         p.close();
@@ -148,7 +140,7 @@ class ParserClosingTest
     @Test
     void releaseContentChars() throws Exception
     {
-        JsonParser p = sharedStreamFactory().createParser(ObjectReadContext.empty(), "[true]xyz");
+        JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), "[true]xyz");
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         assertToken(JsonToken.VALUE_TRUE, p.nextToken());
         assertToken(JsonToken.END_ARRAY, p.nextToken());

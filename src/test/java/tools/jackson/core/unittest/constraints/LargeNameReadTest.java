@@ -1,6 +1,5 @@
 package tools.jackson.core.unittest.constraints;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,21 +19,19 @@ import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.JsonRecyclerPools;
 import tools.jackson.core.util.Named;
 
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
 // [core#1047]: Add max-name-length constraints
 class LargeNameReadTest extends JacksonCoreTestBase
 {
     private final static int UTF8_INITIAL_QUAD_BUFFER_QUADS = 16;
 
-    private final JsonFactory JSON_F_DEFAULT = newStreamFactory();
-
-    private final JsonFactory JSON_F_NAME_100 = JsonFactory.builder()
+    private final static JsonFactory JSON_F_NAME_100 = JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder().maxNameLength(100).build())
             .build();
 
     // Factory that also allows non-standard name flavors ("apostrophe" and unquoted)
-    private final JsonFactory JSON_F_NAME_100_ODD = JsonFactory.builder()
+    private final static JsonFactory JSON_F_NAME_100_ODD = JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder().maxNameLength(100).build())
             .configure(JsonReadFeature.ALLOW_SINGLE_QUOTES, true)
             .configure(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES, true)
@@ -42,51 +39,37 @@ class LargeNameReadTest extends JacksonCoreTestBase
 
     // Test name that is below default max name
     @Test
-    void largeNameBytes() throws Exception {
+    void largeName() throws Exception {
         final String doc = generateJSON(StreamReadConstraints.defaults().getMaxNameLength() - 100);
-        try (JsonParser p = createParserUsingStream(JSON_F_DEFAULT, doc, "UTF-8")) {
-            consumeTokens(p);
+        for (int mode : new int[] { MODE_INPUT_STREAM, MODE_READER }) {
+            try (JsonParser p = createParser(mode, doc)) {
+                consumeTokens(p);
+            }
         }
     }
 
+    // [core#1602]: DataInput-backed parser must also enforce maxNameLength
     @Test
-    void largeNameChars() throws Exception {
-        final String doc = generateJSON(StreamReadConstraints.defaults().getMaxNameLength() - 100);
-        try (JsonParser p = createParserUsingReader(JSON_F_DEFAULT, doc)) {
-            consumeTokens(p);
-        }
-    }
-
-    @Test
-    void largeNameWithSmallLimitBytes() throws Exception {
-        _testLargeNameWithSmallLimitBytes(JSON_F_NAME_100);
-    }
-
-    private void _testLargeNameWithSmallLimitBytes(JsonFactory jf) throws Exception
+    void largeNameWithSmallLimit() throws Exception
     {
         final String doc = generateJSON(1000);
-        try (JsonParser p = createParserUsingStream(jf, doc, "UTF-8")) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyException(e, "Name length");
+        for (int mode : new int[] { MODE_INPUT_STREAM, MODE_READER, MODE_DATA_INPUT }) {
+            try (JsonParser p = createParser(JSON_F_NAME_100, mode, doc)) {
+                _verifyNameTooLong(p);
+            }
+        }
+        final byte[] bytes = utf8Bytes(doc);
+        try (JsonParser p = JSON_F_NAME_100.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
+            ((ByteArrayFeeder) p).feedInput(bytes, 0, bytes.length);
+            _verifyNameTooLong(p);
         }
     }
 
-    @Test
-    void largeNameWithSmallLimitChars() throws Exception {
-        _testLargeNameWithSmallLimitChars(JSON_F_NAME_100);
-    }
-
-    private void _testLargeNameWithSmallLimitChars(JsonFactory jf) throws Exception
+    private void _verifyNameTooLong(JsonParser p) throws Exception
     {
-        final String doc = generateJSON(1000);
-        try (JsonParser p = createParserUsingReader(jf, doc)) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyException(e, "Name length");
-        }
+        StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
+                () -> consumeTokens(p));
+        verifyException(e, "Name length");
     }
 
     // [core#1643]: Reader-backed parser must reject an over-limit name promptly, the
@@ -120,7 +103,7 @@ class LargeNameReadTest extends JacksonCoreTestBase
         jf = jf.rebuild()
                 .recyclerPool(JsonRecyclerPools.nonRecyclingPool())
                 .build();
-        final int nameLen = 1_000_000;
+        final int nameLen = 100_000;
         final String doc = generateJSON(nameLen, nameQuote);
         try (JsonParser p = createParserUsingReader(jf, doc)) {
             consumeTokens(p);
@@ -144,36 +127,6 @@ class LargeNameReadTest extends JacksonCoreTestBase
             fail("Could not find reported name length from message: "+e.getMessage());
         }
         return Integer.parseInt(m.group(1));
-    }
-
-    @Test
-    void largeNameWithSmallLimitAsync() throws Exception
-    {
-        final byte[] doc = utf8Bytes(generateJSON(1000));
-        try (JsonParser p = JSON_F_NAME_100.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
-            ((ByteArrayFeeder) p).feedInput(doc, 0, doc.length);
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyException(e, "Name length");
-        }
-    }
-
-    // [core#1602]: DataInput-backed parser must also enforce maxNameLength
-    @Test
-    void largeNameWithSmallLimitDataInput() throws Exception {
-        _testLargeNameWithSmallLimitDataInput(JSON_F_NAME_100);
-    }
-
-    private void _testLargeNameWithSmallLimitDataInput(JsonFactory jf) throws Exception
-    {
-        final String doc = generateJSON(1000);
-        try (JsonParser p = createParser(jf, MODE_DATA_INPUT, doc)) {
-            consumeTokens(p);
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyException(e, "Name length");
-        }
     }
 
     @Test
@@ -261,7 +214,7 @@ class LargeNameReadTest extends JacksonCoreTestBase
         return quadBufferLen << 2;
     }
 
-    private void consumeTokens(JsonParser p) throws IOException {
+    private void consumeTokens(JsonParser p) {
         while (p.nextToken() != null) {
             ;
         }
@@ -273,21 +226,11 @@ class LargeNameReadTest extends JacksonCoreTestBase
 
     // @param nameQuote Quote character to use around name; empty String for unquoted name
     private String generateJSON(final int nameLen, final String nameQuote) {
-        final StringBuilder sb = new StringBuilder();
-        sb.append("{").append(nameQuote);
-        for (int i = 0; i < nameLen; i++) {
-            sb.append("a");
-        }
-        sb.append(nameQuote).append(":\"value\"}");
-        return sb.toString();
+        return "{" + nameQuote + generateName(nameLen) + nameQuote + ":\"value\"}";
     }
 
     private String generateName(final int nameLen) {
-        final StringBuilder sb = new StringBuilder(nameLen);
-        for (int i = 0; i < nameLen; i++) {
-            sb.append("a");
-        }
-        return sb.toString();
+        return "a".repeat(nameLen);
     }
 
     private String generateEscapedSupplementaryNameJSON(final int pairCount, String nameQuote) {

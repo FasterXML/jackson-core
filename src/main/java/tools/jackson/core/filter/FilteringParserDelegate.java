@@ -1,6 +1,7 @@
 package tools.jackson.core.filter;
 
 import tools.jackson.core.*;
+import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.filter.TokenFilter.Inclusion;
 import tools.jackson.core.sym.PropertyNameMatcher;
 import tools.jackson.core.util.JsonParserDelegate;
@@ -606,7 +607,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
                             boolean includeEmpty = f.includeEmptyArray(_headContext.hasCurrentIndex());
                             if (includeEmpty) {
                                 _headContext._needToHandleName = false;
-                                return _nextBuffered(_headContext);
+                                return (_currToken = _nextBuffered(_headContext));
                             }
                         }
                     }
@@ -627,7 +628,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
                             boolean includeEmpty = f.includeEmptyObject(_headContext.hasCurrentName());
                             if (includeEmpty) {
                                 _headContext._needToHandleName = false;
-                                return _nextBuffered(_headContext);
+                                return (_currToken = _nextBuffered(_headContext));
                             }
                         }
                     }
@@ -661,7 +662,7 @@ public class FilteringParserDelegate extends JsonParserDelegate
                     _itemFilter = f;
                     if (f == TokenFilter.INCLUDE_ALL) {
                         if (_verifyAllowedMatches()) {
-                            if (_inclusion == Inclusion.INCLUDE_ALL_AND_PATH) {
+                            if (_inclusion != Inclusion.ONLY_INCLUDE_ALL) {
                                 return (_currToken = t);
                             }
                         } else {
@@ -1053,14 +1054,16 @@ public class FilteringParserDelegate extends JsonParserDelegate
     }
 
     @Override
-    public int nextNameMatchAndToken(PropertyNameMatcher matcher) throws JacksonException {
-        // NOTE: cannot delegate (unlike `JsonParserDelegate`), must call local
-        // `nextNameMatch()`/`nextToken()` to handle delegation
-        int match = nextNameMatch(matcher);
-        if (match >= 0) {
-            nextToken();
+    public byte[] getBinaryValue(Base64Variant b64variant) throws JacksonException {
+        try {
+            return delegate.getBinaryValue(b64variant);
+        } catch (StreamConstraintsException e) {
+            // Delegate clears its token on failure: cached one must not remain visible
+            if (delegate.currentToken() == null) {
+                clearCurrentToken();
+            }
+            throw e;
         }
-        return match;
     }
 
     /*

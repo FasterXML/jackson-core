@@ -1,13 +1,9 @@
 package tools.jackson.core.unittest.read;
 
-import java.io.*;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
-import tools.jackson.core.ObjectReadContext;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,49 +22,46 @@ public class ParserWithObjectsTest
      */
 
     @Test
-    void testNextValue() throws IOException
+    void testNextValue() throws Exception
     {
-        // Let's test both byte-backed and Reader-based one
-        _testNextValueBasic(false);
-        _testNextValueBasic(true);
+        for (int mode : ALL_STREAMING_MODES) {
+            _testNextValueBasic(mode);
+        }
     }
 
     // [JACKSON-395]
     @Test
-    void testNextValueNested() throws IOException
+    void testNextValueNested() throws Exception
     {
-        // Let's test both byte-backed and Reader-based one
-        _testNextValueNested(false);
-        _testNextValueNested(true);
+        for (int mode : ALL_STREAMING_MODES) {
+            _testNextValueNested(mode);
+        }
     }
 
     @SuppressWarnings("resource")
     @Test
-    void testIsClosed() throws IOException
+    void testIsClosed() throws Exception
     {
-        for (int i = 0; i < 4; ++i) {
-            String JSON = "[ 1, 2, 3 ]";
-            boolean stream = ((i & 1) == 0);
-            JsonParser jp = stream ?
-                createParserUsingStream(JSON, "UTF-8")
-                : createParserUsingReader(JSON);
-            boolean partial = ((i & 2) == 0);
+        for (int mode : ALL_STREAMING_MODES) {
+            for (boolean partial : new boolean[] { true, false }) {
+                JsonParser jp = createParser(mode, "[ 1, 2, 3 ]");
 
-            assertFalse(jp.isClosed());
-            assertToken(JsonToken.START_ARRAY, jp.nextToken());
+                assertFalse(jp.isClosed());
+                assertToken(JsonToken.START_ARRAY, jp.nextToken());
 
-            assertToken(JsonToken.VALUE_NUMBER_INT, jp.nextToken());
-            assertToken(JsonToken.VALUE_NUMBER_INT, jp.nextToken());
-            assertFalse(jp.isClosed());
-
-            if (partial) {
-                jp.close();
-                assertTrue(jp.isClosed());
-            } else {
                 assertToken(JsonToken.VALUE_NUMBER_INT, jp.nextToken());
-                assertToken(JsonToken.END_ARRAY, jp.nextToken());
-                assertNull(jp.nextToken());
-                assertTrue(jp.isClosed());
+                assertToken(JsonToken.VALUE_NUMBER_INT, jp.nextToken());
+                assertFalse(jp.isClosed());
+
+                if (partial) {
+                    jp.close();
+                    assertTrue(jp.isClosed());
+                } else {
+                    assertToken(JsonToken.VALUE_NUMBER_INT, jp.nextToken());
+                    assertToken(JsonToken.END_ARRAY, jp.nextToken());
+                    assertNull(jp.nextToken());
+                    assertTrue(jp.isClosed());
+                }
             }
         }
     }
@@ -79,10 +72,10 @@ public class ParserWithObjectsTest
     /**********************************************************
      */
 
-    private void  _testNextValueBasic(boolean useStream) throws IOException
+    private void _testNextValueBasic(int mode)
     {
         // first array, no change to default
-        JsonParser jp = _getParser("[ 1, 2, 3, 4 ]", useStream);
+        JsonParser jp = createParser(mode, "[ 1, 2, 3, 4 ]");
         assertToken(JsonToken.START_ARRAY, jp.nextValue());
         for (int i = 1; i <= 4; ++i) {
             assertToken(JsonToken.VALUE_NUMBER_INT, jp.nextValue());
@@ -93,7 +86,7 @@ public class ParserWithObjectsTest
         jp.close();
 
         // then Object, is different
-        jp = _getParser("{ \"3\" :3, \"4\": 4, \"5\" : 5 }", useStream);
+        jp = createParser(mode, "{ \"3\" :3, \"4\": 4, \"5\" : 5 }");
         assertToken(JsonToken.START_OBJECT, jp.nextValue());
         for (int i = 3; i <= 5; ++i) {
             assertToken(JsonToken.VALUE_NUMBER_INT, jp.nextValue());
@@ -105,7 +98,7 @@ public class ParserWithObjectsTest
         jp.close();
 
         // and then mixed...
-        jp = _getParser("[ true, [ ], { \"a\" : 3 } ]", useStream);
+        jp = createParser(mode, "[ true, [ ], { \"a\" : 3 } ]");
 
         assertToken(JsonToken.START_ARRAY, jp.nextValue());
         assertToken(JsonToken.VALUE_TRUE, jp.nextValue());
@@ -123,13 +116,13 @@ public class ParserWithObjectsTest
     }
 
     // [JACKSON-395]
-    private void  _testNextValueNested(boolean useStream) throws IOException
+    private void _testNextValueNested(int mode)
     {
         // first array, no change to default
         JsonParser jp;
 
         // then object with sub-objects...
-        jp = _getParser("{\"a\": { \"b\" : true, \"c\": false }, \"d\": 3 }", useStream);
+        jp = createParser(mode, "{\"a\": { \"b\" : true, \"c\": false }, \"d\": 3 }");
 
         assertToken(JsonToken.START_OBJECT, jp.nextValue());
         assertNull(jp.currentName());
@@ -151,7 +144,7 @@ public class ParserWithObjectsTest
         jp.close();
 
         // and arrays
-        jp = _getParser("{\"a\": [ false ] }", useStream);
+        jp = createParser(mode, "{\"a\": [ false ] }");
 
         assertToken(JsonToken.START_OBJECT, jp.nextValue());
         assertNull(jp.currentName());
@@ -166,15 +159,5 @@ public class ParserWithObjectsTest
         assertNull(jp.currentName());
         assertNull(jp.nextValue());
         jp.close();
-    }
-
-    private JsonParser _getParser(String doc, boolean useStream)
-        throws IOException
-    {
-        JsonFactory jf = new JsonFactory();
-        if (useStream) {
-            return jf.createParser(ObjectReadContext.empty(), doc.getBytes("UTF-8"));
-        }
-        return jf.createParser(ObjectReadContext.empty(), new StringReader(doc));
     }
 }

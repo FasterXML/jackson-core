@@ -622,3 +622,7 @@ Francesco Nigro (@franz1981)
  * Reported, contributed fix for #1914: `TextBuffer` gives a smaller segment back
    to the `BufferRecycler` after trimming trailing spaces
   (2.24.0)
+
+@beckersascha1106
+ * Reported #1932: Clarify the Boost attribution in the FastDoubleParser notices
+  (2.21.11)

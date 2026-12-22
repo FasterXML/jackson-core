@@ -39,12 +39,6 @@ Some portions of the code have been derived from other projects.
 All these projects require that we include a copyright notice, and some require that we also include some text of their
 license file.
 
-fast_double_parser, Copyright (c) 2022 Daniel Lemire. Boost Software License.
-https://github.com/lemire/fast_double_parser
-https://github.com/lemire/fast_double_parser/blob/07d9189a8fb815fe800cb15ca022e7a07093236e/LICENSE.BSL
-(The file 'LICENSE.BSL' is included in the sources and classes Jar files that are released by this project
-- as is required by that license - see FastDoubleParser-ThirdParty-LICENSE.)
-
 fast_float, Copyright (c) 2021 The fast_float authors. MIT License.
 https://github.com/fastfloat/fast_float
 https://github.com/fastfloat/fast_float/blob/cc1e01e9eee74128e48d51488a6b1df4a767a810/LICENSE-MIT

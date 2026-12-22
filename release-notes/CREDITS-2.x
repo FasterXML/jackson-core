@@ -604,3 +604,7 @@ Ubeddulla Khan (@ubeddulla)
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for
    deferred floating-point value
   (2.21.9)
+
+@beckersascha1106
+ * Reported #1932: Clarify the Boost attribution in the FastDoubleParser notices
+  (2.21.11)

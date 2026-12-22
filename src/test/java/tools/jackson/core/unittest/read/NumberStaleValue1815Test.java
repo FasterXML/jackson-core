@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // [core#1815]: cached number values from previous token must not leak
 class NumberStaleValue1815Test extends JacksonCoreTestBase
 {
-    private final JsonFactory F = JsonFactory.builder()
+    private final static JsonFactory F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
             .build();
 
@@ -30,22 +30,19 @@ class NumberStaleValue1815Test extends JacksonCoreTestBase
     @Test
     void staleBigDecimal() throws Exception
     {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(F, mode, "[2.5, 7.5]")) {
-                _testStaleBigDecimal(p, p::nextToken);
-            }
-        }
+        _verifyAll("[2.5, 7.5]", this::_testStaleBigDecimal);
     }
 
     @Test
-    void staleBigDecimalAsync() throws Exception
+    void staleNumberStringBeforeNaN() throws Exception
     {
-        try (AsyncReaderWrapper w = AsyncTestBase.asyncForBytes(F, 1, utf8Bytes("[2.5, 7.5]"), 0)) {
-            _testStaleBigDecimal(w.parser(), w::nextToken);
-        }
-        try (AsyncReaderWrapper w = AsyncTestBase.asyncForByteBuffer(F, 1, utf8Bytes("[2.5, 7.5]"), 0)) {
-            _testStaleBigDecimal(w.parser(), w::nextToken);
-        }
+        _verifyAll(NAN_DOC, this::_testStaleNumberStringBeforeNaN);
+    }
+
+    @Test
+    void deferredBigInteger() throws Exception
+    {
+        _verifyAll(BIG_INT_DOC, this::_testDeferredBigInteger);
     }
 
     // Root-level values: last number completed at end-of-input
@@ -73,45 +70,19 @@ class NumberStaleValue1815Test extends JacksonCoreTestBase
         }
     }
 
-    @Test
-    void staleNumberStringBeforeNaN() throws Exception
+    // Verify with all blocking modes, and with both non-blocking parsers
+    private void _verifyAll(String doc, Verifier v)
     {
         for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(F, mode, NAN_DOC)) {
-                _testStaleNumberStringBeforeNaN(p, p::nextToken);
+            try (JsonParser p = createParser(F, mode, doc)) {
+                v.verify(p, p::nextToken);
             }
         }
-    }
-
-    @Test
-    void staleNumberStringBeforeNaNAsync() throws Exception
-    {
-        try (AsyncReaderWrapper w = AsyncTestBase.asyncForBytes(F, 1, utf8Bytes(NAN_DOC), 0)) {
-            _testStaleNumberStringBeforeNaN(w.parser(), w::nextToken);
+        try (AsyncReaderWrapper w = AsyncTestBase.asyncForBytes(F, 1, utf8Bytes(doc), 0)) {
+            v.verify(w.parser(), w::nextToken);
         }
-        try (AsyncReaderWrapper w = AsyncTestBase.asyncForByteBuffer(F, 1, utf8Bytes(NAN_DOC), 0)) {
-            _testStaleNumberStringBeforeNaN(w.parser(), w::nextToken);
-        }
-    }
-
-    @Test
-    void deferredBigInteger() throws Exception
-    {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(F, mode, BIG_INT_DOC)) {
-                _testDeferredBigInteger(p, p::nextToken);
-            }
-        }
-    }
-
-    @Test
-    void deferredBigIntegerAsync() throws Exception
-    {
-        try (AsyncReaderWrapper w = AsyncTestBase.asyncForBytes(F, 1, utf8Bytes(BIG_INT_DOC), 0)) {
-            _testDeferredBigInteger(w.parser(), w::nextToken);
-        }
-        try (AsyncReaderWrapper w = AsyncTestBase.asyncForByteBuffer(F, 1, utf8Bytes(BIG_INT_DOC), 0)) {
-            _testDeferredBigInteger(w.parser(), w::nextToken);
+        try (AsyncReaderWrapper w = AsyncTestBase.asyncForByteBuffer(F, 1, utf8Bytes(doc), 0)) {
+            v.verify(w.parser(), w::nextToken);
         }
     }
 
@@ -189,5 +160,10 @@ class NumberStaleValue1815Test extends JacksonCoreTestBase
     @FunctionalInterface
     interface TokenSource {
         JsonToken nextToken();
+    }
+
+    @FunctionalInterface
+    interface Verifier {
+        void verify(JsonParser p, TokenSource src);
     }
 }

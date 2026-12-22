@@ -47,6 +47,10 @@ public class JsonParserDelegate extends JsonParser
 
     @Override public Object streamReadInputSource() { return delegate.streamReadInputSource(); }
 
+    // [core#1869]
+    @Override public int releaseBuffered(OutputStream out) { return delegate.releaseBuffered(out); }
+    @Override public int releaseBuffered(Writer w) { return delegate.releaseBuffered(w); }
+
     @Override
     public Object currentValue() {
         return delegate.currentValue();

@@ -13,8 +13,6 @@ import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.TokenStreamContext;
 import tools.jackson.core.TokenStreamLocation;
-import tools.jackson.core.StreamReadConstraints;
-import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
@@ -52,62 +50,16 @@ class SimpleParserTest extends JacksonCoreTestBase
         p.close();
     }
 
-    @Test
-    void interningWithStreams() throws Exception
-    {
-        _testIntern(true, true, "a");
-        _testIntern(true, false, "b");
-    }
-
-    @Test
-    void interningWithReaders() throws Exception
-    {
-        _testIntern(false, true, "c");
-        _testIntern(false, false, "d");
-    }
-
-    private void _testIntern(boolean useStream, boolean enableIntern, String expName)
-    {
-        JsonFactory f = JsonFactory.builder()
-                .configure(JsonFactory.Feature.INTERN_PROPERTY_NAMES, enableIntern)
-                .build();
-        assertEquals(enableIntern, f.isEnabled(JsonFactory.Feature.INTERN_PROPERTY_NAMES));
-        final String JSON = "{ \""+expName+"\" : 1}";
-        JsonParser p = useStream ?
-            createParserUsingStream(f, JSON, "UTF-8") : createParserUsingReader(f, JSON);
-
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        // needs to be same of cours
-        String actName = p.currentName();
-        assertEquals(expName, actName);
-        if (enableIntern) {
-            assertSame(expName, actName);
-        } else {
-            assertNotSame(expName, actName);
-        }
-        p.close();
-    }
-
     /**
      * This basic unit test verifies that example given in the JSON
-     * specification (RFC-4627 or later) is properly parsed at
-     * high-level, without verifying values.
+     * specification (RFC-4627 or later) is properly parsed: both
+     * at high-level, without verifying values (and so skipping
+     * contents), and completely, with values of all tokens.
      */
     @Test
-    void specExampleSkipping() throws Exception
+    void specExample() throws Exception
     {
         _doTestSpec(false);
-    }
-
-    /**
-     * Unit test that verifies that the spec example JSON is completely
-     * parsed, and proper values are given for contents of all
-     * events/tokens.
-     */
-    @Test
-    void specExampleFully() throws Exception
-    {
         _doTestSpec(true);
     }
 
@@ -254,10 +206,9 @@ class SimpleParserTest extends JacksonCoreTestBase
 
     @Test
     void skipping() throws Exception {
-        _testSkipping(MODE_INPUT_STREAM);
-        _testSkipping(MODE_INPUT_STREAM_THROTTLED);
-        _testSkipping(MODE_READER);
-        _testSkipping(MODE_DATA_INPUT);
+        for (int mode : ALL_MODES) {
+            _testSkipping(mode);
+        }
     }
 
     private void _testSkipping(int mode)
@@ -317,9 +268,9 @@ class SimpleParserTest extends JacksonCoreTestBase
     @Test
     void nameEscaping() throws IOException
     {
-        _testNameEscaping(MODE_INPUT_STREAM);
-        _testNameEscaping(MODE_READER);
-        _testNameEscaping(MODE_DATA_INPUT);
+        for (int mode : ALL_MODES) {
+            _testNameEscaping(mode);
+        }
     }
 
     private void _testNameEscaping(int mode)
@@ -414,17 +365,12 @@ class SimpleParserTest extends JacksonCoreTestBase
 
         final String DOC = sw.toString();
 
-        for (int type = 0; type < 4; ++type) {
-            JsonParser p;
-            switch (type) {
-            case MODE_INPUT_STREAM:
-            case MODE_READER:
-            case MODE_DATA_INPUT:
-                p = createParser(type, DOC);
-                break;
-            default:
-                p = JSON_FACTORY.createParser(ObjectReadContext.empty(), encodeInUTF32BE(DOC));
-            }
+        // 10-Dec-2026, tatu: used to loop over 0 - 3, testing UTF-32 twice and
+        //    DataInput not at all; -1 for UTF-32
+        for (int type : new int[] { MODE_INPUT_STREAM, MODE_READER, MODE_DATA_INPUT, -1 }) {
+            JsonParser p = (type < 0)
+                    ? JSON_FACTORY.createParser(ObjectReadContext.empty(), encodeInUTF32BE(DOC))
+                    : createParser(type, DOC);
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
             assertEquals("doc", p.currentName());
@@ -516,24 +462,12 @@ class SimpleParserTest extends JacksonCoreTestBase
     }
 
     @Test
-    void getValueAsTextBytes() throws Exception
+    void getValueAsText() throws Exception
     {
-        _testGetValueAsText(MODE_INPUT_STREAM, false);
-        _testGetValueAsText(MODE_INPUT_STREAM, true);
-    }
-
-    @Test
-    void getValueAsTextDataInput() throws Exception
-    {
-        _testGetValueAsText(MODE_DATA_INPUT, false);
-        _testGetValueAsText(MODE_DATA_INPUT, true);
-    }
-
-    @Test
-    void getValueAsTextChars() throws Exception
-    {
-        _testGetValueAsText(MODE_READER, false);
-        _testGetValueAsText(MODE_READER, true);
+        for (int mode : ALL_MODES) {
+            _testGetValueAsText(mode, false);
+            _testGetValueAsText(mode, true);
+        }
     }
 
     private void _testGetValueAsText(int mode, boolean delegate)
@@ -643,7 +577,7 @@ class SimpleParserTest extends JacksonCoreTestBase
         }
         String longText = builder.toString();
         final String JSON = "{\"a\":\""+ longText +"\",\"b\":true,\"c\":null,\"d\":\"foo\"}";
-        JsonParser parser = createParser(MODE_READER, JSON);
+        JsonParser parser = createParser(mode, JSON);
         assertToken(JsonToken.START_OBJECT, parser.nextToken());
         assertToken(JsonToken.PROPERTY_NAME, parser.nextToken());
         assertEquals("a", parser.currentName());
@@ -657,124 +591,6 @@ class SimpleParserTest extends JacksonCoreTestBase
         parser.close();
     }
 
-    @Test
-    void readStringConsumesString() throws Exception
-    {
-        for (int mode : ALL_MODES) {
-            _testReadStringConsumesString(mode);
-        }
-    }
-
-    private void _testReadStringConsumesString(int mode) throws Exception
-    {
-        final String INPUT_TEXT = "this is a sample text for json parsing using readString() method";
-        final String JSON = "{\"a\":\""+INPUT_TEXT+"\",\"b\":true,\"c\":null,\"d\":\"foobar!\"}";
-        JsonParser parser = createParser(mode, JSON);
-
-        assertToken(JsonToken.START_OBJECT, parser.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, parser.nextToken());
-        assertEquals("a", parser.currentName());
-        assertToken(JsonToken.VALUE_STRING, parser.nextToken());
-
-        Writer writer = new StringWriter();
-        long len = parser.readString(writer);
-        String resultString = writer.toString();
-        assertEquals(len, resultString.length());
-        assertEquals(INPUT_TEXT, resultString);
-
-        assertEquals("", parser.getString());
-
-        assertToken(JsonToken.PROPERTY_NAME, parser.nextToken());
-        assertEquals("b", parser.currentName());
-        assertToken(JsonToken.VALUE_TRUE, parser.nextToken());
-        writer = new StringWriter();
-        len = parser.readString(writer);
-        assertEquals("true", writer.toString());
-        assertEquals(len, writer.toString().length());
-
-        assertToken(JsonToken.PROPERTY_NAME, parser.nextToken());
-        assertEquals("c", parser.currentName());
-        assertToken(JsonToken.VALUE_NULL, parser.nextToken());
-        writer = new StringWriter();
-        len = parser.readString(writer);
-        assertEquals("null", writer.toString());
-        assertEquals(len, writer.toString().length());
-
-        assertToken(JsonToken.PROPERTY_NAME, parser.nextToken());
-        assertEquals("d", parser.currentName());
-        assertToken(JsonToken.VALUE_STRING, parser.nextToken());
-        writer = new StringWriter();
-        len = parser.readString(writer);
-        assertEquals("foobar!", writer.toString());
-        assertEquals(len, writer.toString().length());
-
-        parser.close();
-    }
-
-    @Test
-    void readStringEnforcesMaxStringLength() throws Exception
-    {
-        for (int mode : ALL_MODES) {
-            _testReadStringEnforcesMaxStringLength(mode);
-        }
-    }
-
-    private void _testReadStringEnforcesMaxStringLength(int mode) throws Exception
-    {
-        final int maxLen = 1000;
-        final String longText = "x".repeat(100_000);
-        final String JSON = "{\"a\":\""+longText+"\"}";
-
-        JsonFactory factory = JsonFactory.builder()
-                .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(maxLen).build())
-                .build();
-
-        JsonParser parser = createParser(factory, mode, JSON);
-        assertToken(JsonToken.START_OBJECT, parser.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, parser.nextToken());
-        assertEquals("a", parser.currentName());
-        assertToken(JsonToken.VALUE_STRING, parser.nextToken());
-
-        Writer writer = new StringWriter();
-        StreamConstraintsException ex = assertThrows(StreamConstraintsException.class,
-                () -> parser.readString(writer));
-        assertTrue(ex.getMessage().contains("String value length"));
-        assertTrue(ex.getMessage().contains("exceeds the maximum allowed"));
-
-        parser.close();
-    }
-
-    @Test
-    void readStringWithIncreasedLimit() throws Exception
-    {
-        for (int mode : ALL_MODES) {
-            _testReadStringWithIncreasedLimit(mode);
-        }
-    }
-
-    private void _testReadStringWithIncreasedLimit(int mode) throws Exception
-    {
-        final String longText = "x".repeat(100_000);
-        final String JSON = "{\"a\":\""+longText+"\"}";
-
-        JsonFactory factory = JsonFactory.builder()
-                .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(200_000).build())
-                .build();
-
-        JsonParser parser = createParser(factory, mode, JSON);
-        assertToken(JsonToken.START_OBJECT, parser.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, parser.nextToken());
-        assertEquals("a", parser.currentName());
-        assertToken(JsonToken.VALUE_STRING, parser.nextToken());
-
-        Writer writer = new StringWriter();
-        long len = parser.readString(writer);
-        assertEquals(100_000L, len);
-        assertEquals(longText, writer.toString());
-
-        parser.close();
-    }
-
     /*
     /**********************************************************
     /* Tests for Invalid input
@@ -783,22 +599,12 @@ class SimpleParserTest extends JacksonCoreTestBase
 
     // [core#142]
     @Test
-    void handlingOfInvalidSpaceByteStream() throws Exception {
-        _testHandlingOfInvalidSpace(MODE_INPUT_STREAM);
+    void handlingOfInvalidSpace() throws Exception {
+        for (int mode : ALL_MODES) {
+            _testHandlingOfInvalidSpace(mode);
+        }
         _testHandlingOfInvalidSpaceFromResource(true);
-    }
-
-    // [core#142]
-    @Test
-    void handlingOfInvalidSpaceChars() throws Exception {
-        _testHandlingOfInvalidSpace(MODE_READER);
         _testHandlingOfInvalidSpaceFromResource(false);
-    }
-
-    // [core#142]
-    @Test
-    void handlingOfInvalidSpaceDataInput() throws Exception {
-        _testHandlingOfInvalidSpace(MODE_DATA_INPUT);
     }
 
     private void _testHandlingOfInvalidSpace(int mode)

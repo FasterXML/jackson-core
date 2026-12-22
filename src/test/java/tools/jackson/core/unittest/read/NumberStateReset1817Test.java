@@ -18,125 +18,89 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class NumberStateReset1817Test extends AsyncTestBase
 {
-    private final JsonFactory F = JsonFactory.builder()
+    private final static JsonFactory F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS)
             .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
             .build();
 
     private final static String MIXED_DOC = "[0x1F, 12345, NaN, 0x10, 7, 1.5, 0x20, Infinity, 0]";
 
-    @Test
-    void mixedNumbersBlocking() throws Exception
-    {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(F, mode, MIXED_DOC)) {
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                _verifyInt(p, p.nextToken(), 0x1F);
-                _verifyInt(p, p.nextToken(), 12345);
-                _verifyNaN(p, p.nextToken(), Double.NaN);
-                _verifyInt(p, p.nextToken(), 0x10);
-                _verifyInt(p, p.nextToken(), 7);
-                _verifyDouble(p, p.nextToken(), 1.5);
-                _verifyInt(p, p.nextToken(), 0x20);
-                _verifyNaN(p, p.nextToken(), Double.POSITIVE_INFINITY);
-                _verifyInt(p, p.nextToken(), 0);
-                assertToken(JsonToken.END_ARRAY, p.nextToken());
-            }
-        }
-    }
-
-    @Test
-    void mixedNumbersAsync() throws Exception
-    {
-        for (int readSize : new int[] { 1, 2, 3, 1000 }) {
-            for (boolean bb : new boolean[] { false, true }) {
-                try (AsyncReaderWrapper r = _asyncParser(MIXED_DOC, readSize, bb)) {
-                    final JsonParser p = r.parser();
-                    assertToken(JsonToken.START_ARRAY, r.nextToken());
-                    _verifyInt(p, r.nextToken(), 0x1F);
-                    _verifyInt(p, r.nextToken(), 12345);
-                    _verifyNaN(p, r.nextToken(), Double.NaN);
-                    _verifyInt(p, r.nextToken(), 0x10);
-                    _verifyInt(p, r.nextToken(), 7);
-                    _verifyDouble(p, r.nextToken(), 1.5);
-                    _verifyInt(p, r.nextToken(), 0x20);
-                    _verifyNaN(p, r.nextToken(), Double.POSITIVE_INFINITY);
-                    _verifyInt(p, r.nextToken(), 0);
-                    assertToken(JsonToken.END_ARRAY, r.nextToken());
-                }
-            }
-        }
-    }
-
     // Root-level: hex values ended by separator (not end-of-input), followed by regular ints;
     // trailing space needed for DataInput (cannot detect end of root-level number)
     private final static String ROOT_DOC = "0x10 12345 -0x20 7 ";
-
-    @Test
-    void rootLevelHexThenIntBlocking() throws Exception
-    {
-        for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(F, mode, ROOT_DOC)) {
-                _verifyInt(p, p.nextToken(), 0x10);
-                _verifyInt(p, p.nextToken(), 12345);
-                _verifyInt(p, p.nextToken(), -0x20);
-                _verifyInt(p, p.nextToken(), 7);
-                assertNull(p.nextToken());
-            }
-        }
-    }
-
-    @Test
-    void rootLevelHexThenIntAsync() throws Exception
-    {
-        for (int readSize : new int[] { 1, 2, 3, 1000 }) {
-            for (boolean bb : new boolean[] { false, true }) {
-                try (AsyncReaderWrapper r = _asyncParser(ROOT_DOC, readSize, bb)) {
-                    final JsonParser p = r.parser();
-                    _verifyInt(p, r.nextToken(), 0x10);
-                    _verifyInt(p, r.nextToken(), 12345);
-                    _verifyInt(p, r.nextToken(), -0x20);
-                    _verifyInt(p, r.nextToken(), 7);
-                    assertNull(r.nextToken());
-                }
-            }
-        }
-    }
 
     // Deferred decoding state of a floating-point value must not leak into
     // following hex value; root-level so that last hex value ends at end-of-input
     private final static String DEFERRED_DOC = "1.25 0x10 2.5 0x20";
 
     @Test
-    void deferredFloatThenHexBlocking() throws Exception
+    void mixedNumbers() throws Exception
+    {
+        _verifyAll(MIXED_DOC, MIXED_DOC, (p, src) -> {
+            assertToken(JsonToken.START_ARRAY, src.nextToken());
+            _verifyInt(p, src.nextToken(), 0x1F);
+            _verifyInt(p, src.nextToken(), 12345);
+            _verifyNaN(p, src.nextToken(), Double.NaN);
+            _verifyInt(p, src.nextToken(), 0x10);
+            _verifyInt(p, src.nextToken(), 7);
+            _verifyDouble(p, src.nextToken(), 1.5);
+            _verifyInt(p, src.nextToken(), 0x20);
+            _verifyNaN(p, src.nextToken(), Double.POSITIVE_INFINITY);
+            _verifyInt(p, src.nextToken(), 0);
+            assertToken(JsonToken.END_ARRAY, src.nextToken());
+        });
+    }
+
+    @Test
+    void rootLevelHexThenInt() throws Exception
+    {
+        _verifyAll(ROOT_DOC, ROOT_DOC, (p, src) -> {
+            _verifyInt(p, src.nextToken(), 0x10);
+            _verifyInt(p, src.nextToken(), 12345);
+            _verifyInt(p, src.nextToken(), -0x20);
+            _verifyInt(p, src.nextToken(), 7);
+            assertNull(src.nextToken());
+        });
+    }
+
+    @Test
+    void deferredFloatThenHex() throws Exception
+    {
+        // trailing space needed for DataInput (cannot detect end of root-level number)
+        _verifyAll(DEFERRED_DOC + " ", DEFERRED_DOC, (p, src) -> {
+            _verifyDeferred(p, src.nextToken(), "1.25");
+            _verifyInt(p, src.nextToken(), 0x10);
+            _verifyDeferred(p, src.nextToken(), "2.5");
+            _verifyInt(p, src.nextToken(), 0x20);
+            assertNull(src.nextToken());
+        });
+    }
+
+    // Verify with all blocking modes, and non-blocking parsers with different read sizes
+    private void _verifyAll(String blockingDoc, String asyncDoc, Verifier v)
     {
         for (int mode : ALL_MODES) {
-            // trailing space needed for DataInput (cannot detect end of root-level number)
-            try (JsonParser p = createParser(F, mode, DEFERRED_DOC + " ")) {
-                _verifyDeferred(p, p.nextToken(), "1.25");
-                _verifyInt(p, p.nextToken(), 0x10);
-                _verifyDeferred(p, p.nextToken(), "2.5");
-                _verifyInt(p, p.nextToken(), 0x20);
-                assertNull(p.nextToken());
+            try (JsonParser p = createParser(F, mode, blockingDoc)) {
+                v.verify(p, p::nextToken);
+            }
+        }
+        for (int readSize : new int[] { 1, 2, 3, 1000 }) {
+            for (boolean bb : new boolean[] { false, true }) {
+                try (AsyncReaderWrapper r = _asyncParser(asyncDoc, readSize, bb)) {
+                    v.verify(r.parser(), r::nextToken);
+                }
             }
         }
     }
 
-    @Test
-    void deferredFloatThenHexAsync() throws Exception
-    {
-        for (int readSize : new int[] { 1, 2, 3, 1000 }) {
-            for (boolean bb : new boolean[] { false, true }) {
-                try (AsyncReaderWrapper r = _asyncParser(DEFERRED_DOC, readSize, bb)) {
-                    final JsonParser p = r.parser();
-                    _verifyDeferred(p, r.nextToken(), "1.25");
-                    _verifyInt(p, r.nextToken(), 0x10);
-                    _verifyDeferred(p, r.nextToken(), "2.5");
-                    _verifyInt(p, r.nextToken(), 0x20);
-                    assertNull(r.nextToken());
-                }
-            }
-        }
+    @FunctionalInterface
+    interface TokenSource {
+        JsonToken nextToken();
+    }
+
+    @FunctionalInterface
+    interface Verifier {
+        void verify(JsonParser p, TokenSource src);
     }
 
     private AsyncReaderWrapper _asyncParser(String doc, int readSize, boolean byteBuffer) {

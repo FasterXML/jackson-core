@@ -1,7 +1,5 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.io.IOException;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonToken;
@@ -11,405 +9,205 @@ import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.unittest.async.AsyncTestBase;
 import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
-
+import static org.junit.jupiter.api.Assertions.*;
 
 class AsyncNonStandardNumberParsingTest extends AsyncTestBase
 {
-    private final JsonFactory DEFAULT_F = new JsonFactory();
+    private final static JsonFactory DEFAULT_F = new JsonFactory();
+
+    private final static JsonFactory LEADING_DOT_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
+            .build();
+
+    private final static JsonFactory PLUS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
+            .build();
+
+    private final static JsonFactory PLUS_AND_DOT_F = PLUS_F.rebuild()
+            .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
+            .build();
+
+    private final static JsonFactory TRAILING_DOT_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS)
+            .build();
+
+    private final static JsonFactory LEADING_ZEROS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_LEADING_ZEROS_FOR_NUMBERS)
+            .build();
 
     @Test
-    void hexadecimal() throws Exception
+    void defaultsForAsync() throws Exception {
+        assertFalse(DEFAULT_F.isEnabled(JsonReadFeature.ALLOW_LEADING_ZEROS_FOR_NUMBERS));
+    }
+
+    // Without enabling, should get an exception
+    @Test
+    void nonStandardNumbersDisabled() throws Exception
     {
-        final String JSON = "[ 0xc0ffee ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('x'");
-        } finally {
-            p.close();
-        }
+        _testFailsInArray(DEFAULT_F, "[ 0xc0ffee ]", "Unexpected character ('x'");
+        _testFailsInArray(DEFAULT_F, "[ 0XC0FFEE ]", "Unexpected character ('X'");
+        _testFailsInArray(DEFAULT_F, "[ -0xc0ffee ]", "Unexpected character ('x'");
+        _testFailsInArray(DEFAULT_F, "[ -0.123.456 ]", "Unexpected character ('.'");
+        // The format ".NNN" (as opposed to "0.NNN") is not valid JSON
+        _testFailsInArray(DEFAULT_F, "[ .123 ]", "Unexpected character ('.'");
+        // The format "+NNN" (as opposed to "NNN") is not valid JSON
+        _testFailsInArray(DEFAULT_F, "[ +123 ]", "Unexpected character ('+'");
+        _testFailsInArray(DEFAULT_F, "[ +0.123 ]", "Unexpected character ('+'");
+        // The format "NNN." (as opposed to "NNN") is not valid JSON
+        // (the message does not match non-async parsers)
+        _testFailsInArray(DEFAULT_F, "[ 123. ]", "Unexpected character (' '");
+        // plus sign allowed but leading decimal point not
+        _testFailsInArray(PLUS_F, "[ +.123 ]", "Unexpected character ('.'");
     }
 
+    // 09-Oct-2026, tatu: as with blocking parsers, unexpected character ends
+    //    the number, then fails as missing comma
     @Test
-    void hexadecimalBigX() throws Exception
+    void floatAndDoubleMarker() throws Exception
     {
-        final String JSON = "[ 0XC0FFEE ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('X'");
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void negativeHexadecimal() throws Exception
-    {
-        final String JSON = "[ -0xc0ffee ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('x'");
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void floatMarker() throws Exception
-    {
-        final String JSON = "[ -0.123f ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        // 09-Oct-2026, tatu: as with blocking parsers, unexpected character ends
-        //    the number, then fails as missing comma
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertEquals("-0.123", p.currentText());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('f'");
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void doubleMarker() throws Exception
-    {
-        final String JSON = "[ -0.123d ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        // 09-Oct-2026, tatu: as with blocking parsers, unexpected character ends
-        //    the number, then fails as missing comma
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertEquals("-0.123", p.currentText());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('d'");
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void test2DecimalPoints() throws Exception {
-        final String JSON = "[ -0.123.456 ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('.'");
-        } finally {
-            p.close();
-        }
-    }
-
-    /**
-     * The format ".NNN" (as opposed to "0.NNN") is not valid JSON, so this should fail
-     */
-    @Test
-    void leadingDotInDecimal() throws Exception {
-        final String JSON = "[ .123 ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('.'");
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void leadingDotInDecimalEnabled() throws Exception {
-        final String JSON = "[ .123 ]";
-        final JsonFactory factory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
-                .build();
-
-        AsyncReaderWrapper p = createParser(factory, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.123, p.getDoubleValue());
-            assertEquals("0.123", p.getDecimalValue().toString());
-            assertEquals(".123", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    /*
-     * The format "+NNN" (as opposed to "NNN") is not valid JSON, so this should fail
-     */
-    @Test
-    void leadingPlusSignInDecimalDefaultFail() throws Exception {
-        final String JSON = "[ +123 ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('+'");
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void leadingPlusSignInDecimalDefaultFail2() throws Exception {
-        final String JSON = "[ +0.123 ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            verifyException(e, "Unexpected character ('+'");
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void leadingPlusSignInDecimalEnabled() throws Exception {
-        final String JSON = "[ +123 ]";
-
-        JsonFactory jsonFactory =
-                JsonFactory.builder().enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS).build();
-        AsyncReaderWrapper p = createParser(jsonFactory, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(123.0, p.getDoubleValue());
-            assertEquals("123", p.getDecimalValue().toString());
-            assertEquals("+123", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void leadingPlusSignInDecimalEnabled2() throws Exception {
-        final String JSON = "[ +0.123 ]";
-
-        JsonFactory jsonFactory =
-                JsonFactory.builder().enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS).build();
-        AsyncReaderWrapper p = createParser(jsonFactory, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.123, p.getDoubleValue());
-            assertEquals("0.123", p.getDecimalValue().toString());
-            // The async parser now retains the leading '+' here too, matching the
-            // blocking parsers and the sibling leadingPlusSignInDecimalEnabled test
-            // for "+123". Previously the explicit '+' followed by leading zero was
-            // lost on the byte-by-byte resumption path.
-            assertEquals("+0.123", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void leadingPlusSignInDecimalEnabled3() throws Exception {
-        final String JSON = "[ +123.123 ]";
-
-        JsonFactory jsonFactory =
-                JsonFactory.builder().enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS).build();
-        AsyncReaderWrapper p = createParser(jsonFactory, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(123.123, p.getDoubleValue());
-            assertEquals("123.123", p.getDecimalValue().toString());
-            assertEquals("+123.123", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    // Root-level "+0" / "-0" / "0" terminated by end-of-input: exercises the
-    // MINOR_NUMBER_PLUSZERO / MINOR_NUMBER_MINUSZERO / MINOR_NUMBER_ZERO branches
-    // of `_finishTokenWithEOF`. Previously the sign was discarded here even when
-    // the byte-by-byte resumption path preserved it.
-    @Test
-    void rootPlusZeroAtEOF() throws Exception {
-        JsonFactory jsonFactory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS).build();
-        AsyncReaderWrapper p = createParser(jsonFactory, "+0", 1);
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(0, p.getIntValue());
-            assertEquals("+0", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void rootMinusZeroAtEOF() throws Exception {
-        AsyncReaderWrapper p = createParser(DEFAULT_F, "-0", 1);
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(0, p.getIntValue());
-            assertEquals("-0", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void rootPlainZeroAtEOF() throws Exception {
-        AsyncReaderWrapper p = createParser(DEFAULT_F, "0", 1);
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(0, p.getIntValue());
-            assertEquals("0", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void leadingPlusSignNoLeadingZeroDisabled() throws Exception {
-        final String JSON = "[ +.123 ]";
-
-        JsonFactory jsonFactory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
-                .build();
-        try (AsyncReaderWrapper p = createParser(jsonFactory, JSON, 1)) {
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            try {
+        for (char marker : new char[] { 'f', 'd' }) {
+            try (AsyncReaderWrapper p = _createParser(DEFAULT_F, "[ -0.123" + marker + " ]", 1)) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertEquals("-0.123", p.currentText());
                 p.nextToken();
                 fail("Expected exception");
             } catch (StreamReadException e) {
-                verifyException(e, "Unexpected character ('.'");
+                verifyException(e, "Unexpected character ('" + marker + "'");
             }
         }
     }
 
     @Test
-    void leadingPlusSignNoLeadingZeroEnabled() throws Exception {
-        final String JSON = "[ +.123 ]";
-
-        JsonFactory jsonFactory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
-                .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
-                .build();
-        AsyncReaderWrapper p = createParser(jsonFactory, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(0.123, p.getDoubleValue());
-            assertEquals("0.123", p.getDecimalValue().toString());
-            assertEquals("+.123", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void leadingDotInNegativeDecimalEnabled() throws Exception {
-        final String JSON = "[ -.123 ]";
-        final JsonFactory factory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
-                .build();
-
-        AsyncReaderWrapper p = createParser(factory, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(-0.123, p.getDoubleValue());
-            assertEquals("-0.123", p.getDecimalValue().toString());
-            assertEquals("-.123", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    /**
-     * The format "NNN." (as opposed to "NNN") is not valid JSON, so this should fail
-     */
-    @Test
-    void trailingDotInDecimal() throws Exception {
-        final String JSON = "[ 123. ]";
-
-        // without enabling, should get an exception
-        AsyncReaderWrapper p = createParser(DEFAULT_F, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            p.nextToken();
-            fail("Expected exception");
-        } catch (StreamReadException e) {
-            //the message does not match non-async parsers
-            verifyException(e, "Unexpected character (' '");
-        } finally {
-            p.close();
-        }
-    }
-
-    @Test
-    void trailingDotInDecimalEnabled() throws Exception {
-        final String JSON = "[ 123. ]";
-        final JsonFactory factory = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS)
-                .build();
-
-        AsyncReaderWrapper p = createParser(factory, JSON, 1);
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        try {
-            //may want to work on this to get this match JsonToken.VALUE_NUMBER_INT instead
-            assertEquals(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(123.0, p.getDoubleValue());
-            assertEquals("123", p.getDecimalValue().toString());
-            assertEquals("123.", p.currentText());
-        } finally {
-            p.close();
-        }
-    }
-
-    private AsyncReaderWrapper createParser(JsonFactory f, String doc, int readBytes) throws IOException
+    void nonStandardNumbersEnabled() throws Exception
     {
-        return asyncForBytes(f, readBytes, _jsonDoc(doc), 1);
+        _testValueInArray(LEADING_DOT_F, "[ .123 ]", JsonToken.VALUE_NUMBER_FLOAT, 0.123, "0.123", ".123");
+        _testValueInArray(LEADING_DOT_F, "[ -.123 ]", JsonToken.VALUE_NUMBER_FLOAT, -0.123, "-0.123", "-.123");
+        _testValueInArray(PLUS_F, "[ +123 ]", JsonToken.VALUE_NUMBER_INT, 123.0, "123", "+123");
+        // The async parser retains the leading '+' here too, matching the blocking
+        // parsers. Previously the explicit '+' followed by leading zero was lost
+        // on the byte-by-byte resumption path.
+        _testValueInArray(PLUS_F, "[ +0.123 ]", JsonToken.VALUE_NUMBER_FLOAT, 0.123, "0.123", "+0.123");
+        _testValueInArray(PLUS_F, "[ +123.123 ]", JsonToken.VALUE_NUMBER_FLOAT, 123.123, "123.123", "+123.123");
+        _testValueInArray(PLUS_AND_DOT_F, "[ +.123 ]", JsonToken.VALUE_NUMBER_FLOAT, 0.123, "0.123", "+.123");
+        // may want to work on this to get this match JsonToken.VALUE_NUMBER_INT instead
+        _testValueInArray(TRAILING_DOT_F, "[ 123. ]", JsonToken.VALUE_NUMBER_FLOAT, 123.0, "123", "123.");
+    }
+
+    @Test
+    void leadingZeroesInt() throws Exception
+    {
+        for (String ws : new String[] { "", " " }) {
+            _testLeadingZeroes(ws + "00003", JsonToken.VALUE_NUMBER_INT, 3);
+            _testLeadingZeroes("00003" + ws, JsonToken.VALUE_NUMBER_INT, 3);
+            _testLeadingZeroes(ws + "-00007", JsonToken.VALUE_NUMBER_INT, -7);
+            _testLeadingZeroes("-00007" + ws, JsonToken.VALUE_NUMBER_INT, -7);
+            _testLeadingZeroes(ws + "056", JsonToken.VALUE_NUMBER_INT, 56);
+            _testLeadingZeroes("056" + ws, JsonToken.VALUE_NUMBER_INT, 56);
+            _testLeadingZeroes(ws + "-04", JsonToken.VALUE_NUMBER_INT, -4);
+            _testLeadingZeroes("-04" + ws + ws, JsonToken.VALUE_NUMBER_INT, -4);
+            _testLeadingZeroes(ws + "0" + Integer.MAX_VALUE, JsonToken.VALUE_NUMBER_INT, Integer.MAX_VALUE);
+            _testLeadingZeroes("0" + Integer.MAX_VALUE + ws, JsonToken.VALUE_NUMBER_INT, Integer.MAX_VALUE);
+        }
+    }
+
+    @Test
+    void leadingZeroesFloat() throws Exception
+    {
+        for (String ws : new String[] { "", "  " }) {
+            _testLeadingZeroes(ws + "00.25", JsonToken.VALUE_NUMBER_FLOAT, 0.25);
+            _testLeadingZeroes("00.25" + ws, JsonToken.VALUE_NUMBER_FLOAT, 0.25);
+            _testLeadingZeroes(ws + "-000.5", JsonToken.VALUE_NUMBER_FLOAT, -0.5);
+            _testLeadingZeroes("-000.5" + ws, JsonToken.VALUE_NUMBER_FLOAT, -0.5);
+        }
+    }
+
+    @Test
+    void leadingPeriodFloat() throws Exception
+    {
+        for (int bytesPerRead : new int[] { 1, 100 }) {
+            _testLeadingPeriodFloat(".25", 0.25, bytesPerRead);
+            _testLeadingPeriodFloat(" .25 ", 0.25, bytesPerRead);
+            _testLeadingPeriodFloat(".1", 0.1, bytesPerRead);
+            _testLeadingPeriodFloat(".6125 ", 0.6125, bytesPerRead);
+        }
+    }
+
+    /*
+    /**********************************************************************
+    /* Helper methods
+    /**********************************************************************
+     */
+
+    private void _testFailsInArray(JsonFactory f, String doc, String expMsg)
+    {
+        try (AsyncReaderWrapper p = _createParser(f, doc, 1)) {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            p.nextToken();
+            fail("Expected exception for: " + doc);
+        } catch (StreamReadException e) {
+            verifyException(e, expMsg);
+        }
+    }
+
+    private void _testValueInArray(JsonFactory f, String doc, JsonToken expToken,
+            double expDouble, String expDecimal, String expText)
+    {
+        try (AsyncReaderWrapper p = _createParser(f, doc, 1)) {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertEquals(expToken, p.nextToken());
+            assertEquals(expDouble, p.getDoubleValue());
+            assertEquals(expDecimal, p.getDecimalValue().toString());
+            assertEquals(expText, p.currentText());
+        }
+    }
+
+    private void _testLeadingZeroes(String doc, JsonToken expToken, double value)
+    {
+        // first: verify that we get an exception
+        try (AsyncReaderWrapper p = _createParser(DEFAULT_F, doc, 1)) {
+            p.nextToken();
+            p.currentText();
+            fail("Should have thrown an exception for doc <"+doc+">");
+        } catch (StreamReadException e) {
+            verifyException(e, "invalid numeric value");
+        }
+
+        // and then verify it's ok when enabled
+        try (AsyncReaderWrapper p = _createParser(LEADING_ZEROS_F, doc, 1)) {
+            assertToken(expToken, p.nextToken());
+            if (expToken == JsonToken.VALUE_NUMBER_INT) {
+                assertEquals((int) value, p.getIntValue());
+                assertEquals(String.valueOf((int) value), p.currentText());
+            } else {
+                assertEquals(String.valueOf(value), p.currentText());
+                assertEquals(value, p.getDoubleValue());
+            }
+        }
+    }
+
+    private void _testLeadingPeriodFloat(String doc, double value, int bytesPerRead)
+    {
+        // first: verify that we get an exception
+        try (AsyncReaderWrapper p = _createParser(DEFAULT_F, doc, bytesPerRead)) {
+            p.nextToken();
+            p.currentText();
+            fail("Should have thrown an exception for doc <"+doc+">");
+        } catch (StreamReadException e) {
+            verifyException(e, "Unexpected character ('.'");
+            verifyException(e, "expected a valid value");
+        }
+
+        // and then verify it's ok when enabled
+        try (AsyncReaderWrapper p = _createParser(LEADING_DOT_F, doc, bytesPerRead)) {
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(value, p.getDoubleValue());
+            assertEquals(doc.trim(), p.currentText());
+        }
+    }
+
+    private AsyncReaderWrapper _createParser(JsonFactory f, String doc, int bytesPerRead)
+    {
+        return asyncForBytes(f, bytesPerRead, _jsonDoc(doc), 1);
     }
 }

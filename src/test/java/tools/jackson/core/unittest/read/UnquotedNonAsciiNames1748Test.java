@@ -23,10 +23,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Tests for [jackson-core#1748]: unquoted property names with non-ASCII
- * characters must be accepted by the UTF-8 byte-based parsers too.
+ * characters must be accepted by the UTF-8 byte-based parsers too; and
+ * must not share symbol table entries with quoted names.
  */
 class UnquotedNonAsciiNames1748Test extends JacksonCoreTestBase
 {
+    // NOTE: not static, to start each test with empty symbol tables
     private final JsonFactory UNQUOTED_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
             .build();
@@ -72,6 +74,10 @@ class UnquotedNonAsciiNames1748Test extends JacksonCoreTestBase
     @Test
     void invalidUtf8InNames() throws Exception
     {
+        // Invalid middle byte must be reported as is, not with neighboring bytes
+        _testInvalid(new int[] { 0xC3, 0x41 }, "Invalid UTF-8 middle byte 0x41");
+        _testInvalid(new int[] { 0xE2, 0x82, 0x41 }, "Invalid UTF-8 middle byte 0x41");
+        _testInvalid(new int[] { 0xF0, 0x9F, 0x98, 0x41 }, "Invalid UTF-8 middle byte 0x41");
         _testInvalid(new int[] { 0xC0, 0xBA }, "overlong 2-byte");
         _testInvalid(new int[] { 0xC1, 0xBF }, "overlong 2-byte");
         _testInvalid(new int[] { 0xE0, 0x80, 0xBA }, "overlong 3-byte");
@@ -196,20 +202,11 @@ class UnquotedNonAsciiNames1748Test extends JacksonCoreTestBase
                 .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES));
     }
 
-    // Invalid middle byte must be reported as is, not with neighboring bytes
-    @Test
-    void invalidMiddleByteInName() throws Exception
-    {
-        _testInvalid(new int[] { 0xC3, 0x41 }, "Invalid UTF-8 middle byte 0x41");
-        _testInvalid(new int[] { 0xE2, 0x82, 0x41 }, "Invalid UTF-8 middle byte 0x41");
-        _testInvalid(new int[] { 0xF0, 0x9F, 0x98, 0x41 }, "Invalid UTF-8 middle byte 0x41");
-    }
-
     // Async parsers must report decoded UTF-8 char if unquoted names not enabled
     @Test
     void nonAsciiNameStartNotAllowedAsync() throws Exception
     {
-        final JsonFactory f = newStreamFactory();
+        final JsonFactory f = JSON_FACTORY;
         final String doc = "{\u00E9:1}";
         byte[] b = doc.getBytes(StandardCharsets.UTF_8);
         for (AsyncReaderWrapper p : new AsyncReaderWrapper[] {
@@ -232,7 +229,7 @@ class UnquotedNonAsciiNames1748Test extends JacksonCoreTestBase
     @Test
     void nonAsciiUnexpectedValueAsync() throws Exception
     {
-        final JsonFactory f = newStreamFactory();
+        final JsonFactory f = JSON_FACTORY;
         for (String doc : new String[] { "[\u00D7]", "[1,\u00D7]", "[1, \u00D7]", "{\"a\":\u00D7}", "{\"a\": \u00D7}" }) {
             byte[] b = doc.getBytes(StandardCharsets.UTF_8);
             try (AsyncReaderWrapper p = AsyncTestBase.asyncForBytes(f, 100, b, 0)) {
@@ -311,6 +308,41 @@ class UnquotedNonAsciiNames1748Test extends JacksonCoreTestBase
         return out.toByteArray();
     }
 
+    // Unquoted names must not share symbol table entries with quoted names
+    // that have leading escaped NUL chars (see [core#148] for quoted names)
+    // (merged from former `UnquotedNameSymbolCollision1748Test`)
+    private final static String[][] COLLISION_CASES = {
+        // doc, first name, second name
+        { "{ab:1, \"\\u0000\\u0000ab\":2}", "ab", "\u0000\u0000ab" },
+        { "{\"\\u0000\\u0000ab\":1, ab:2}", "\u0000\u0000ab", "ab" },
+        { "{abcdef:1, \"abcd\\u0000\\u0000ef\":2}", "abcdef", "abcd\u0000\u0000ef" },
+        { "{\"\\u0000\\u00E9\":1, \u00E9:2}", "\u0000\u00E9", "\u00E9" }
+    };
+
+    @Test
+    void unquotedVsQuotedNames() throws Exception
+    {
+        for (String[] c : COLLISION_CASES) {
+            for (int mode : ALL_MODES) {
+                try (JsonParser p = createParser(UNQUOTED_F, mode, c[0])) {
+                    _verify(p::nextToken, p::currentName, c[1], c[2], JsonToken.VALUE_NUMBER_INT,
+                            c[0] + ", mode " + mode);
+                }
+            }
+            byte[] b = c[0].getBytes(StandardCharsets.UTF_8);
+            for (int bytesPerRead : new int[] { 1, 3, 100 }) {
+                try (AsyncReaderWrapper p = AsyncTestBase.asyncForBytes(UNQUOTED_F, bytesPerRead, b, 0)) {
+                    _verify(p::nextToken, p::currentName, c[1], c[2], JsonToken.VALUE_NUMBER_INT,
+                            c[0] + ", async");
+                }
+                try (AsyncReaderWrapper p = AsyncTestBase.asyncForByteBuffer(UNQUOTED_F, bytesPerRead, b, 0)) {
+                    _verify(p::nextToken, p::currentName, c[1], c[2], JsonToken.VALUE_NUMBER_INT,
+                            c[0] + ", async ByteBuffer");
+                }
+            }
+        }
+    }
+
     @FunctionalInterface
     interface IOSupplier<T> {
         T get() throws Exception;
@@ -319,13 +351,19 @@ class UnquotedNonAsciiNames1748Test extends JacksonCoreTestBase
     private void _verify(IOSupplier<JsonToken> next, IOSupplier<String> currName,
             String name, String doc) throws Exception
     {
+        _verify(next, currName, name, name + "2", JsonToken.VALUE_TRUE, doc);
+    }
+
+    private void _verify(IOSupplier<JsonToken> next, IOSupplier<String> currName,
+            String name1, String name2, JsonToken value2, String desc) throws Exception
+    {
         assertToken(JsonToken.START_OBJECT, next.get());
         assertToken(JsonToken.PROPERTY_NAME, next.get());
-        assertEquals(name, currName.get(), doc);
+        assertEquals(name1, currName.get(), desc);
         assertToken(JsonToken.VALUE_NUMBER_INT, next.get());
         assertToken(JsonToken.PROPERTY_NAME, next.get());
-        assertEquals(name + "2", currName.get(), doc);
-        assertToken(JsonToken.VALUE_TRUE, next.get());
+        assertEquals(name2, currName.get(), desc);
+        assertToken(value2, next.get());
         assertToken(JsonToken.END_OBJECT, next.get());
     }
 

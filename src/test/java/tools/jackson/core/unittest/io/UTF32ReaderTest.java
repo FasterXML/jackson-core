@@ -15,11 +15,7 @@ class UTF32ReaderTest
     @Test
     void parameterValidation() throws Exception
     {
-        byte[] input = new byte[] { 
-            0x00, 0x00, 0x00, 0x41,  // 'A'
-            0x00, 0x00, 0x00, 0x42,  // 'B'
-            0x00, 0x00, 0x00, 0x43   // 'C'
-        };
+        byte[] input = encodeInUTF32BE("ABC");
         UTF32Reader reader = new UTF32Reader(null, new ByteArrayInputStream(input), true,
                                               input, 0, input.length, true);
         char[] buffer = new char[10];

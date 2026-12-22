@@ -205,6 +205,16 @@ Francesco Nigro (@franz1981)
  * Reported, contributed fix for #1680: Avoid per-character escape-table load in
    JSON generator String fast loops
   (3.3.0)
+ * Reported, contributed fix for #1911: `ByteArrayBuilder.release()` returns the overflow
+   block to `BufferRecycler`, so the first block is reallocated on every use
+  (3.1.11, 3.3.2)
+ * Reported, contributed fix for #1914: `TextBuffer` gives a smaller segment back
+   to the `BufferRecycler` after trimming trailing spaces
+  (3.1.11, 3.3.2)
+
+@subotac
+ * Contributed #601: Track byte offsets for DataInput-backed parsers
+  (3.3.0)
 
 Ubeddulla Khan (@ubeddulla)
  * Reported, contributed fix for #1794: `maxStringLength` not enforced by
@@ -237,6 +247,14 @@ Ubeddulla Khan (@ubeddulla)
  * Contributed #1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space
    positions (within Arrays/Objects, in/after comments, past input buffer boundary)
   (3.4.0)
+ * Contributed #1865: `JsonGeneratorDelegate` drops `setCharacterEscapes()` and constraints
+  (3.1.10, 3.3.1)
+ * Contributed #1866: Non-blocking `nextNameMatch()` returns `MATCH_END_OBJECT` on
+   `NOT_AVAILABLE` after nested Object end
+  (3.3.1)
+ * Contributed #1905: Stale `currentToken()` in `FilteringParserDelegate` for empty
+   Array/Object
+  (3.1.10, 3.3.1)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for

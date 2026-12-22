@@ -1,7 +1,6 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,9 +16,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class AsyncPropertyNamesTest extends AsyncTestBase
 {
-    private final JsonFactory JSON_F = new JsonFactory();
+    private final static JsonFactory JSON_F = new JsonFactory();
 
-    private final JsonFactory JSON_APOS_F = JsonFactory.builder()
+    private final static JsonFactory JSON_APOS_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .build();
 
@@ -68,70 +67,25 @@ class AsyncPropertyNamesTest extends AsyncTestBase
 
     private void _testEscapedNames(String nameEncoded, String nameExp) throws IOException
     {
-        byte[] doc;
-        StringWriter w;
-
         nameEncoded = a2q(nameEncoded);
         nameExp = a2q(nameExp);
 
-        w = new StringWriter();
-        w.append("{\"");
-        w.append(nameEncoded);
-        w.append("\":true}");
-        doc = w.toString().getBytes(StandardCharsets.UTF_8);
+        // with regular double quotes and apostrophes
+        for (String quote : new String[] { "\"", "'" }) {
+            final JsonFactory f = quote.equals("'") ? JSON_APOS_F : JSON_F;
+            final byte[] doc = utf8Bytes("{" + quote + nameEncoded + quote + ":true}");
+            for (int[] mode : new int[][] { { 0, 99 }, { 0, 5 }, { 0, 3 }, { 0, 2 }, { 0, 1 },
+                    { 1, 99 }, { 1, 3 }, { 1, 1 } }) {
+                AsyncReaderWrapper r = asyncForBytes(f, mode[1], doc, mode[0]);
+                assertNull(r.currentToken());
+                assertToken(JsonToken.START_OBJECT, r.nextToken());
+                assertToken(JsonToken.PROPERTY_NAME, r.nextToken());
+                assertEquals(nameExp, r.currentName());
+                assertToken(JsonToken.VALUE_TRUE, r.nextToken());
 
-        _testEscapedFieldNames(doc, nameExp, 0, 99);
-        _testEscapedFieldNames(doc, nameExp, 0, 5);
-        _testEscapedFieldNames(doc, nameExp, 0, 3);
-        _testEscapedFieldNames(doc, nameExp, 0, 2);
-        _testEscapedFieldNames(doc, nameExp, 0, 1);
-
-        _testEscapedFieldNames(doc, nameExp, 1, 99);
-        _testEscapedFieldNames(doc, nameExp, 1, 3);
-        _testEscapedFieldNames(doc, nameExp, 1, 1);
-
-        w = new StringWriter();
-        w.append("{'");
-        w.append(nameEncoded);
-        w.append("':true}");
-        doc = w.toString().getBytes(StandardCharsets.UTF_8);
-
-        _testEscapedAposFieldNames(doc, nameExp, 0, 99);
-        _testEscapedAposFieldNames(doc, nameExp, 0, 5);
-        _testEscapedAposFieldNames(doc, nameExp, 0, 3);
-        _testEscapedAposFieldNames(doc, nameExp, 0, 2);
-        _testEscapedAposFieldNames(doc, nameExp, 0, 1);
-
-        _testEscapedAposFieldNames(doc, nameExp, 1, 99);
-        _testEscapedAposFieldNames(doc, nameExp, 1, 3);
-        _testEscapedAposFieldNames(doc, nameExp, 1, 1);
-    }
-
-    private void _testEscapedFieldNames(byte[] doc, String expName,
-            int offset, int readSize) throws IOException
-    {
-        AsyncReaderWrapper r = asyncForBytes(JSON_F, readSize, doc, offset);
-        assertNull(r.currentToken());
-        assertToken(JsonToken.START_OBJECT, r.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, r.nextToken());
-        assertEquals(expName, r.currentName());
-        assertToken(JsonToken.VALUE_TRUE, r.nextToken());
-
-        r.close();
-        assertNull(r.nextToken());
-    }
-
-    private void _testEscapedAposFieldNames(byte[] doc, String expName,
-            int offset, int readSize) throws IOException
-    {
-        AsyncReaderWrapper r = asyncForBytes(JSON_APOS_F, readSize, doc, offset);
-        assertNull(r.currentToken());
-        assertToken(JsonToken.START_OBJECT, r.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, r.nextToken());
-        assertEquals(expName, r.currentName());
-        assertToken(JsonToken.VALUE_TRUE, r.nextToken());
-
-        r.close();
-        assertNull(r.nextToken());
+                r.close();
+                assertNull(r.nextToken());
+            }
+        }
     }
 }

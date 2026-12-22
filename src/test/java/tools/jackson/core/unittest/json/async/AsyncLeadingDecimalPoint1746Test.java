@@ -1,6 +1,6 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,14 +20,13 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class AsyncLeadingDecimalPoint1746Test extends AsyncTestBase
 {
-    private final JsonFactory DEFAULT_F = new JsonFactory();
+    private final static JsonFactory DEFAULT_F = new JsonFactory();
 
-    private final JsonFactory LEADING_DOT_F = JsonFactory.builder()
+    private final static JsonFactory LEADING_DOT_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
             .build();
 
-    private final JsonFactory LEADING_DOT_PLUS_F = JsonFactory.builder()
-            .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
+    private final static JsonFactory LEADING_DOT_PLUS_F = LEADING_DOT_F.rebuild()
             .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
             .build();
 
@@ -36,64 +35,8 @@ class AsyncLeadingDecimalPoint1746Test extends AsyncTestBase
     @Test
     void leadingDotAfterComma() throws Exception
     {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                for (String json : new String[] { "[1,.5]", "[1, .5]", "[1,\n.5]" }) {
-                    AsyncReaderWrapper p = _parser(LEADING_DOT_F, json, bytesPerRead, bb);
-                    assertToken(JsonToken.START_ARRAY, p.nextToken());
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                    assertEquals(".5", p.currentText());
-                    assertEquals(0.5, p.getDoubleValue());
-                    assertToken(JsonToken.END_ARRAY, p.nextToken());
-                    p.close();
-                }
-            }
-        }
-    }
-
-    @Test
-    void leadingDotAfterColon() throws Exception
-    {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                for (String json : new String[] { "{\"a\":.5}", "{\"a\": .5}" }) {
-                    AsyncReaderWrapper p = _parser(LEADING_DOT_F, json, bytesPerRead, bb);
-                    assertToken(JsonToken.START_OBJECT, p.nextToken());
-                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                    assertEquals(".5", p.currentText());
-                    assertEquals(0.5, p.getDoubleValue());
-                    assertToken(JsonToken.END_OBJECT, p.nextToken());
-                    p.close();
-                }
-            }
-        }
-    }
-
-    @Test
-    void leadingDotMixed() throws Exception
-    {
-        final String json = "{\"a\":1,\"b\":.25e2,\"c\":[.5,.75]}";
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(LEADING_DOT_F, json, bytesPerRead, bb);
-                assertToken(JsonToken.START_OBJECT, p.nextToken());
-                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(25.0, p.getDoubleValue());
-                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(0.5, p.getDoubleValue());
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(0.75, p.getDoubleValue());
-                assertToken(JsonToken.END_ARRAY, p.nextToken());
-                assertToken(JsonToken.END_OBJECT, p.nextToken());
-                p.close();
-            }
+        for (String json : new String[] { "[1,.5]", "[1, .5]", "[1,\n.5]" }) {
+            _testInArray(LEADING_DOT_F, json, ".5", 0.5);
         }
     }
 
@@ -101,151 +44,116 @@ class AsyncLeadingDecimalPoint1746Test extends AsyncTestBase
     @Test
     void signedLeadingDot() throws Exception
     {
-        _testSignedLeadingDot("[1,-.5]", "-.5", -0.5);
-        _testSignedLeadingDot("[1, -.5]", "-.5", -0.5);
-        _testSignedLeadingDot("[1,+.5]", "+.5", 0.5);
-        _testSignedLeadingDot("[-.25e2]", "-.25e2", -25.0);
+        _testInArray(LEADING_DOT_PLUS_F, "[1,-.5]", "-.5", -0.5);
+        _testInArray(LEADING_DOT_PLUS_F, "[1, -.5]", "-.5", -0.5);
+        _testInArray(LEADING_DOT_PLUS_F, "[1,+.5]", "+.5", 0.5);
+        _testInArray(LEADING_DOT_PLUS_F, "[-.25e2]", "-.25e2", -25.0);
     }
 
     @Test
-    void signedLeadingDotAfterColon() throws Exception
+    void leadingDotAfterColon() throws Exception
     {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                for (String json : new String[] { "{\"a\":-.5}", "{\"a\": -.5}" }) {
-                    AsyncReaderWrapper p = _parser(LEADING_DOT_F, json, bytesPerRead, bb);
-                    assertToken(JsonToken.START_OBJECT, p.nextToken());
-                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-                    assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                    assertEquals("-.5", p.currentText());
-                    assertEquals(-0.5, p.getDoubleValue());
-                    assertToken(JsonToken.END_OBJECT, p.nextToken());
-                    p.close();
-                }
-            }
+        for (String value : new String[] { ".5", " .5", "-.5", " -.5" }) {
+            final String exp = value.trim();
+            _forAllReads(LEADING_DOT_F, "{\"a\":" + value + "}", p -> {
+                assertToken(JsonToken.START_OBJECT, p.nextToken());
+                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertEquals(exp, p.currentText());
+                assertEquals(Double.parseDouble(exp), p.getDoubleValue());
+                assertToken(JsonToken.END_OBJECT, p.nextToken());
+            });
         }
+    }
+
+    @Test
+    void leadingDotMixed() throws Exception
+    {
+        _forAllReads(LEADING_DOT_F, "{\"a\":1,\"b\":.25e2,\"c\":[.5,.75]}", p -> {
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(25.0, p.getDoubleValue());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(0.5, p.getDoubleValue());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(0.75, p.getDoubleValue());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+            assertToken(JsonToken.END_OBJECT, p.nextToken());
+        });
     }
 
     @Test
     void signedLeadingDotAtRoot() throws Exception
     {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(LEADING_DOT_PLUS_F, "-.5 +.75 ", bytesPerRead, bb);
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals("-.5", p.currentText());
-                assertEquals(-0.5, p.getDoubleValue());
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals("+.75", p.currentText());
-                assertEquals(0.75, p.getDoubleValue());
-                p.close();
-            }
-        }
+        _forAllReads(LEADING_DOT_PLUS_F, "-.5 +.75 ", p -> {
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals("-.5", p.currentText());
+            assertEquals(-0.5, p.getDoubleValue());
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals("+.75", p.currentText());
+            assertEquals(0.75, p.getDoubleValue());
+        });
     }
 
     @Test
-    void plusLeadingDotWithoutPlusFeature() throws Exception
+    void leadingDotDisabled() throws Exception
     {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(LEADING_DOT_F, "[1,+.5]", bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
+        _testFails(LEADING_DOT_F, "[1,+.5]", "JSON spec does not allow numbers to have plus signs",
+                JsonToken.START_ARRAY, JsonToken.VALUE_NUMBER_INT);
+        _testFails(DEFAULT_F, "[1,-.5]", "Unexpected character ('.'",
+                JsonToken.START_ARRAY, JsonToken.VALUE_NUMBER_INT);
+        _testFails(DEFAULT_F, "[1,.5]", "Unexpected character ('.'",
+                JsonToken.START_ARRAY, JsonToken.VALUE_NUMBER_INT);
+        _testFails(DEFAULT_F, "{\"a\":.5}", "Unexpected character ('.'",
+                JsonToken.START_OBJECT, JsonToken.PROPERTY_NAME);
+    }
+
+    private void _testInArray(JsonFactory f, String json, String expText, double expValue)
+    {
+        _forAllReads(f, json, p -> {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            if (json.startsWith("[1")) {
                 assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                try {
-                    p.nextToken();
-                    fail("Should not pass");
-                } catch (StreamReadException e) {
-                    verifyException(e, "JSON spec does not allow numbers to have plus signs");
-                } finally {
-                    p.close();
-                }
             }
-        }
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(expText, p.currentText());
+            assertEquals(expValue, p.getDoubleValue());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        });
     }
 
-    @Test
-    void signedLeadingDotDisabled() throws Exception
+    private void _testFails(JsonFactory f, String json, String expMsg, JsonToken... expTokens)
     {
+        _forAllReads(f, json, p -> {
+            for (JsonToken exp : expTokens) {
+                assertToken(exp, p.nextToken());
+            }
+            try {
+                p.nextToken();
+                fail("Should not pass");
+            } catch (StreamReadException e) {
+                verifyException(e, expMsg);
+            }
+        });
+    }
+
+    private void _forAllReads(JsonFactory f, String json, Consumer<AsyncReaderWrapper> check)
+    {
+        final byte[] doc = utf8Bytes(json);
         for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(DEFAULT_F, "[1,-.5]", bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                try {
-                    p.nextToken();
-                    fail("Should not pass");
-                } catch (StreamReadException e) {
-                    verifyException(e, "Unexpected character ('.'");
-                } finally {
-                    p.close();
+            for (AsyncInput in : AsyncInput.values()) {
+                try (AsyncReaderWrapper p = in.wrap(f, bytesPerRead, doc)) {
+                    check.accept(p);
+                } catch (AssertionError e) {
+                    throw new AssertionError("For '" + json + "' (" + in + ", "
+                            + bytesPerRead + " bytes/read): " + e.getMessage(), e);
                 }
             }
         }
-    }
-
-    private void _testSignedLeadingDot(String json, String expText, double expValue) throws Exception
-    {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(LEADING_DOT_PLUS_F, json, bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                if (json.startsWith("[1")) {
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                }
-                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                assertEquals(expText, p.currentText());
-                assertEquals(expValue, p.getDoubleValue());
-                assertToken(JsonToken.END_ARRAY, p.nextToken());
-                p.close();
-            }
-        }
-    }
-
-    @Test
-    void leadingDotAfterCommaDisabled() throws Exception
-    {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(DEFAULT_F, "[1,.5]", bytesPerRead, bb);
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                try {
-                    p.nextToken();
-                    fail("Should not pass");
-                } catch (StreamReadException e) {
-                    verifyException(e, "Unexpected character ('.'");
-                } finally {
-                    p.close();
-                }
-            }
-        }
-    }
-
-    @Test
-    void leadingDotAfterColonDisabled() throws Exception
-    {
-        for (int bytesPerRead : BYTES_PER_READ) {
-            for (boolean bb : new boolean[] { false, true }) {
-                AsyncReaderWrapper p = _parser(DEFAULT_F, "{\"a\":.5}", bytesPerRead, bb);
-                assertToken(JsonToken.START_OBJECT, p.nextToken());
-                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-                try {
-                    p.nextToken();
-                    fail("Should not pass");
-                } catch (StreamReadException e) {
-                    verifyException(e, "Unexpected character ('.'");
-                } finally {
-                    p.close();
-                }
-            }
-        }
-    }
-
-    private AsyncReaderWrapper _parser(JsonFactory f, String json, int bytesPerRead, boolean bb)
-        throws Exception
-    {
-        byte[] doc = json.getBytes(StandardCharsets.UTF_8);
-        return bb ? asyncForByteBuffer(f, bytesPerRead, doc, 0)
-                : asyncForBytes(f, bytesPerRead, doc, 0);
     }
 }

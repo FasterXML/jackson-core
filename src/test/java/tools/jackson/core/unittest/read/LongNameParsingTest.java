@@ -1,12 +1,12 @@
 package tools.jackson.core.unittest.read;
 
-import java.util.List;
+import java.util.Arrays;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.sym.PropertyNameMatcher;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.Named;
@@ -24,6 +24,9 @@ import static org.junit.jupiter.api.Assertions.*;
 public class LongNameParsingTest
     extends JacksonCoreTestBase
 {
+    // 65 character name as mentioned in the issue
+    private final static String NAME_65 = "01234567890123456789012345678901234567890123456789012345678901234";
+
     /**
      * Test for the exact case mentioned in issue #1516:
      * A 65-character name should not cause ArrayIndexOutOfBoundsException
@@ -31,119 +34,64 @@ public class LongNameParsingTest
     @Test
     void longName65Characters() throws Exception
     {
-        _testLongName65Characters(MODE_READER);
-        _testLongName65Characters(MODE_INPUT_STREAM);
-        _testLongName65Characters(MODE_INPUT_STREAM_THROTTLED);
-        _testLongName65Characters(MODE_DATA_INPUT);
-    }
+        assertEquals(65, NAME_65.length(), "Name should be exactly 65 characters");
+        String json = "{\"a\": \"123\", \"" + NAME_65 + "\": \"value\"}";
 
-    private void _testLongName65Characters(int mode) throws Exception
-    {
-        // 65 character name as mentioned in the issue
-        String longName = "01234567890123456789012345678901234567890123456789012345678901234";
-        assertEquals(65, longName.length(), "Name should be exactly 65 characters");
-
-        String json = "{\"a\": \"123\", \"" + longName + "\": \"value\"}";
-
-        try (JsonParser p = createParser(mode, json)) {
-            assertToken(JsonToken.START_OBJECT, p.nextToken());
-    
-            // First property
-            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-            assertEquals("a", p.currentName());
-            assertToken(JsonToken.VALUE_STRING, p.nextToken());
-            assertEquals("123", p.getString());
-    
-            // Second property with long name - this triggers the bug in 1516
-            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-            assertEquals(longName, p.currentName());
-            assertToken(JsonToken.VALUE_STRING, p.nextToken());
-            assertEquals("value", p.getString());
-    
-            assertToken(JsonToken.END_OBJECT, p.nextToken());
-        }
-    }
-
-    /**
-     * Test various long name lengths to verify buffer expansion works correctly
-     */
-    @Test
-    void longNamesVariousLengths() throws Exception
-    {
-        _testLongNamesVariousLengths(MODE_READER);
-        _testLongNamesVariousLengths(MODE_INPUT_STREAM);
-        _testLongNamesVariousLengths(MODE_INPUT_STREAM_THROTTLED);
-        _testLongNamesVariousLengths(MODE_DATA_INPUT);
-    }
-
-    private void _testLongNamesVariousLengths(int mode) throws Exception
-    {
-        // Test names of various lengths that could trigger buffer boundary issues
-        int[] lengths = { 60, 64, 65, 70, 80, 100, 128, 200 };
-
-        for (int len : lengths) {
-            StringBuilder nameB = new StringBuilder(len);
-            for (int i = 0; i < len; i++) {
-                nameB.append((char)('0' + (i % 10)));
-            }
-
-            String name = nameB.toString();
-            String json = "{\"" + name + "\": 42}";
-
+        for (int mode : ALL_MODES) {
             try (JsonParser p = createParser(mode, json)) {
                 assertToken(JsonToken.START_OBJECT, p.nextToken());
+
+                // First property
                 assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-                assertEquals(name, p.currentName(),
-                    "Failed for name length: " + len);
-                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(42, p.getIntValue());
+                assertEquals("a", p.currentName());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals("123", p.getString());
+
+                // Second property with long name - this triggers the bug in 1516
+                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                assertEquals(NAME_65, p.currentName());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals("value", p.getString());
+
                 assertToken(JsonToken.END_OBJECT, p.nextToken());
             }
         }
     }
 
     /**
-     * Test multiple long names in the same document
+     * Test multiple long names in the same document; including one (200 chars)
+     * long enough to require growing of quad buffer more than once
      */
     @Test
     void multipleLongNames() throws Exception
     {
-        _testMultipleLongNames(MODE_READER);
-        _testMultipleLongNames(MODE_INPUT_STREAM);
-        _testMultipleLongNames(MODE_INPUT_STREAM_THROTTLED);
-        _testMultipleLongNames(MODE_DATA_INPUT);
-    }
+        final String[] names = {
+            "field1_" + "x".repeat(65),
+            "field2_" + "y".repeat(70),
+            "field3_" + "z".repeat(80),
+            "0123456789".repeat(20)
+        };
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < names.length; ++i) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append('"').append(names[i]).append("\": ").append(i + 1);
+        }
+        final String json = sb.append('}').toString();
 
-    private void _testMultipleLongNames(int mode) throws Exception
-    {
-        // Create multiple 65+ character names
-        String name1 = "field1_" + "x".repeat(65);
-        String name2 = "field2_" + "y".repeat(70);
-        String name3 = "field3_" + "z".repeat(80);
-
-        String json = "{\"" + name1 + "\": 1, \"" + name2 + "\": 2, \"" + name3 + "\": 3}";
-
-        JsonParser p = createParser(mode, json);
-
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals(name1, p.currentName());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(1, p.getIntValue());
-
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals(name2, p.currentName());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(2, p.getIntValue());
-
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals(name3, p.currentName());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(3, p.getIntValue());
-
-        assertToken(JsonToken.END_OBJECT, p.nextToken());
-        p.close();
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, json)) {
+                assertToken(JsonToken.START_OBJECT, p.nextToken());
+                for (int i = 0; i < names.length; ++i) {
+                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                    assertEquals(names[i], p.currentName());
+                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                    assertEquals(i + 1, p.getIntValue());
+                }
+                assertToken(JsonToken.END_OBJECT, p.nextToken());
+            }
+        }
     }
 
     /**
@@ -152,137 +100,61 @@ public class LongNameParsingTest
     @Test
     void longNamesWithUTF8() throws Exception
     {
-        _testLongNamesWithUTF8(MODE_READER);
-        _testLongNamesWithUTF8(MODE_INPUT_STREAM);
-        _testLongNamesWithUTF8(MODE_INPUT_STREAM_THROTTLED);
-        _testLongNamesWithUTF8(MODE_DATA_INPUT);
-    }
-
-    private void _testLongNamesWithUTF8(int mode) throws Exception
-    {
         // 65+ character name with UTF-8 characters
         String name = "field_\u00E9\u00F1\u00FC_" + "a".repeat(60);
         assertTrue(name.length() >= 65, "Name should be at least 65 characters");
+        byte[] jsonBytes = utf8Bytes("{\"" + name + "\": \"test\"}");
 
-        String json = "{\"" + name + "\": \"test\"}";
-
-        // Convert to UTF-8 bytes
-        byte[] jsonBytes = utf8Bytes(json);
-
-        try (JsonParser p = createParser(mode, jsonBytes)) {
-            assertToken(JsonToken.START_OBJECT, p.nextToken());
-            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-            assertEquals(name, p.currentName());
-            assertToken(JsonToken.VALUE_STRING, p.nextToken());
-            assertEquals("test", p.getString());
-            assertToken(JsonToken.END_OBJECT, p.nextToken());
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, jsonBytes)) {
+                assertToken(JsonToken.START_OBJECT, p.nextToken());
+                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+                assertEquals(name, p.currentName());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals("test", p.getString());
+                assertToken(JsonToken.END_OBJECT, p.nextToken());
+            }
         }
     }
 
     /**
-     * Test using PropertyNameMatcher with long names (65 characters)
-     * This is the code path that triggers the bug in _matchLongName()
+     * Test using PropertyNameMatcher with long names (64, 65 and 80 characters):
+     * this is the code path that triggers the bug in _matchLongName()
      */
     @Test
-    void longNameWithMatcher65Chars() throws Exception
+    void longNamesWithMatcher() throws Exception
     {
-        _testLongNameWithMatcher65Chars(MODE_READER);
-        _testLongNameWithMatcher65Chars(MODE_INPUT_STREAM);
-        _testLongNameWithMatcher65Chars(MODE_INPUT_STREAM_THROTTLED);
-        _testLongNameWithMatcher65Chars(MODE_DATA_INPUT);
-    }
-
-    private void _testLongNameWithMatcher65Chars(int mode) throws Exception
-    {
-        JsonFactory f = newStreamFactory();
-
-        // 65 character name as mentioned in the issue
-        String longName = "01234567890123456789012345678901234567890123456789012345678901234";
-        assertEquals(65, longName.length(), "Name should be exactly 65 characters");
-
-        String json = "{\"a\": \"123\", \"" + longName + "\": \"value\"}";
-
-        // Create matcher with both names
-        PropertyNameMatcher matcher = f.constructNameMatcher(
-            List.of(Named.fromString("a"), Named.fromString(longName)),
-            false);
-
-        try (JsonParser p = createParser(f, mode, json)) {
-            assertToken(JsonToken.START_OBJECT, p.nextToken());
-    
-            assertEquals(0, p.nextNameMatch(matcher));
-            assertToken(JsonToken.PROPERTY_NAME, p.currentToken());
-            assertEquals("a", p.currentName());
-            assertToken(JsonToken.VALUE_STRING, p.nextToken());
-            assertEquals("123", p.getString());
-    
-            // Second property with long name - this should trigger the bug in _matchLongName()
-            assertEquals(1, p.nextNameMatch(matcher));
-            assertToken(JsonToken.PROPERTY_NAME, p.currentToken());
-            assertEquals(longName, p.currentName());
-            assertToken(JsonToken.VALUE_STRING, p.nextToken());
-            assertEquals("value", p.getString());
-    
-            assertToken(JsonToken.END_OBJECT, p.nextToken());
+        for (int mode : ALL_MODES) {
+            _testNamesWithMatcher(mode, "a", NAME_65);
+            _testNamesWithMatcher(mode, "shortField",
+                    "field64chars_" + "x".repeat(51), // 64 chars
+                    "field65chars_" + "y".repeat(52), // 65 chars
+                    "field80chars_" + "z".repeat(67)); // 80 chars
         }
     }
 
-    /**
-     * Test using PropertyNameMatcher with multiple long names of various lengths
-     */
-    @Test
-    void multipleNamesWithMatcher() throws Exception
+    private void _testNamesWithMatcher(int mode, String... names) throws Exception
     {
-        _testMultipleNamesWithMatcher(MODE_READER);
-        _testMultipleNamesWithMatcher(MODE_INPUT_STREAM);
-        _testMultipleNamesWithMatcher(MODE_INPUT_STREAM_THROTTLED);
-        _testMultipleNamesWithMatcher(MODE_DATA_INPUT);
-    }
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < names.length; ++i) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append('"').append(names[i]).append("\": ").append(i + 1);
+        }
+        final String json = sb.append('}').toString();
+        PropertyNameMatcher matcher = JSON_FACTORY.constructNameMatcher(
+                Arrays.stream(names).map(Named::fromString).toList(), false);
 
-    private void _testMultipleNamesWithMatcher(int mode) throws Exception
-    {
-        JsonFactory f = newStreamFactory();
-
-        // Names of different lengths, including 65+ characters
-        String field1 = "shortField";
-        String field2 = "field64chars_" + "x".repeat(52); // 64 chars
-        String field3 = "field65chars_" + "y".repeat(52); // 65 chars
-        String field4 = "field80chars_" + "z".repeat(67); // 80 chars
-
-        String json = "{\"" + field1 + "\": 1, \"" + field2 + "\": 2, \""
-                     + field3 + "\": 3, \"" + field4 + "\": 4}";
-
-        PropertyNameMatcher matcher = f.constructNameMatcher(
-            List.of(Named.fromString(field1), Named.fromString(field2),
-                   Named.fromString(field3), Named.fromString(field4)),
-            false);
-
-        try (JsonParser p = createParser(f, mode, json)) {
+        try (JsonParser p = createParser(mode, json)) {
             assertToken(JsonToken.START_OBJECT, p.nextToken());
-    
-            assertEquals(0, p.nextNameMatch(matcher));
-            assertEquals(field1, p.currentName());
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(1, p.getIntValue());
-    
-            // Name 2 (64 chars)
-            assertEquals(1, p.nextNameMatch(matcher));
-            assertEquals(field2, p.currentName());
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(2, p.getIntValue());
-    
-            // Name 3 (65 chars) - triggers buffer boundary
-            assertEquals(2, p.nextNameMatch(matcher));
-            assertEquals(field3, p.currentName());
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(3, p.getIntValue());
-    
-            // Name 4 (80 chars) - should also work
-            assertEquals(3, p.nextNameMatch(matcher));
-            assertEquals(field4, p.currentName());
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(4, p.getIntValue());
-    
+            for (int i = 0; i < names.length; ++i) {
+                assertEquals(i, p.nextNameMatch(matcher));
+                assertToken(JsonToken.PROPERTY_NAME, p.currentToken());
+                assertEquals(names[i], p.currentName());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(i + 1, p.getIntValue());
+            }
             assertToken(JsonToken.END_OBJECT, p.nextToken());
         }
     }
@@ -304,13 +176,23 @@ public class LongNameParsingTest
         }
     }
 
+    // 10-Dec-2026, tatu: Reduced from all lengths 9 - 100, escape at all offsets,
+    //    for faster test runs: short and medium names (all quad offsets, both for
+    //    escape and end of name), and names around the point of quad buffer
+    //    growth (64 bytes), with escape at start or around growth point
+    private final static int[] ESCAPED_NAME_LENGTHS = IntStream.concat(
+            IntStream.rangeClosed(9, 36), IntStream.rangeClosed(60, 70)).toArray();
+
     @Test
     void longNamesEscapeAtAnyOffset() throws Exception
     {
         for (int mode : ALL_MODES) {
-            for (int len = 9; len <= 100; ++len) {
+            for (int len : ESCAPED_NAME_LENGTHS) {
                 String plain = _longName(len);
                 for (int at = 0; at < len; ++at) {
+                    if (len > 36 && at >= 16 && at < 48) {
+                        continue;
+                    }
                     String json = plain.substring(0, at) + "\\n" + plain.substring(at + 1);
                     String exp = plain.substring(0, at) + "\n" + plain.substring(at + 1);
                     _verifyLongName(mode, json, exp);
@@ -321,15 +203,15 @@ public class LongNameParsingTest
 
     // Name straddling the end of the (8000 byte) input buffer: scanning loop exits
     // with bytes remaining, so the pointer must be synced before the offline call
+    // (10-Dec-2026, tatu: no longer with DataInput which has no input buffer; and only
+    //   paddings that make name, or quote following it, cross buffer end: was 7900 - 7999)
     @Test
     void longNamesSplitAtInputBufferEnd() throws Exception
     {
-        for (int mode : new int[] { MODE_INPUT_STREAM, MODE_DATA_INPUT }) {
-            for (int len : new int[] { 13, 27, 40, 66, 90 }) {
-                String name = _longName(len);
-                for (int pad = 7900; pad < 8000; ++pad) {
-                    _verifyLongName(mode, " ".repeat(pad), name, name);
-                }
+        for (int len : new int[] { 13, 27, 40, 66, 90 }) {
+            String name = _longName(len);
+            for (int pad = 8000 - len - 4; pad < 8000; ++pad) {
+                _verifyLongName(MODE_INPUT_STREAM, " ".repeat(pad), name, name);
             }
         }
     }
@@ -354,7 +236,7 @@ public class LongNameParsingTest
         try (JsonParser p = createParser(mode, doc)) {
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-            assertEquals(expName, p.currentName(), "mode "+mode+", name "+rawName);
+            assertEquals(expName, p.currentName(), () -> "mode "+mode+", name "+rawName);
             assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
             assertEquals(1, p.getIntValue());
             assertToken(JsonToken.PROPERTY_NAME, p.nextToken());

@@ -1,23 +1,31 @@
 package tools.jackson.core.unittest.sym;
 
-import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
+import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.ReaderBasedJsonParser;
 import tools.jackson.core.json.UTF8StreamJsonParser;
+import tools.jackson.core.sym.ByteQuadsCanonicalizer;
 import tools.jackson.core.sym.CharsToNameCanonicalizer;
 import tools.jackson.core.unittest.*;
+import tools.jackson.core.unittest.async.AsyncTestBase;
+import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Unit tests for verifying that {@link JsonParser} instances properly
- * merge back symbols to the root symbol table
+ * merge back symbols to the root symbol table; and that tables of documents
+ * rejected for hash collisions do not ([core#1835]).
  */
 @SuppressWarnings("serial")
 class SymbolTableMergingTest
@@ -32,128 +40,287 @@ class SymbolTableMergingTest
     {
         public int byteSymbolCount() { return _byteSymbolCanonicalizer.size(); }
         public int charSymbolCount() { return _rootCharSymbols.size(); }
+        public int byteSymbolSeed() { return _byteSymbolCanonicalizer.hashSeed(); }
+
+        public int symbolCount(boolean useBytes) {
+            return useBytes ? byteSymbolCount() : charSymbolCount();
+        }
+
+        // needed for non-blocking and DataInput parsers to be allowed for sub-class
+        @Override
+        public String getFormatName() { return FORMAT_NAME_JSON; }
     }
 
     final static String JSON = "{ \"a\" : 3, \"aaa\" : 4, \"_a\" : 0 }";
     final static String STALE_SMALL_DOC = a2q("{'a':1}");
     final static String STALE_LARGE_DOC = a2q("{'a':1,'b':2,'c':3}");
 
+    private final static boolean[] BYTES_AND_CHARS = { true, false };
+
     @Test
-    void byteSymbolsWithClose() throws Exception
+    void symbolsMergedOnClose() throws Exception
     {
-        _testWithClose(true);
+        for (boolean useBytes : BYTES_AND_CHARS) {
+            MyJsonFactory f = new MyJsonFactory();
+            JsonParser p = _getParser(f, JSON, useBytes);
+            // Let's check 2 names
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+
+            // shouldn't update before close or EOF:
+            assertEquals(0, f.symbolCount(useBytes));
+            p.close();
+            // but should after close
+            assertEquals(2, f.symbolCount(useBytes));
+        }
     }
 
     @Test
-    void byteSymbolsWithEOF() throws Exception
+    void symbolsMergedOnEOF() throws Exception
     {
-        MyJsonFactory f = new MyJsonFactory();
-        JsonParser p = _getParser(f, JSON, true);
-        while (p.nextToken() != null) {
-            // shouldn't update before hitting end
-            assertEquals(0, f.byteSymbolCount());
+        for (boolean useBytes : BYTES_AND_CHARS) {
+            MyJsonFactory f = new MyJsonFactory();
+            JsonParser p = _getParser(f, JSON, useBytes);
+            while (p.nextToken() != null) {
+                // shouldn't update before hitting end
+                assertEquals(0, f.symbolCount(useBytes));
+            }
+            // but now should have it after hitting EOF
+            assertEquals(3, f.symbolCount(useBytes));
+            p.close();
+            assertEquals(3, f.symbolCount(useBytes));
         }
-        // but now should have it after hitting EOF
-        assertEquals(3, f.byteSymbolCount());
-        p.close();
-        assertEquals(3, f.byteSymbolCount());
+    }
+
+    @Test
+    void staleSymbolsWithClose() throws Exception
+    {
+        for (boolean useBytes : BYTES_AND_CHARS) {
+            MyJsonFactory f = new MyJsonFactory();
+
+            JsonParser smaller = _getParser(f, STALE_SMALL_DOC, useBytes);
+            assertToken(JsonToken.START_OBJECT, smaller.nextToken());
+            assertToken(JsonToken.PROPERTY_NAME, smaller.nextToken());
+
+            JsonParser larger = _getParser(f, STALE_LARGE_DOC, useBytes);
+            while (larger.nextToken() != null) { }
+            larger.close();
+            assertEquals(3, f.symbolCount(useBytes));
+
+            smaller.close();
+            assertEquals(3, f.symbolCount(useBytes));
+        }
     }
 
     @Test
     void hashCalc() throws Exception
     {
-        CharsToNameCanonicalizer sym = CharsToNameCanonicalizer.createRoot(new JsonFactory());
+        CharsToNameCanonicalizer sym = CharsToNameCanonicalizer.createRoot(JSON_FACTORY);
         char[] str1 = "foo".toCharArray();
         char[] str2 = " foo ".toCharArray();
 
         assertEquals(sym.calcHash(str1, 0, 3), sym.calcHash(str2, 1, 3));
     }
 
-    @Test
-    void charSymbolsWithClose() throws Exception
-    {
-        _testWithClose(false);
-    }
-
-    @Test
-    void charSymbolsWithEOF() throws Exception
-    {
-        MyJsonFactory f = new MyJsonFactory();
-        JsonParser p = _getParser(f, JSON, false);
-        while (p.nextToken() != null) {
-            // shouldn't update before hitting end
-            assertEquals(0, f.charSymbolCount());
-        }
-        // but now should have it
-        assertEquals(3, f.charSymbolCount());
-        p.close();
-        assertEquals(3, f.charSymbolCount());
-    }
-
-    @Test
-    void staleByteSymbolsWithClose() throws Exception
-    {
-        _testStaleSymbolsWithClose(true);
-    }
-
-    @Test
-    void staleCharSymbolsWithClose() throws Exception
-    {
-        _testStaleSymbolsWithClose(false);
-    }
-
-    /*
-    /**********************************************************
-    /* Helper methods
-    /**********************************************************
-     */
-
-    private void _testWithClose(boolean useBytes) throws IOException
-    {
-        MyJsonFactory f = new MyJsonFactory();
-        JsonParser p = _getParser(f, JSON, useBytes);
-        // Let's check 2 names
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-
-        // shouldn't update before close or EOF:
-        assertEquals(0, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
-        p.close();
-        // but should after close
-        assertEquals(2, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
-    }
-
-    private void _testStaleSymbolsWithClose(boolean useBytes) throws IOException
-    {
-        MyJsonFactory f = new MyJsonFactory();
-
-        JsonParser smaller = _getParser(f, STALE_SMALL_DOC, useBytes);
-        assertToken(JsonToken.START_OBJECT, smaller.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, smaller.nextToken());
-
-        JsonParser larger = _getParser(f, STALE_LARGE_DOC, useBytes);
-        while (larger.nextToken() != null) { }
-        larger.close();
-        assertEquals(3, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
-
-        smaller.close();
-        assertEquals(3, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
-    }
-
-    private JsonParser _getParser(MyJsonFactory f, String doc, boolean useBytes) throws IOException
+    private JsonParser _getParser(MyJsonFactory f, String doc, boolean useBytes)
     {
         JsonParser p;
         if (useBytes) {
             p = f.createParser(ObjectReadContext.empty(), utf8Bytes(doc));
             assertEquals(UTF8StreamJsonParser.class, p.getClass());
-            assertEquals(0, f.byteSymbolCount());
         } else {
             p = f.createParser(ObjectReadContext.empty(), doc);
             assertEquals(ReaderBasedJsonParser.class, p.getClass());
-            assertEquals(0, f.charSymbolCount());
         }
+        assertEquals(0, f.symbolCount(useBytes));
         return p;
+    }
+
+    /*
+    /**********************************************************
+    /* Tests for [core#1835]: a document rejected for hash collisions
+    /* must not leave the shared root symbol table in a corrupt state
+    /* for later parsers
+    /**********************************************************
+     */
+
+    private final static String[] PREFIXES = { "x0__________", "x1__________" };
+
+    // `CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH` (150) + 50: enough names to
+    // overflow collision chain once, but not twice
+    private final static int ONE_OVERFLOW_NAME_COUNT = 200;
+
+    private final static int SEED = 33333;
+
+    private final static int[] ASYNC_BYTES_PER_READ = { 1, 1000 };
+
+    // ByteQuadsCanonicalizer: byte-backed blocking and non-blocking parsers.
+    // 10-Dec-2026, tatu: Share one factory (failed tables leave root empty) so that
+    //   colliding names (costly to find) are generated just once per prefix
+    @Test
+    void failedByteSymbolTableNotMerged() throws Exception
+    {
+        final MyJsonFactory f = new MyJsonFactory();
+        for (String prefix : PREFIXES) {
+            final byte[] doc = _doc(_sameBucketNames(f.byteSymbolSeed(), prefix));
+            for (int mode : ALL_BINARY_MODES) {
+                assertThrows(StreamConstraintsException.class, () -> _parseAll(f, mode, doc));
+            }
+            for (int bytesPerRead : ASYNC_BYTES_PER_READ) {
+                assertThrows(StreamConstraintsException.class,
+                        () -> _parseAllAsync(f, bytesPerRead, doc));
+            }
+        }
+        assertEquals(0, f.byteSymbolCount());
+
+        // Root must remain usable; distinct (same-length) names for each parser
+        // so that all add new names
+        char tag = 'a';
+        for (int mode : ALL_BINARY_MODES) {
+            _parseAll(f, mode, _validDoc("fiel" + tag++));
+        }
+        for (int bytesPerRead : ASYNC_BYTES_PER_READ) {
+            _parseAllAsync(f, bytesPerRead, _validDoc("fiel" + tag++));
+        }
+    }
+
+    // ByteQuadsCanonicalizer: same, but directly against the symbol table
+    @Test
+    void failedByteSymbolTableNotMergedDirect() throws Exception
+    {
+        final ByteQuadsCanonicalizer root = ByteQuadsCanonicalizerTest.seededRoot(SEED);
+
+        final ByteQuadsCanonicalizer failing =
+                root.makeChild(JsonFactory.Feature.collectDefaults());
+        assertThrows(StreamConstraintsException.class, () -> {
+            for (String name : _sameBucketNames(SEED, PREFIXES[0])) {
+                int[] q = calcQuads(name);
+                failing.addName(name, q, q.length);
+            }
+        });
+        // Released failing table must not corrupt (or even reach) the root:
+        failing.release();
+        assertEquals(0, root.size());
+
+        // ... and the root stays usable: a normal child still merges
+        final ByteQuadsCanonicalizer ok =
+                root.makeChild(JsonFactory.Feature.collectDefaults());
+        for (String name : Arrays.asList("a", "b", "c")) {
+            int[] q = calcQuads(name);
+            ok.addName(name, q, q.length);
+        }
+        ok.release();
+        assertEquals(3, root.size());
+    }
+
+    // CharsToNameCanonicalizer: char-backed parsers
+    @Test
+    void failedCharSymbolTableNotMerged() throws Exception
+    {
+        for (int mode : ALL_TEXT_MODES) {
+            final JsonFactory f = new JsonFactory();
+            for (String prefix : PREFIXES) {
+                byte[] doc = _doc(_charCollidingNames(prefix, 512));
+                assertThrows(StreamConstraintsException.class, () -> _parseAll(f, mode, doc));
+            }
+            _parseAll(f, mode, _validDoc("field"));
+        }
+    }
+
+    // CharsToNameCanonicalizer: nor should table with overflowed (but not failed)
+    // collision chain be merged
+    @Test
+    void overflowedCharSymbolTableNotMerged() throws Exception
+    {
+        for (int mode : ALL_TEXT_MODES) {
+            final MyJsonFactory f = new MyJsonFactory();
+            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], ONE_OVERFLOW_NAME_COUNT)));
+            assertEquals(0, f.charSymbolCount());
+
+            // but other tables still are
+            _parseAll(f, mode, _doc(Arrays.asList("a", "b", "c")));
+            assertEquals(3, f.charSymbolCount());
+        }
+    }
+
+    private void _parseAll(JsonFactory f, int mode, byte[] doc)
+    {
+        try (JsonParser p = createParser(f, mode, doc)) {
+            while (p.nextToken() != null) { }
+        }
+    }
+
+    private void _parseAllAsync(JsonFactory f, int bytesPerRead, byte[] doc)
+    {
+        try (AsyncReaderWrapper r = AsyncTestBase.asyncForBytes(f, bytesPerRead, doc, 0)) {
+            while (r.nextToken() != null) { }
+        }
+    }
+
+    private final static char[] NAME_CHARS =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toCharArray();
+
+    // Names (of 4 quads: 12-byte prefix, 4-char suffix) that share low bits of hash
+    // for given seed, and so end up in the same primary bucket, eventually filling
+    // the spill-over area.
+    // 10-Dec-2026, tatu: Quads built directly (and Strings only for matches) for
+    //   faster test runs, as ~2000 candidates are needed per match
+    private List<String> _sameBucketNames(int seed, String prefix)
+    {
+        final ByteQuadsCanonicalizer hasher = ByteQuadsCanonicalizerTest.seededRoot(seed);
+        final int mask = 0x7FF; // same bucket for tables of up to 2048 slots
+        final int[] q = Arrays.copyOf(calcQuads(prefix), 4);
+        final char[] suffix = new char[4];
+        List<String> result = new ArrayList<>();
+        for (int i = 0; result.size() < 700; ++i) {
+            int last = 0;
+            for (int j = 0; j < 4; ++j) {
+                suffix[j] = NAME_CHARS[(i >> (18 - 6 * j)) & 0x3F];
+                last = (last << 8) | suffix[j];
+            }
+            q[3] = last;
+            if ((hasher.calcHash(q, q.length) & mask) == 0) {
+                result.add(prefix + new String(suffix));
+            }
+        }
+        return result;
+    }
+
+    // "Ab" and "BA" hash the same (65*33+98 == 66*33+65), so all equal-length
+    // sequences of them collide, regardless of seed
+    private List<String> _charCollidingNames(String prefix, int count)
+    {
+        List<String> result = new ArrayList<>();
+        for (int i = 0; i < count; ++i) {
+            StringBuilder sb = new StringBuilder(prefix);
+            for (int bit = 0; bit < 9; ++bit) {
+                sb.append(((i >> bit) & 1) == 0 ? "Ab" : "BA");
+            }
+            result.add(sb.toString());
+        }
+        return result;
+    }
+
+    private byte[] _validDoc(String namePrefix)
+    {
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < 3000; ++i) {
+            names.add(namePrefix + i);
+        }
+        return _doc(names);
+    }
+
+    private byte[] _doc(List<String> names)
+    {
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < names.size(); ++i) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('"').append(names.get(i)).append("\":0");
+        }
+        return utf8Bytes(sb.append('}').toString());
     }
 }

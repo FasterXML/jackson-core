@@ -27,173 +27,84 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  */
 class LargeNumberWriteTest extends JacksonCoreTestBase
 {
-    private final JsonFactory VANILLA_JSON_F = new JsonFactory();
-
-    private final JsonFactory NO_LIMITS_JSON_F = JsonFactory.builder()
+    private final static JsonFactory NO_LIMITS_JSON_F = JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder().maxNumberLength(Integer.MAX_VALUE).build())
             .build();
 
-    private final BigDecimal BIG_DECIMAL;
-    {
-        final StringBuilder sb = new StringBuilder("0.");
-        for (int i = 0; i < 2500; i++) {
-            sb.append(i % 10);
-        }
-        BIG_DECIMAL = new BigDecimal(sb.toString());
-    }
-
-    private final BigInteger BIG_INT;
-    {
+    private final static String DIGITS;
+    static {
         final StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 2500; i++) {
             sb.append(i % 10);
         }
-        BIG_INT = new BigInteger(sb.toString());
+        DIGITS = sb.toString();
     }
 
+    private final static BigDecimal BIG_DECIMAL = new BigDecimal("0." + DIGITS);
+
+    private final static BigInteger BIG_INT = new BigInteger(DIGITS);
+
     @Test
-    void writeLargeIntegerByteArray() throws Exception
+    void writeLargeNumbers() throws Exception
     {
-        try(
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                JsonGenerator gen = VANILLA_JSON_F.createGenerator(ObjectWriteContext.empty(),
-                        out);
-        ) {
-            _writeLargeNumberDoc(gen, BIG_INT);
-            try(JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
-                    out.toByteArray())) {
-                _verifyLargeNumberDoc(p, BIG_INT);
+        for (Number value : new Number[] { BIG_INT, BIG_DECIMAL }) {
+            // byte-backed
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), bytes)) {
+                _writeLargeNumberDoc(g, value);
+            }
+            try (JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
+                    bytes.toByteArray())) {
+                _verifyLargeNumberDoc(p, value);
+            }
+
+            // char-backed
+            StringWriter sw = new StringWriter();
+            try (JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), sw)) {
+                _writeLargeNumberDoc(g, value);
+            }
+            try (JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
+                    sw.toString())) {
+                _verifyLargeNumberDoc(p, value);
+            }
+
+            // DataOutput / DataInput
+            bytes = new ByteArrayOutputStream();
+            try (JsonGenerator g = JSON_FACTORY.createGenerator(ObjectWriteContext.empty(),
+                    (DataOutput) new DataOutputStream(bytes))) {
+                _writeLargeNumberDoc(g, value);
+            }
+            try (JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
+                    (DataInput) new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())))) {
+                _verifyLargeNumberDoc(p, value);
             }
         }
     }
 
-    @Test
-    void writeLargeIntegerStringWriter() throws Exception
-    {
-        try(
-                StringWriter out = new StringWriter();
-                JsonGenerator gen = VANILLA_JSON_F.createGenerator(ObjectWriteContext.empty(),
-                        out);
-        ) {
-            _writeLargeNumberDoc(gen, BIG_INT);
-            try(JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
-                    out.toString())) {
-                _verifyLargeNumberDoc(p, BIG_INT);
-            }
-        }
-    }
-
-    @Test
-    void writeLargeIntegerDataOutput() throws Exception
-    {
-        try(
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                DataOutputStream dos = new DataOutputStream(out);
-                JsonGenerator gen = VANILLA_JSON_F.createGenerator(ObjectWriteContext.empty(),
-                        (DataOutput) dos);
-        ) {
-            _writeLargeNumberDoc(gen, BIG_INT);
-
-            try(
-                    ByteArrayInputStream bis = new ByteArrayInputStream(out.toByteArray());
-                    DataInputStream dis = new DataInputStream(bis);
-                    JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
-                            (DataInput) dis)
-            ) {
-                _verifyLargeNumberDoc(p, BIG_INT);
-            }
-        }
-    }
-
-    @Test
-    void writeLargeDecimalByteArray() throws Exception
-    {
-        try(
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            JsonGenerator gen = VANILLA_JSON_F.createGenerator(ObjectWriteContext.empty(),
-                    out);
-        ) {
-            _writeLargeNumberDoc(gen, BIG_DECIMAL);
-            try(JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
-                    out.toByteArray())) {
-                _verifyLargeNumberDoc(p, BIG_DECIMAL);
-            }
-        }
-    }
-
-    @Test
-    void writeLargeDecimalStringWriter() throws Exception
-    {
-        try(
-                StringWriter out = new StringWriter();
-                JsonGenerator gen = VANILLA_JSON_F.createGenerator(ObjectWriteContext.empty(),
-                        out);
-        ) {
-            _writeLargeNumberDoc(gen, BIG_DECIMAL);
-            try(JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
-                    out.toString())) {
-                _verifyLargeNumberDoc(p, BIG_DECIMAL);
-            }
-        }
-    }
-
-    @Test
-    void writeLargeDecimalDataOutput() throws Exception
-    {
-        try(
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                DataOutputStream dos = new DataOutputStream(out);
-                JsonGenerator gen = VANILLA_JSON_F.createGenerator(ObjectWriteContext.empty(),
-                        (DataOutput) dos);
-        ) {
-            _writeLargeNumberDoc(gen, BIG_DECIMAL);
-            try (
-                    ByteArrayInputStream bis = new ByteArrayInputStream(out.toByteArray());
-                    DataInputStream dis = new DataInputStream(bis);
-                    JsonParser p = NO_LIMITS_JSON_F.createParser(ObjectReadContext.empty(),
-                            (DataInput) dis)
-            ) {
-                _verifyLargeNumberDoc(p, BIG_DECIMAL);
-            }
-        }
-    }
-
-    private void _writeLargeNumberDoc(JsonGenerator g, BigInteger bigValue) throws Exception
+    private void _writeLargeNumberDoc(JsonGenerator g, Number bigValue)
     {
         g.writeStartObject();
         g.writeName("field");
-        g.writeNumber(bigValue);
+        if (bigValue instanceof BigInteger bi) {
+            g.writeNumber(bi);
+        } else {
+            g.writeNumber((BigDecimal) bigValue);
+        }
         g.writeEndObject();
-        g.close();
     }
 
-    private void _writeLargeNumberDoc(JsonGenerator g, BigDecimal bigValue) throws Exception
-    {
-        g.writeStartObject();
-        g.writeName("field");
-        g.writeNumber(bigValue);
-        g.writeEndObject();
-        g.close();
-    }
-
-    private void _verifyLargeNumberDoc(JsonParser p, BigInteger bigValue) throws Exception
+    private void _verifyLargeNumberDoc(JsonParser p, Number bigValue)
     {
         assertToken(JsonToken.START_OBJECT, p.nextToken());
         assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
         assertEquals("field", p.currentName());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(bigValue, p.getBigIntegerValue());
-        assertToken(JsonToken.END_OBJECT, p.nextToken());
-        assertNull(p.nextToken());
-    }
-
-    private void _verifyLargeNumberDoc(JsonParser p, BigDecimal bigValue) throws Exception
-    {
-        assertToken(JsonToken.START_OBJECT, p.nextToken());
-        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
-        assertEquals("field", p.currentName());
-        assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-        assertEquals(bigValue, p.getDecimalValue());
+        if (bigValue instanceof BigInteger) {
+            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+            assertEquals(bigValue, p.getBigIntegerValue());
+        } else {
+            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+            assertEquals(bigValue, p.getDecimalValue());
+        }
         assertToken(JsonToken.END_OBJECT, p.nextToken());
         assertNull(p.nextToken());
     }

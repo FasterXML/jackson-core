@@ -1,8 +1,10 @@
 package tools.jackson.core.unittest.json;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.OutputStreamWriter;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -10,42 +12,65 @@ import tools.jackson.core.JsonEncoding;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.exc.StreamWriteException;
-import tools.jackson.core.json.JsonFactory;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
 class GeneratorFailTest
     extends tools.jackson.core.unittest.JacksonCoreTestBase
 {
-    private final JsonFactory F = newStreamFactory();
-
     // [core#167]: no error for writing field name twice
     @Test
     void dupFieldNameWrites() throws Exception
     {
-        _testDupFieldNameWrites(F, false);
-        _testDupFieldNameWrites(F, true);
+        _verifyFailure("Cannot write a property name, expecting a value", g -> {
+            g.writeStartObject();
+            g.writeName("a");
+            g.writeName("b");
+        });
     }
 
     // [core#177]
     // Also: should not try writing JSON String if field name expected
     // (in future maybe take one as alias... but not yet)
     @Test
-    void failOnWritingStringNotFieldNameBytes() throws Exception {
-        _testFailOnWritingStringNotFieldName(F, false);
-    }
-
-    // [core#177]
-    @Test
-    void failOnWritingStringNotFieldNameChars() throws Exception {
-        _testFailOnWritingStringNotFieldName(F, true);
+    void failOnWritingStringNotFieldName() throws Exception
+    {
+        _verifyFailure("Cannot write a String", g -> {
+            g.writeStartObject();
+            g.writeString("a");
+        });
+        _verifyFailure("Cannot write a String", g -> {
+            g.writeStartObject();
+            g.writeString(new StringReader("a"), -1);
+        });
     }
 
     // for [core#282]
     @Test
-    void failOnWritingFieldNameInRoot() throws Exception {
-        _testFailOnWritingFieldNameInRoot(F, false);
-        _testFailOnWritingFieldNameInRoot(F, true);
+    void failOnWritingFieldNameInRoot() throws Exception
+    {
+        _verifyFailure("Cannot write a property name", g -> g.writeName("a"));
+    }
+
+    @Test
+    void failOnWritingStringFromReaderWithTooFewCharacters() throws Exception
+    {
+        final String testStr = "aaaaaaaaa";
+        _verifyFailure("Didn't read enough from reader", g -> {
+            g.writeStartObject();
+            g.writeName("a");
+            g.writeString(new StringReader(testStr), testStr.length() + 1);
+        });
+    }
+
+    @Test
+    void failOnWritingStringFromNullReader() throws Exception
+    {
+        _verifyFailure("null reader", g -> {
+            g.writeStartObject();
+            g.writeName("a");
+            g.writeString(null, -1);
+        });
     }
 
     /*
@@ -54,69 +79,23 @@ class GeneratorFailTest
     /**********************************************************
      */
 
-    private void _testDupFieldNameWrites(JsonFactory f, boolean useReader) throws IOException
+    // Verify that given writes fail, with both byte- and char-backed generators
+    private void _verifyFailure(String expMsg, Consumer<JsonGenerator> writes)
     {
-        JsonGenerator gen;
-        ByteArrayOutputStream bout = new ByteArrayOutputStream();
-        if (useReader) {
-            gen = f.createGenerator(ObjectWriteContext.empty(), new OutputStreamWriter(bout, "UTF-8"));
-        } else {
-            gen = f.createGenerator(ObjectWriteContext.empty(), bout, JsonEncoding.UTF8);
+        for (boolean useWriter : new boolean[] { false, true }) {
+            ByteArrayOutputStream bout = new ByteArrayOutputStream();
+            JsonGenerator gen = useWriter
+                    ? JSON_FACTORY.createGenerator(ObjectWriteContext.empty(),
+                            new OutputStreamWriter(bout, StandardCharsets.UTF_8))
+                    : JSON_FACTORY.createGenerator(ObjectWriteContext.empty(), bout, JsonEncoding.UTF8);
+            try {
+                writes.accept(gen);
+                gen.flush();
+                fail("Should not have let "+gen.getClass().getName()+" succeed: output = "+utf8String(bout));
+            } catch (StreamWriteException e) {
+                verifyException(e, expMsg);
+            }
+            gen.close();
         }
-        gen.writeStartObject();
-        gen.writeName("a");
-
-        try {
-            gen.writeName("b");
-            gen.flush();
-            String json = utf8String(bout);
-            fail("Should not have let two consecutive property name writes succeed: output = "+json);
-        } catch (StreamWriteException e) {
-            verifyException(e, "Cannot write a property name, expecting a value");
-        }
-        gen.close();
-    }
-
-    private void _testFailOnWritingStringNotFieldName(JsonFactory f, boolean useReader) throws IOException
-    {
-        JsonGenerator gen;
-        ByteArrayOutputStream bout = new ByteArrayOutputStream();
-        if (useReader) {
-            gen = f.createGenerator(ObjectWriteContext.empty(), new OutputStreamWriter(bout, "UTF-8"));
-        } else {
-            gen = f.createGenerator(ObjectWriteContext.empty(), bout, JsonEncoding.UTF8);
-        }
-        gen.writeStartObject();
-
-        try {
-            gen.writeString("a");
-            gen.flush();
-            String json = utf8String(bout);
-            fail("Should not have let "+gen.getClass().getName()+".writeString() be used in place of 'writeName()': output = "+json);
-        } catch (StreamWriteException e) {
-            verifyException(e, "Cannot write a String");
-        }
-        gen.close();
-    }
-
-    // for [core#282]
-    private void _testFailOnWritingFieldNameInRoot(JsonFactory f, boolean useReader) throws IOException
-    {
-        JsonGenerator gen;
-        ByteArrayOutputStream bout = new ByteArrayOutputStream();
-        if (useReader) {
-            gen = f.createGenerator(ObjectWriteContext.empty(), new OutputStreamWriter(bout, "UTF-8"));
-        } else {
-            gen = f.createGenerator(ObjectWriteContext.empty(), bout, JsonEncoding.UTF8);
-        }
-        try {
-            gen.writeName("a");
-            gen.flush();
-            String json = utf8String(bout);
-            fail("Should not have let "+gen.getClass().getName()+".writeName() be used in root context: output = "+json);
-        } catch (StreamWriteException e) {
-            verifyException(e, "Cannot write a property name");
-        }
-        gen.close();
     }
 }

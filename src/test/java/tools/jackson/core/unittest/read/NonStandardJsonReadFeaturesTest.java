@@ -11,13 +11,23 @@ import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class NonStandardParserFeaturesTest
+// 10-Dec-2026, tatu: class used to be named `NonStandardParserFeaturesTest`,
+//   not matching file name
+class NonStandardJsonReadFeaturesTest
     extends JacksonCoreTestBase
 {
-    private final JsonFactory STD_F = sharedStreamFactory();
+    private final static JsonFactory STD_F = JSON_FACTORY;
 
-    private final JsonFactory LEADING_ZERO_F = JsonFactory.builder()
+    private final static JsonFactory LEADING_ZERO_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_LEADING_ZEROS_FOR_NUMBERS)
+            .build();
+
+    private final static JsonFactory ANY_ESCAPE_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_BACKSLASH_ESCAPING_ANY_CHARACTER)
+            .build();
+
+    private final static JsonFactory NON_NUMERIC_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
             .build();
 
     @Test
@@ -29,51 +39,37 @@ class NonStandardParserFeaturesTest
     @Test
     void nonStandardAnyCharQuoting() throws Exception
     {
-        _testNonStandardBackslashQuoting(MODE_INPUT_STREAM);
-        _testNonStandardBackslashQuoting(MODE_INPUT_STREAM_THROTTLED);
-        _testNonStandardBackslashQuoting(MODE_DATA_INPUT);
-        _testNonStandardBackslashQuoting(MODE_READER);
-        _testNonStandardBackslashQuoting(MODE_READER_THROTTLED);
+        for (int mode : ALL_MODES) {
+            _testNonStandardBackslashQuoting(mode);
+        }
     }
 
     @Test
-    void leadingZeroesUTF8() throws Exception {
-        _testLeadingZeroes(MODE_INPUT_STREAM, false);
-        _testLeadingZeroes(MODE_INPUT_STREAM, true);
-        _testLeadingZeroes(MODE_INPUT_STREAM_THROTTLED, false);
-        _testLeadingZeroes(MODE_INPUT_STREAM_THROTTLED, true);
-
-        // 17-May-2016, tatu: With DataInput, must have trailing space
-        //   since there's no way to detect end of input
-        _testLeadingZeroes(MODE_DATA_INPUT, true);
-    }
-
-    @Test
-    void leadingZeroesReader() throws Exception {
-        _testLeadingZeroes(MODE_READER, false);
-        _testLeadingZeroes(MODE_READER, true);
-        _testLeadingZeroes(MODE_READER_THROTTLED, false);
-        _testLeadingZeroes(MODE_READER_THROTTLED, true);
+    void leadingZeroes() throws Exception {
+        for (int mode : ALL_MODES) {
+            // 17-May-2016, tatu: With DataInput, must have trailing space
+            //   since there's no way to detect end of input
+            if (mode != MODE_DATA_INPUT) {
+                _testLeadingZeroes(mode, false);
+            }
+            _testLeadingZeroes(mode, true);
+        }
     }
 
     // allow NaN
     @Test
     void allowNaN() throws Exception {
-        _testAllowNaN(MODE_INPUT_STREAM);
-        _testAllowNaN(MODE_INPUT_STREAM_THROTTLED);
-        _testAllowNaN(MODE_DATA_INPUT);
-        _testAllowNaN(MODE_READER);
-        _testAllowNaN(MODE_READER_THROTTLED);
+        for (int mode : ALL_MODES) {
+            _testAllowNaN(mode);
+        }
     }
 
     // allow +Inf/-Inf
     @Test
     void allowInfinity() throws Exception {
-        _testAllowInf(MODE_INPUT_STREAM);
-        _testAllowInf(MODE_INPUT_STREAM_THROTTLED);
-        _testAllowInf(MODE_DATA_INPUT);
-        _testAllowInf(MODE_READER);
-        _testAllowInf(MODE_READER_THROTTLED);
+        for (int mode : ALL_MODES) {
+            _testAllowInf(mode);
+        }
     }
 
     /*
@@ -97,10 +93,7 @@ class NonStandardParserFeaturesTest
             p.close();
         }
         // and then verify it's ok...
-        JsonFactory f = JsonFactory.builder()
-                .configure(JsonReadFeature.ALLOW_BACKSLASH_ESCAPING_ANY_CHARACTER, true)
-                .build();
-        p = createParser(f, mode, JSON);
+        p = createParser(ANY_ESCAPE_F, mode, JSON);
         assertToken(JsonToken.VALUE_STRING, p.nextToken());
         assertEquals("'", p.getString());
         p.close();
@@ -183,9 +176,7 @@ class NonStandardParserFeaturesTest
         }
 
         // we can enable it dynamically (impl detail)
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
+        final JsonFactory f = NON_NUMERIC_F;
         p = createParser(f, mode, JSON);
         assertToken(JsonToken.START_ARRAY, p.nextToken());
         assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
@@ -229,9 +220,7 @@ class NonStandardParserFeaturesTest
         } finally {
             p.close();
         }
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
+        final JsonFactory f = NON_NUMERIC_F;
         p = createParser(f, mode, JSON);
         assertToken(JsonToken.START_ARRAY, p.nextToken());
 

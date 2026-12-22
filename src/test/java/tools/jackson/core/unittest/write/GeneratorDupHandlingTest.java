@@ -9,39 +9,41 @@ import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.TokenStreamFactory;
 import tools.jackson.core.exc.StreamWriteException;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
-public class GeneratorDupHandlingTest
+class GeneratorDupHandlingTest
     extends JacksonCoreTestBase
 {
+    private final static TokenStreamFactory STRICT_F = JsonFactory.builder()
+            .enable(StreamWriteFeature.STRICT_DUPLICATE_DETECTION)
+            .build();
+
     @Test
-    void testSimpleDupsEagerlyBytes() {
-        _testSimpleDups(true, newStreamFactory());
-    }
-    @Test
-    void testSimpleDupsEagerlyChars() {
-        _testSimpleDups(false, newStreamFactory());
+    void testSimpleDups()
+    {
+        _testSimpleDups(true);
+        _testSimpleDups(false);
     }
 
     @SuppressWarnings("resource")
-    protected void _testSimpleDups(boolean useStream, TokenStreamFactory f)
+    private void _testSimpleDups(boolean useStream)
     {
         // First: fine, when not checking
-        _writeSimple0(_generator(f, useStream), "a");
-        _writeSimple1(_generator(f, useStream), "b");
+        _writeSimple0(_generator(JSON_FACTORY, useStream), "a");
+        _writeSimple1(_generator(JSON_FACTORY, useStream), "b");
 
         // but not when checking
-        f = f.rebuild().enable(StreamWriteFeature.STRICT_DUPLICATE_DETECTION).build();
-        try (JsonGenerator g1 = _generator(f, useStream)) {
+        try (JsonGenerator g1 = _generator(STRICT_F, useStream)) {
             _writeSimple0(g1, "a");
             fail("Should have gotten exception");
         } catch (StreamWriteException e) {
             verifyException(e, "duplicate Object property \"a\"");
         }
 
-        try (JsonGenerator g2 = _generator(f, useStream)) {
+        try (JsonGenerator g2 = _generator(STRICT_F, useStream)) {
             _writeSimple1(g2, "x");
             fail("Should have gotten exception");
         } catch (StreamWriteException e) {
@@ -49,14 +51,14 @@ public class GeneratorDupHandlingTest
         }
     }
 
-    protected JsonGenerator _generator(TokenStreamFactory f, boolean useStream)
+    private JsonGenerator _generator(TokenStreamFactory f, boolean useStream)
     {
         return useStream ?
                 f.createGenerator(ObjectWriteContext.empty(), new ByteArrayOutputStream())
                 : f.createGenerator(ObjectWriteContext.empty(), new StringWriter());
     }
 
-    protected void _writeSimple0(JsonGenerator g, String name)
+    private void _writeSimple0(JsonGenerator g, String name)
     {
         g.writeStartObject();
         g.writeNumberProperty(name, 1);
@@ -65,7 +67,7 @@ public class GeneratorDupHandlingTest
         g.close();
     }
 
-    protected void _writeSimple1(JsonGenerator g, String name)
+    private void _writeSimple1(JsonGenerator g, String name)
     {
         g.writeStartArray();
         g.writeNumber(3);

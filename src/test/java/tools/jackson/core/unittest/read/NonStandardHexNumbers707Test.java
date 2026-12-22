@@ -21,40 +21,23 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class NonStandardHexNumbers707Test extends JacksonCoreTestBase
 {
-    private final JsonFactory HEX_F = JsonFactory.builder()
+    private final static JsonFactory HEX_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS)
             .build();
 
-    private final JsonFactory HEX_AND_PLUS_F = JsonFactory.builder()
-            .enable(JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS)
+    private final static JsonFactory HEX_AND_PLUS_F = HEX_F.rebuild()
             .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
             .build();
 
     @Test
-    void unsignedHexLowercase() throws Exception {
-        _expectInt(HEX_F, "0xc0ffee", "0xc0ffee", 0xC0FFEE);
-    }
-
-    @Test
-    void unsignedHexUppercaseXAndDigits() throws Exception {
-        _expectInt(HEX_F, "0XC0FFEE", "0XC0FFEE", 0xC0FFEE);
-    }
-
-    @Test
-    void unsignedHexZero() throws Exception {
-        _expectInt(HEX_F, "0x0", "0x0", 0);
-    }
-
-    @Test
-    void unsignedHexWithLeadingZeros() throws Exception {
+    void simpleHexValues() throws Exception {
+        _expectInt(HEX_F, "0xc0ffee", 0xC0FFEE);
+        _expectInt(HEX_F, "0XC0FFEE", 0xC0FFEE);
+        _expectInt(HEX_F, "0x0", 0);
         // [core#707]: leading zeros are always permitted in hex digits, regardless
         // of ALLOW_LEADING_ZEROS_FOR_NUMBERS.
-        _expectInt(HEX_F, "0x007F", "0x007F", 0x7F);
-    }
-
-    @Test
-    void negativeHex() throws Exception {
-        _expectInt(HEX_F, "-0x10", "-0x10", -16);
+        _expectInt(HEX_F, "0x007F", 0x7F);
+        _expectInt(HEX_F, "-0x10", -16);
     }
 
     @Test
@@ -72,7 +55,7 @@ class NonStandardHexNumbers707Test extends JacksonCoreTestBase
 
     @Test
     void plusSignHexWithPlusFeature() throws Exception {
-        _expectInt(HEX_AND_PLUS_F, "+0xff", "+0xff", 0xFF);
+        _expectInt(HEX_AND_PLUS_F, "+0xff", 0xFF);
     }
 
     @Test
@@ -121,9 +104,8 @@ class NonStandardHexNumbers707Test extends JacksonCoreTestBase
     void hexRejectedWhenFeatureDisabled() throws Exception {
         // With the feature OFF, 0x... must still fail like in vanilla JSON,
         // and the error message must point at the feature to enable.
-        JsonFactory plainF = new JsonFactory();
         for (int mode : ALL_MODES) {
-            try (JsonParser p = createParser(plainF, mode, " 0xc0ffee ")) {
+            try (JsonParser p = createParser(mode, " 0xc0ffee ")) {
                 p.nextToken();
                 fail("Should not pass when ALLOW_HEXADECIMAL_NUMBERS is disabled");
             } catch (StreamReadException e) {
@@ -150,11 +132,7 @@ class NonStandardHexNumbers707Test extends JacksonCoreTestBase
         // Build a hex literal long enough to cross several TextBuffer segment
         // boundaries (default first segment is 500 chars; using 8000 digits to
         // ensure we definitely span at least one boundary on every backend).
-        StringBuilder sb = new StringBuilder("0x");
-        for (int i = 0; i < 8000; i++) {
-            sb.append('f');
-        }
-        final String hugeHex = sb.toString();
+        final String hugeHex = "0x" + "f".repeat(8000);
         JsonFactory cappedF = JsonFactory.builder()
                 .enable(JsonReadFeature.ALLOW_HEXADECIMAL_NUMBERS)
                 .streamReadConstraints(StreamReadConstraints.builder().maxNumberLength(100).build())
@@ -169,14 +147,14 @@ class NonStandardHexNumbers707Test extends JacksonCoreTestBase
         }
     }
 
-    private void _expectInt(JsonFactory factory, String literal, String expectedText, long expectedValue)
+    private void _expectInt(JsonFactory factory, String literal, long expectedValue)
             throws Exception
     {
         String input = " " + literal + " ";
         for (int mode : ALL_MODES) {
             try (JsonParser p = createParser(factory, mode, input)) {
                 assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                assertEquals(expectedText, p.getString(),
+                assertEquals(literal, p.getString(),
                         "getString() literal mismatch for " + literal + " (mode " + mode + ")");
                 assertEquals(expectedValue, p.getLongValue(),
                         "long value mismatch for " + literal + " (mode " + mode + ")");

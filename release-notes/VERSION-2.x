@@ -21,13 +21,21 @@ a pure JSON library.
  (reported by @Mengxi-Xu)
 #1846: `FilteringParserDelegate` drops property name with `INCLUDE_NON_NULL`
  (contributed by @ubeddulla)
+#1905: Stale `currentToken()` in `FilteringParserDelegate` for empty Array/Object
+ (contributed by @ubeddulla)
+#1911: `ByteArrayBuilder.release()` returns the overflow block to `BufferRecycler`,
+  so the first block is reallocated on every use
+ (reported, fix contributed by @franz1981)
+#1914: `TextBuffer` gives a smaller segment back to the `BufferRecycler` after
+  trimming trailing spaces
+ (reported, fix contributed by @franz1981)
 
-2.23.1 (not yet released)
+2.23.1 (12-Dec-2026)
 
 #1835: Don't merge symbol table that failed on hash collisions into root table
  (contributed by @ubeddulla)
 #1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
- [GHSA-qfgh-52x5-cx93]
+ [CVE-2026-142547]
  (contributed by @pjfanning)
 
 2.23.0 (07-Nov-2026)
@@ -145,10 +153,10 @@ a pure JSON library.
 
 No changes since 2.21
 
-2.21.10 (not yet released)
+2.21.10 (12-Dec-2026)
 
 #1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names
- [GHSA-qfgh-52x5-cx93]
+ [CVE-2026-142547]
  (contributed by @pjfanning)
 
 2.21.9 (24-Nov-2026)
@@ -353,6 +361,17 @@ No changes since 2.19.1
 #1421: Make `JsonReadContext` non-final
  (requested by Ilenia S)
  (fixed by @pjfanning)
+
+2.18.13 (12-Dec-2026)
+
+#1792: Validate final string length against `StreamReadConstraints.maxStringLength`
+  before writing string values through `JsonParser.getText(Writer)`
+ (reported by @Dongnyoung)
+ (fix by @Dongnyoung)
+#1794: `maxStringLength` not enforced by `getBinaryValue()` when decoding
+  Base64 directly from input
+ (reported by @ubeddulla)
+ (fix by @ubeddulla)
 
 2.18.12 (17-Oct-2026)
 

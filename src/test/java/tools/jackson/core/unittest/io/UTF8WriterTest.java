@@ -22,7 +22,7 @@ class UTF8WriterTest
     void simple() throws Exception
     {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        UTF8Writer w = new UTF8Writer(_ioContext(), out);
+        UTF8Writer w = new UTF8Writer(testIOContext(), out);
 
         String str = "AB\u00A0\u1AE9\uFFFC";
         char[] ch = str.toCharArray();
@@ -42,8 +42,6 @@ class UTF8WriterTest
         byte[] data = out.toByteArray();
         assertEquals(3*10, data.length);
         String act = utf8String(out);
-        assertEquals(15, act.length());
-
         assertEquals(3 * str.length(), act.length());
         assertEquals(str+str+str, act);
     }
@@ -52,7 +50,7 @@ class UTF8WriterTest
     void simpleAscii() throws Exception
     {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        UTF8Writer w = new UTF8Writer(_ioContext(), out);
+        UTF8Writer w = new UTF8Writer(testIOContext(), out);
 
         String str = "abcdefghijklmnopqrst\u00A0";
         char[] ch = str.toCharArray();
@@ -72,7 +70,7 @@ class UTF8WriterTest
     void flushAfterClose() throws Exception
     {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        UTF8Writer w = new UTF8Writer(_ioContext(), out);
+        UTF8Writer w = new UTF8Writer(testIOContext(), out);
 
         w.write('X');
         char[] ch = { 'Y' };
@@ -91,25 +89,15 @@ class UTF8WriterTest
     @Test
     void surrogatesOk() throws Exception
     {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        UTF8Writer w = new UTF8Writer(_ioContext(), out);
-
-        // First, valid case, char by char
-        w.write(0xD83D);
-        w.write(0xDE03);
-        w.close();
-        assertEquals(4, out.size());
         final byte[] EXP_SURROGATES = new byte[] { (byte) 0xF0, (byte) 0x9F,
                (byte) 0x98, (byte) 0x83 };
-        assertArrayEquals(EXP_SURROGATES, out.toByteArray());
-
+        // First, valid case, char by char
+        assertArrayEquals(EXP_SURROGATES, _write(w -> {
+            w.write(0xD83D);
+            w.write(0xDE03);
+        }));
         // and then as String
-        out = new ByteArrayOutputStream();
-        w = new UTF8Writer(_ioContext(), out);
-        w.write("\uD83D\uDE03");
-        w.close();
-        assertEquals(4, out.size());
-        assertArrayEquals(EXP_SURROGATES, out.toByteArray());
+        assertArrayEquals(EXP_SURROGATES, _write(w -> w.write("\uD83D\uDE03")));
     }
 
     // Surrogate pair split across two write() calls: first half must be
@@ -118,32 +106,25 @@ class UTF8WriterTest
     void surrogatesSplitAcrossWrites() throws Exception
     {
         final String text = "a\uD83D\uDE00b\uD800\uDC00c\uDBFF\uDFFF";
-        final byte[] exp = text.getBytes("UTF-8");
+        final byte[] exp = utf8Bytes(text);
         final char[] chars = text.toCharArray();
 
         for (int split = 1; split < chars.length; ++split) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            UTF8Writer w = new UTF8Writer(_ioContext(), out);
-            w.write(chars, 0, split);
-            w.write(chars, split, chars.length - split);
-            w.close();
-            assertArrayEquals(exp, out.toByteArray(), "char[], split="+split);
-
-            out = new ByteArrayOutputStream();
-            w = new UTF8Writer(_ioContext(), out);
-            w.write(text, 0, split);
-            w.write(text, split, chars.length - split);
-            w.close();
-            assertArrayEquals(exp, out.toByteArray(), "String, split="+split);
-
-            out = new ByteArrayOutputStream();
-            w = new UTF8Writer(_ioContext(), out);
-            w.write(chars, 0, split);
-            for (int i = split; i < chars.length; ++i) {
-                w.write(chars[i]);
-            }
-            w.close();
-            assertArrayEquals(exp, out.toByteArray(), "mixed, split="+split);
+            final int s = split;
+            assertArrayEquals(exp, _write(w -> {
+                w.write(chars, 0, s);
+                w.write(chars, s, chars.length - s);
+            }), "char[], split="+split);
+            assertArrayEquals(exp, _write(w -> {
+                w.write(text, 0, s);
+                w.write(text, s, chars.length - s);
+            }), "String, split="+split);
+            assertArrayEquals(exp, _write(w -> {
+                w.write(chars, 0, s);
+                for (int i = s; i < chars.length; ++i) {
+                    w.write(chars[i]);
+                }
+            }), "mixed, split="+split);
         }
     }
 
@@ -154,65 +135,23 @@ class UTF8WriterTest
         final String pairs = "\uD83D\uDE00\uD800\uDC00";
         // write buffer is 8000 bytes; flush happens when fewer than 4 bytes left
         for (int prefix = 7990; prefix <= 8010; ++prefix) {
-            StringBuilder sb = new StringBuilder(prefix + 4);
-            for (int i = 0; i < prefix; ++i) {
-                sb.append('x');
-            }
-            sb.append(pairs);
-            String text = sb.toString();
-
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            UTF8Writer w = new UTF8Writer(_ioContext(), out);
-            w.write(text);
-            w.close();
-            assertArrayEquals(text.getBytes("UTF-8"), out.toByteArray(), "prefix="+prefix);
-
-            out = new ByteArrayOutputStream();
-            w = new UTF8Writer(_ioContext(), out);
-            w.write(text.toCharArray());
-            w.close();
-            assertArrayEquals(text.getBytes("UTF-8"), out.toByteArray(), "char[], prefix="+prefix);
+            final String text = "x".repeat(prefix) + pairs;
+            final byte[] exp = utf8Bytes(text);
+            assertArrayEquals(exp, _write(w -> w.write(text)), "prefix="+prefix);
+            assertArrayEquals(exp, _write(w -> w.write(text.toCharArray())), "char[], prefix="+prefix);
         }
     }
 
-    @SuppressWarnings("resource")
     @Test
     void surrogatesFail() throws Exception
     {
-        ByteArrayOutputStream out;
-
-        out = new ByteArrayOutputStream();
-        try (UTF8Writer w = new UTF8Writer(_ioContext(), out)) {
-            w.write(0xDE03);
-            fail("should not pass");
-        } catch (IOException e) {
-            verifyException(e, "Unmatched second part");
-        }
-
-        out = new ByteArrayOutputStream();
-        try (UTF8Writer w = new UTF8Writer(_ioContext(), out)) {
+        _verifyWriteFail(w -> w.write(0xDE03), "Unmatched second part");
+        _verifyWriteFail(w -> {
             w.write(0xD83D);
             w.write('a');
-            fail("should not pass");
-        } catch (IOException e) {
-            verifyException(e, "Broken surrogate pair");
-        }
-
-        out = new ByteArrayOutputStream();
-        try (UTF8Writer w = new UTF8Writer(_ioContext(), out)) {
-            w.write("\uDE03");
-            fail("should not pass");
-        } catch (IOException e) {
-            verifyException(e, "Unmatched second part");
-        }
-
-        out = new ByteArrayOutputStream();
-        try (UTF8Writer w = new UTF8Writer(_ioContext(), out)) {
-            w.write("\uD83Da");
-            fail("should not pass");
-        } catch (IOException e) {
-            verifyException(e, "Broken surrogate pair");
-        }
+        }, "Broken surrogate pair");
+        _verifyWriteFail(w -> w.write("\uDE03"), "Unmatched second part");
+        _verifyWriteFail(w -> w.write("\uD83Da"), "Broken surrogate pair");
     }
 
     // For [core#1218]
@@ -234,16 +173,11 @@ class UTF8WriterTest
 
     // Failure to write out pending content must not prevent releasing of the
     // encoding buffer and closing of the underlying stream
+    // (for both checked and unchecked failures)
     @Test
     void releasesResourcesOnFailedClose() throws Exception
     {
         _verifyReleaseOnFailedClose(false);
-    }
-
-    // Same for unchecked failures
-    @Test
-    void releasesResourcesOnFailedCloseUnchecked() throws Exception
-    {
         _verifyReleaseOnFailedClose(true);
     }
 
@@ -311,7 +245,20 @@ class UTF8WriterTest
         public void close() { closed = true; }
     }
 
-    private IOContext _ioContext() {
-        return testIOContext();
+    interface WriteOp {
+        void write(UTF8Writer w) throws IOException;
+    }
+
+    // Applies given writes to a new UTF8Writer, closes it, returns bytes written
+    private byte[] _write(WriteOp op) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (UTF8Writer w = new UTF8Writer(testIOContext(), out)) {
+            op.write(w);
+        }
+        return out.toByteArray();
+    }
+
+    private void _verifyWriteFail(WriteOp op, String expMsg) {
+        verifyException(assertThrows(IOException.class, () -> _write(op)), expMsg);
     }
 }

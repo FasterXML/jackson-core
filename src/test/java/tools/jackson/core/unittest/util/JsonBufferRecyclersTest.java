@@ -1,8 +1,12 @@
 package tools.jackson.core.unittest.util;
 
 import java.io.StringWriter;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
@@ -21,41 +25,43 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 // (wrt simple reads/writes working without issues)
 class JsonBufferRecyclersTest extends JacksonCoreTestBase
 {
-    // // Parsers with RecyclerPools:
-
-    @Test
-    void parserWithThreadLocalPool() throws Exception {
-        _testParser(JsonRecyclerPools.threadLocalPool(), -1, -1);
+    static Stream<Arguments> pools() {
+        return Stream.of(
+                _pool("threadLocal", JsonRecyclerPools::threadLocalPool, null, -1, -1),
+                _pool("nonRecycling", JsonRecyclerPools::nonRecyclingPool, null, 0, 0),
+                _pool("concurrentDeque", JsonRecyclerPools::newConcurrentDequePool,
+                        JsonRecyclerPools.sharedConcurrentDequePool(), 0, 1),
+                _pool("bounded", () -> JsonRecyclerPools.newBoundedPool(5),
+                        JsonRecyclerPools.sharedBoundedPool(), 0, 1),
+                _pool("stripedArray", () -> JsonRecyclerPools.newStripedArrayPool(5),
+                        JsonRecyclerPools.sharedStripedArrayPool(), 0, 1),
+                // Platform threads use per-thread leave-in, not the shared slots
+                _pool("hybrid", () -> JsonRecyclerPools.newHybridPool(5),
+                        JsonRecyclerPools.sharedHybridPool(), 0, 0)
+        );
     }
 
-    @Test
-    void parserWithNopLocalPool() throws Exception {
-        _testParser(JsonRecyclerPools.nonRecyclingPool(), 0, 0);
+    // Expected pooled counts are for the new pool, before and after use
+    private static Arguments _pool(String name, Supplier<RecyclerPool<BufferRecycler>> newPool,
+            RecyclerPool<BufferRecycler> sharedPool, int expSizeBefore, int expSizeAfter) {
+        return Arguments.of(name, newPool, sharedPool, expSizeBefore, expSizeAfter);
     }
 
-    @Test
-    void parserWithDequeuPool() throws Exception {
-        _testParser(JsonRecyclerPools.newConcurrentDequePool(), 0, 1);
-        _testParser(JsonRecyclerPools.sharedConcurrentDequePool(), null, null);
-    }
-
-    @Test
-    void parserWithBoundedPool() throws Exception {
-        _testParser(JsonRecyclerPools.newBoundedPool(5), 0, 1);
-        _testParser(JsonRecyclerPools.sharedBoundedPool(), null, null);
-    }
-
-    @Test
-    void parserWithStripedArrayPool() throws Exception {
-        _testParser(JsonRecyclerPools.newStripedArrayPool(5), 0, 1);
-        _testParser(JsonRecyclerPools.sharedStripedArrayPool(), null, null);
-    }
-
-    // Platform threads use per-thread leave-in, not the shared slots
-    @Test
-    void parserWithHybridPool() throws Exception {
-        _testParser(JsonRecyclerPools.newHybridPool(5), 0, 0);
-        _testParser(JsonRecyclerPools.sharedHybridPool(), null, null);
+    // Each of parser, generator and copy gets a fresh pool, to check pooled counts
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("pools")
+    void readAndWriteWithPool(String name, Supplier<RecyclerPool<BufferRecycler>> newPool,
+            RecyclerPool<BufferRecycler> sharedPool, int expSizeBefore, int expSizeAfter)
+        throws Exception
+    {
+        _testParser(newPool.get(), expSizeBefore, expSizeAfter);
+        _testGenerator(newPool.get(), expSizeBefore, expSizeAfter);
+        _testCopy(newPool.get());
+        if (sharedPool != null) {
+            _testParser(sharedPool, null, null);
+            _testGenerator(sharedPool, null, null);
+            _testCopy(sharedPool);
+        }
     }
 
     private void _testParser(RecyclerPool<BufferRecycler> pool,
@@ -97,43 +103,6 @@ class JsonBufferRecyclersTest extends JacksonCoreTestBase
         }
     }
 
-    // // Generators with RecyclerPools:
-
-    @Test
-    void generatorWithThreadLocalPool() throws Exception {
-        _testGenerator(JsonRecyclerPools.threadLocalPool(), -1, -1);
-    }
-
-    @Test
-    void generatorWithNopLocalPool() throws Exception {
-        _testGenerator(JsonRecyclerPools.nonRecyclingPool(), 0, 0);
-    }
-
-    @Test
-    void generatorWithDequeuPool() throws Exception {
-        _testGenerator(JsonRecyclerPools.newConcurrentDequePool(), 0, 1);
-        _testGenerator(JsonRecyclerPools.sharedConcurrentDequePool(), null, null);
-    }
-
-    @Test
-    void generatorWithBoundedPool() throws Exception {
-        _testGenerator(JsonRecyclerPools.newBoundedPool(5), 0, 1);
-        _testGenerator(JsonRecyclerPools.sharedBoundedPool(), null, null);
-    }
-
-    @Test
-    void generatorWithStripedArrayPool() throws Exception {
-        _testGenerator(JsonRecyclerPools.newStripedArrayPool(5), 0, 1);
-        _testGenerator(JsonRecyclerPools.sharedStripedArrayPool(), null, null);
-    }
-
-    // Platform threads use per-thread leave-in, not the shared slots
-    @Test
-    void generatorWithHybridPool() throws Exception {
-        _testGenerator(JsonRecyclerPools.newHybridPool(5), 0, 0);
-        _testGenerator(JsonRecyclerPools.sharedHybridPool(), null, null);
-    }
-
     private void _testGenerator(RecyclerPool<BufferRecycler> pool,
             Integer expSizeBefore, Integer expSizeAfter) throws Exception
     {
@@ -167,42 +136,6 @@ class JsonBufferRecyclersTest extends JacksonCoreTestBase
 
         assertEquals("""
                 {"a":-42,"b":"barfoo"}""", w.toString());
-    }
-
-    // // Read-and-Write: Parser and Generator, overlapping usage
-
-    @Test
-    void copyWithThreadLocalPool() throws Exception {
-        _testCopy(JsonRecyclerPools.threadLocalPool());
-    }
-
-    @Test
-    void copyWithNopLocalPool() throws Exception {
-        _testCopy(JsonRecyclerPools.nonRecyclingPool());
-    }
-
-    @Test
-    void copyWithDequeuPool() throws Exception {
-        _testCopy(JsonRecyclerPools.newConcurrentDequePool());
-        _testCopy(JsonRecyclerPools.sharedConcurrentDequePool());
-    }
-
-    @Test
-    void copyWithBoundedPool() throws Exception {
-        _testCopy(JsonRecyclerPools.newBoundedPool(5));
-        _testCopy(JsonRecyclerPools.sharedBoundedPool());
-    }
-
-    @Test
-    void copyWithStripedArrayPool() throws Exception {
-        _testCopy(JsonRecyclerPools.newStripedArrayPool(5));
-        _testCopy(JsonRecyclerPools.sharedStripedArrayPool());
-    }
-
-    @Test
-    void copyWithHybridPool() throws Exception {
-        _testCopy(JsonRecyclerPools.newHybridPool(5));
-        _testCopy(JsonRecyclerPools.sharedHybridPool());
     }
 
     private void _testCopy(RecyclerPool<BufferRecycler> pool) throws Exception

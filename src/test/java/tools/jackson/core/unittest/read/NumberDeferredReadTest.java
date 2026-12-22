@@ -18,9 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class NumberDeferredReadTest
     extends JacksonCoreTestBase
 {
-    protected JsonFactory jsonFactory() {
-        return sharedStreamFactory();
-    }
+    // Default factory uses fast double parser; other one JDK
+    private final static JsonFactory[] FACTORIES = { JSON_FACTORY,
+            JsonFactory.builder().configure(StreamReadFeature.USE_FAST_DOUBLE_PARSER, false).build() };
 
     /*
     /**********************************************************************
@@ -30,18 +30,19 @@ class NumberDeferredReadTest
 
     // Int, long eagerly decoded, always
     @Test
-    void deferredInt() throws Exception
+    void deferredIntegral() throws Exception
     {
-        _testDeferredInt(MODE_INPUT_STREAM);
-        _testDeferredInt(MODE_INPUT_STREAM_THROTTLED);
-        _testDeferredInt(MODE_READER);
-        _testDeferredInt(MODE_DATA_INPUT);
+        for (int mode : ALL_MODES) {
+            _testDeferredInt(mode);
+            _testDeferredLong(mode);
+            _testDeferredBigInteger(mode);
+        }
     }
 
     private void _testDeferredInt(int mode) throws Exception
     {
         // trailing space to avoid problems with DataInput
-        try (JsonParser p = createParser(jsonFactory(), mode, " 12345 ")) {
+        try (JsonParser p = createParser(mode, " 12345 ")) {
             assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
             assertEquals(Integer.valueOf(12345), p.getNumberValueDeferred());
             assertEquals(NumberType.INT, p.getNumberType());
@@ -49,19 +50,10 @@ class NumberDeferredReadTest
         }
     }
 
-    @Test
-    void deferredLong() throws Exception
-    {
-        _testDeferredLong(MODE_INPUT_STREAM);
-        _testDeferredLong(MODE_INPUT_STREAM_THROTTLED);
-        _testDeferredLong(MODE_READER);
-        _testDeferredLong(MODE_DATA_INPUT);
-    }
-
     private void _testDeferredLong(int mode) throws Exception
     {
         final long value = 100L + Integer.MAX_VALUE;
-        try (JsonParser p = createParser(jsonFactory(), mode, " "+value+" ")) {
+        try (JsonParser p = createParser(mode, " "+value+" ")) {
             assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
             assertEquals(Long.valueOf(value), p.getNumberValueDeferred());
             assertEquals(NumberType.LONG, p.getNumberType());
@@ -69,19 +61,10 @@ class NumberDeferredReadTest
         }
     }
 
-    @Test
-    void deferredBigInteger() throws Exception
-    {
-        _testDeferredBigInteger(MODE_INPUT_STREAM);
-        _testDeferredBigInteger(MODE_INPUT_STREAM_THROTTLED);
-        _testDeferredBigInteger(MODE_READER);
-        _testDeferredBigInteger(MODE_DATA_INPUT);
-    }
-
     private void _testDeferredBigInteger(int mode) throws Exception
     {
         BigInteger value = BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.TEN);
-        try (JsonParser p = createParser(jsonFactory(), mode, " "+value+" ")) {
+        try (JsonParser p = createParser(mode, " "+value+" ")) {
             assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
             assertEquals(NumberType.BIG_INTEGER, p.getNumberType());
             Object nr = p.getNumberValueDeferred();
@@ -103,20 +86,16 @@ class NumberDeferredReadTest
     @Test
     void deferredFloatingPoint() throws Exception
     {
-        _testDeferredFloatingPoint(MODE_INPUT_STREAM);
-        _testDeferredFloatingPoint(MODE_INPUT_STREAM_THROTTLED);
-        _testDeferredFloatingPoint(MODE_READER);
-        _testDeferredFloatingPoint(MODE_DATA_INPUT);
+        for (int mode : ALL_MODES) {
+            _testDeferredFloatingPoint(mode);
+        }
     }
 
     // [core#1813]: deferred double must survive float access
     @Test
     void deferredDoubleAfterFloat1813() throws Exception
     {
-        for (boolean useFastParser : new boolean[] { false, true }) {
-            JsonFactory f = JsonFactory.builder()
-                    .configure(StreamReadFeature.USE_FAST_DOUBLE_PARSER, useFastParser)
-                    .build();
+        for (JsonFactory f : FACTORIES) {
             for (int mode : ALL_MODES) {
                 // second and third values round differently as float and double
                 for (String value : new String[] { "1.25", "1.199999988079071", "-2.5e-3" }) {
@@ -160,7 +139,7 @@ class NumberDeferredReadTest
     private void _testDeferredFloatingPoint(int mode) throws Exception
     {
         // Try with BigDecimal/Double/Float; work very similarly
-        try (JsonParser p = createParser(jsonFactory(), mode, " 0.25 ")) {
+        try (JsonParser p = createParser(mode, " 0.25 ")) {
             BigDecimal value = new BigDecimal("0.25");
             assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
 
@@ -176,7 +155,7 @@ class NumberDeferredReadTest
             assertEquals(NumberType.BIG_DECIMAL, p.getNumberType());
         }
 
-        try (JsonParser p = createParser(jsonFactory(), mode, " 0.25 ")) {
+        try (JsonParser p = createParser(mode, " 0.25 ")) {
             Double value = 0.25d;
             assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
 
@@ -190,7 +169,7 @@ class NumberDeferredReadTest
             assertEquals(NumberType.DOUBLE, p.getNumberType());
         }
 
-        try (JsonParser p = createParser(jsonFactory(), mode, " 0.25 ")) {
+        try (JsonParser p = createParser(mode, " 0.25 ")) {
             Float value = 0.25f;
             assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
 

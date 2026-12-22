@@ -1,16 +1,12 @@
 package tools.jackson.core.unittest.write;
 
-import java.io.*;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 
-import tools.jackson.core.JsonEncoding;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
-import tools.jackson.core.ObjectReadContext;
-import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.TokenStreamFactory;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.unittest.*;
@@ -27,7 +23,7 @@ class SerializedStringWriteTest
     final static String VALUE_WITH_QUOTES = "\"Value\"";
     final static String VALUE2 = _generateLongName(9000);
 
-    private final TokenStreamFactory JSON_F = newStreamFactory();
+    private final static TokenStreamFactory JSON_F = sharedStreamFactory();
 
     private final SerializedString quotedName = new SerializedString(NAME_WITH_QUOTES);
     private final SerializedString latin1Name = new SerializedString(NAME_WITH_LATIN1);
@@ -35,41 +31,23 @@ class SerializedStringWriteTest
     @Test
     void simpleNames() throws Exception
     {
-        // First using char-backed generator
-        StringWriter sw = new StringWriter();
-        JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        _writeSimple(gen);
-        gen.close();
-        String json = sw.toString();
-        _verifySimple(JSON_F.createParser(ObjectReadContext.empty(), json));
-
-        // then using UTF-8
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        gen = JSON_F.createGenerator(ObjectWriteContext.empty(), out, JsonEncoding.UTF8);
-        _writeSimple(gen);
-        gen.close();
-        byte[] jsonB = out.toByteArray();
-        _verifySimple(JSON_F.createParser(ObjectReadContext.empty(), jsonB));
+        for (boolean useBytes : new boolean[] { false, true }) {
+            String json = WriteTestHelper.write(JSON_F, useBytes, this::_writeSimple);
+            try (JsonParser p = createParser(JSON_F, useBytes ? MODE_INPUT_STREAM : MODE_READER, json)) {
+                _verifySimple(p);
+            }
+        }
     }
 
     @Test
     void simpleValues() throws Exception
     {
-        // First using char-backed generator
-        StringWriter sw = new StringWriter();
-        JsonGenerator gen = JSON_F.createGenerator(ObjectWriteContext.empty(), sw);
-        _writeSimpleValues(gen);
-        gen.close();
-        _verifySimpleValues(JSON_F.createParser(ObjectReadContext.empty(),
-                new StringReader(sw.toString())));
-
-        // then using UTF-8
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        gen = JSON_F.createGenerator(ObjectWriteContext.empty(), out, JsonEncoding.UTF8);
-        _writeSimpleValues(gen);
-        gen.close();
-        _verifySimpleValues(JSON_F.createParser(ObjectReadContext.empty(),
-                new ByteArrayInputStream(out.toByteArray())));
+        for (boolean useBytes : new boolean[] { false, true }) {
+            String json = WriteTestHelper.write(JSON_F, useBytes, this::_writeSimpleValues);
+            try (JsonParser p = createParser(JSON_F, useBytes ? MODE_INPUT_STREAM : MODE_READER, json)) {
+                _verifySimpleValues(p);
+            }
+        }
     }
 
     /*
@@ -78,7 +56,7 @@ class SerializedStringWriteTest
     /**********************************************************
      */
 
-    private void _writeSimple(JsonGenerator gen) throws Exception
+    private void _writeSimple(JsonGenerator gen)
     {
         // Let's just write array of 2 objects
         gen.writeStartArray();
@@ -100,7 +78,7 @@ class SerializedStringWriteTest
         gen.writeEndArray();
     }
 
-    private void _writeSimpleValues(JsonGenerator gen) throws Exception
+    private void _writeSimpleValues(JsonGenerator gen)
     {
         // Let's just write an array of 2 objects
         gen.writeStartArray();

@@ -34,13 +34,26 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     private static final String DOC = a2q(
             "{'a':'x','b':123,'c':true,'d':null,'e':[7],'f':{'g':2},'zz':5}");
 
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static JsonFactory TRAILING_COMMA_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
+            .build();
+
+    private final static JsonFactory NON_STD_NAMES_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
+            .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
+            .build();
+
+    private final static JsonFactory NON_STD_NUMBERS_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
+            .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
+            .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
+            .build();
 
     private PropertyNameMatcher matcher() {
         List<Named> names = Arrays.asList(
                 Named.fromString("a"), Named.fromString("b"), Named.fromString("c"),
                 Named.fromString("d"), Named.fromString("e"), Named.fromString("f"));
-        return JSON_F.constructNameMatcher(names, true);
+        return JSON_FACTORY.constructNameMatcher(names, true);
     }
 
     @Test
@@ -48,7 +61,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     {
         for (int mode : ALL_MODES) {
             PropertyNameMatcher m = matcher();
-            try (JsonParser p = createParser(JSON_F, mode, DOC)) {
+            try (JsonParser p = createParser(JSON_FACTORY, mode, DOC)) {
                 assertToken(JsonToken.START_OBJECT, p.nextToken());
 
                 assertEquals(0, p.nextNameMatchAndToken(m));
@@ -95,8 +108,8 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
         for (int mode : ALL_MODES) {
             PropertyNameMatcher m1 = matcher();
             PropertyNameMatcher m2 = matcher();
-            try (JsonParser fused = createParser(JSON_F, mode, DOC);
-                    JsonParser twoCall = createParser(JSON_F, mode, DOC)) {
+            try (JsonParser fused = createParser(JSON_FACTORY, mode, DOC);
+                    JsonParser twoCall = createParser(JSON_FACTORY, mode, DOC)) {
                 fused.nextToken();
                 twoCall.nextToken();
                 // bound iteration so a regression fails instead of looping forever
@@ -128,7 +141,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     @Test
     void fusedEquivalentForVariedNamesAndValues() throws Exception
     {
-        List<String> trace = _assertEquivalent(JSON_F, a2q(
+        List<String> trace = _assertEquivalent(JSON_FACTORY, a2q(
                 "{'longPropertyName_abcdefghij':'long',"
                 +"'näme':-12,"
                 +"'日本':1.5e10,"
@@ -150,45 +163,34 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     void fusedEquivalentForLongDoc() throws Exception
     {
         StringBuilder sb = new StringBuilder("{");
-        for (int i = 0; i < 1000; ++i) {
+        // 10-Dec-2026, tatu: Reduced from 1000 for faster test runs
+        for (int i = 0; i < 300; ++i) {
             if (i > 0) {
                 sb.append(',');
             }
             sb.append(a2q("'longPropertyName_abcdefghij':'value "+i+"',"
                     +"'n"+i+"':"+i+",'a':["+i+"],'näme':{'b':-"+i+".5}"));
         }
-        _assertEquivalent(JSON_F, sb.append('}').toString());
+        _assertEquivalent(JSON_FACTORY, sb.append('}').toString());
     }
 
     @Test
     void fusedEquivalentWithTrailingCommas() throws Exception
     {
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
-                .build();
-        _assertEquivalent(f, a2q("{'a':1,'b':[1,2,],'f':{'g':2,},'e':{},}"));
-        _assertEquivalent(f, a2q("{'zz':1,}"));
+        _assertEquivalent(TRAILING_COMMA_F, a2q("{'a':1,'b':[1,2,],'f':{'g':2,},'e':{},}"));
+        _assertEquivalent(TRAILING_COMMA_F, a2q("{'zz':1,}"));
     }
 
     @Test
     void fusedEquivalentWithNonStandardNames() throws Exception
     {
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
-                .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
-                .build();
-        _assertEquivalent(f, "{a:1,'b':'x',zz:2,ab:[1],'c':true,d:{e:null}}");
+        _assertEquivalent(NON_STD_NAMES_F, "{a:1,'b':'x',zz:2,ab:[1],'c':true,d:{e:null}}");
     }
 
     @Test
     void fusedEquivalentWithNonStandardNumbers() throws Exception
     {
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS)
-                .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
-                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
-                .build();
-        _assertEquivalent(f, a2q("{'a':+1,'b':.5,'zz':+2.5,'c':NaN,'d':-Infinity}"));
+        _assertEquivalent(NON_STD_NUMBERS_F, a2q("{'a':+1,'b':.5,'zz':+2.5,'c':NaN,'d':-Infinity}"));
     }
 
     // Failures while decoding the value after a (matched or unknown) name
@@ -201,7 +203,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
                 "{'a':1 'b':2}", "{'a' 1}", "{'a':1,}", "{'b':'unterminated"
         };
         for (String doc : docs) {
-            List<String> trace = _assertEquivalent(JSON_F, a2q(doc));
+            List<String> trace = _assertEquivalent(JSON_FACTORY, a2q(doc));
             assertTrue(trace.get(trace.size()-1).startsWith("error:"),
                     "Expected failure for "+doc+", got: "+trace);
         }
@@ -218,7 +220,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
             try (JsonParser p = createParser(f, mode, doc)) {
                 twoCall = _trace(p, false);
             }
-            assertEquals(twoCall, fused, "Mode "+mode+", doc: "+doc);
+            assertEquals(twoCall, fused, () -> "Mode "+mode+", doc: "+doc);
             result = fused;
         }
         return result;
@@ -228,7 +230,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     private List<String> _trace(JsonParser p, boolean fused)
     {
         List<String> events = new ArrayList<>();
-        PropertyNameMatcher m = JSON_F.constructNameMatcher(Arrays.asList(
+        PropertyNameMatcher m = JSON_FACTORY.constructNameMatcher(Arrays.asList(
                 Named.fromString("a"), Named.fromString("b"), Named.fromString("ab"),
                 Named.fromString("longPropertyName_abcdefghij"),
                 Named.fromString("näme"), Named.fromString("日本")),
@@ -299,7 +301,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     {
         for (int mode : ALL_MODES) {
             PropertyNameMatcher m = matcher();
-            try (JsonParser p = new JsonParserDelegate(createParser(JSON_F, mode, DOC))) {
+            try (JsonParser p = new JsonParserDelegate(createParser(JSON_FACTORY, mode, DOC))) {
                 assertToken(JsonToken.START_OBJECT, p.nextToken());
 
                 assertEquals(0, p.nextNameMatchAndToken(m));
@@ -320,7 +322,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     {
         for (int mode : ALL_MODES) {
             PropertyNameMatcher m = matcher();
-            try (JsonParser p = new RenamingDelegate(createParser(JSON_F, mode,
+            try (JsonParser p = new RenamingDelegate(createParser(JSON_FACTORY, mode,
                     a2q("{'legacy':'x','b':123}")))) {
                 assertToken(JsonToken.START_OBJECT, p.nextToken());
 
@@ -362,8 +364,8 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     void fusedMatchViaParserSequence() throws Exception
     {
         PropertyNameMatcher m = matcher();
-        JsonParser p1 = JSON_F.createParser(ObjectReadContext.empty(), a2q("{'a':'x'}"));
-        JsonParser p2 = JSON_F.createParser(ObjectReadContext.empty(), a2q("{'b':123}"));
+        JsonParser p1 = JSON_FACTORY.createParser(ObjectReadContext.empty(), a2q("{'a':'x'}"));
+        JsonParser p2 = JSON_FACTORY.createParser(ObjectReadContext.empty(), a2q("{'b':123}"));
         try (JsonParser p = JsonParserSequence.createFlattened(false, p1, p2)) {
             assertToken(JsonToken.START_OBJECT, p.nextToken());
 
@@ -389,7 +391,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     void fusedMatchViaFilteringDelegate() throws Exception
     {
         PropertyNameMatcher m = matcher();
-        JsonParser p0 = JSON_F.createParser(ObjectReadContext.empty(),
+        JsonParser p0 = JSON_FACTORY.createParser(ObjectReadContext.empty(),
                 a2q("{'skip':1,'ob':{'a':'x','b':123}}"));
         try (JsonParser p = new FilteringParserDelegate(p0,
                 new JsonPointerBasedFilter("/ob"),
@@ -417,7 +419,7 @@ class NextNameMatchAndTokenTest extends JacksonCoreTestBase
     {
         PropertyNameMatcher m = matcher();
         final byte[] doc = utf8Bytes(a2q("{'b':1234}"));
-        try (JsonParser p = JSON_F.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
+        try (JsonParser p = JSON_FACTORY.createNonBlockingByteArrayParser(ObjectReadContext.empty())) {
             ByteArrayFeeder feeder = (ByteArrayFeeder) p.nonBlockingInputFeeder();
             // just `{"b":`, that is, name but no value yet
             feeder.feedInput(doc, 0, 5);

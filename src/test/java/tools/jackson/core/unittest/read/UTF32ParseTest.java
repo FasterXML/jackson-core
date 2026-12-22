@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 // Tests from [jackson-core#382]
 class UTF32ParseTest extends JacksonCoreTestBase
 {
-    private final JsonFactory FACTORY = newStreamFactory();
+    private final static JsonFactory FACTORY = JSON_FACTORY;
 
     @Test
     void simpleEOFs() throws Exception

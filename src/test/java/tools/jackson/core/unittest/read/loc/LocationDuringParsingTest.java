@@ -1,117 +1,88 @@
 package tools.jackson.core.unittest.read.loc;
 
-import java.util.Arrays;
-import java.util.List;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
 import tools.jackson.core.TokenStreamLocation;
-import tools.jackson.core.unittest.*;
+import tools.jackson.core.unittest.JacksonCoreTestBase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * Set of tests that checks getCurrentLocation() and getTokenLocation() are as expected during
- * parsing.
+ * Set of tests that checks currentLocation() and currentTokenLocation() are as expected
+ * during parsing, for both byte- and char-based input.
  */
-class LocationDuringReaderParsingTest
-    extends JacksonCoreTestBase
+class LocationDuringParsingTest extends JacksonCoreTestBase
 {
     @Test
-    void locationAtEndOfParse() throws Exception
+    void locationsDuringParsing() throws Exception
     {
-        for (LocationTestCase test : LocationTestCase.values()) {
-            //System.out.println(test.name());
-            locationAtEndOfParse(test);
+        for (int mode : ALL_STREAMING_MODES) {
+            for (LocationTestCase test : LocationTestCase.values()) {
+                _testLocations(mode, test);
+            }
         }
     }
 
+    // for [core#455]
     @Test
-    void initialLocation() throws Exception
+    void eofLocation() throws Exception
     {
-        for (LocationTestCase test : LocationTestCase.values()) {
-            //System.out.println(test.name());
-            initialLocation(test);
+        for (int mode : ALL_STREAMING_MODES) {
+            final String desc = "mode " + mode;
+            try (JsonParser p = createParser(mode, "42")) {
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(42, p.getIntValue());
+                _assertLocation(desc, _isByteMode(mode), p.currentLocation(), at(1, 3, 2));
+                assertNull(p.nextToken());
+                _assertLocation(desc, _isByteMode(mode), p.currentLocation(), at(1, 3, 2));
+            }
         }
     }
 
-    @Test
-    void tokenLocations() throws Exception
+    private void _testLocations(int mode, LocationTestCase test) throws Exception
     {
-        for (LocationTestCase test : LocationTestCase.values()) {
-            //System.out.println(test.name());
-            tokenLocations(test);
+        final boolean bytes = _isByteMode(mode);
+        final String desc = test + " (mode " + mode + ")";
+        try (JsonParser p = createParser(mode, test.json)) {
+            _assertLocation(desc, bytes, p.currentLocation(), at(1, 1, 0));
+            int i = 0;
+            while (p.nextToken() != null) {
+                _assertLocation(desc, bytes, p.currentTokenLocation(), test.locations[i++]);
+            }
+            // last LocData is end of input
+            assertEquals(test.locations.length, i + 1, desc);
+            _assertLocation(desc, bytes, p.currentLocation(), test.locations[i]);
+            assertNull(p.nextToken());
+            _assertLocation(desc, bytes, p.currentLocation(), test.locations[i]);
         }
     }
 
-    private void locationAtEndOfParse(LocationTestCase test) throws Exception
-    {
-        JsonParser p = createParserUsingReader(test.json);
-        while (p.nextToken() != null) {
-            p.nextToken();
-        }
-        assertCurrentLocation(p, test.getFinalLocation());
-        p.close();
+    private static boolean _isByteMode(int mode) {
+        return (mode == MODE_INPUT_STREAM) || (mode == MODE_INPUT_STREAM_THROTTLED);
     }
 
-    private void initialLocation(LocationTestCase test) throws Exception
+    private void _assertLocation(String desc, boolean bytes, TokenStreamLocation loc, LocData exp)
     {
-        JsonParser p = createParserUsingReader(test.json);
-        TokenStreamLocation loc = p.currentLocation();
-        p.close();
-
-        assertLocation(loc, at(1, 1, 0));
+        String expected = String.format("(%d, %d, %d)", exp.line,
+                bytes ? exp.byteColumn : exp.column, bytes ? exp.byteOffset : exp.offset);
+        String actual = String.format("(%d, %d, %d)", loc.getLineNr(), loc.getColumnNr(),
+                bytes ? loc.getByteOffset() : loc.getCharOffset());
+        assertEquals(expected, actual, desc);
+        assertEquals(-1L, bytes ? loc.getCharOffset() : loc.getByteOffset(), desc);
     }
 
-    private void tokenLocations(LocationTestCase test) throws Exception
-    {
-        JsonParser p = createParserUsingReader(test.json);
-        int i = 0;
-        while (p.nextToken() != null) {
-            assertTokenLocation(p, test.locations.get(i));
-            i++;
-        }
-        assertEquals(test.locations.size(), i + 1); // last LocData is end of stream
-        p.close();
+    record LocData(long line, long column, long offset, long byteColumn, long byteOffset) { }
+
+    static LocData at(long line, long column, long offset) {
+        return new LocData(line, column, offset, column, offset);
     }
 
-    private void assertCurrentLocation(JsonParser p, LocData loc)
-    {
-        assertLocation(p.currentLocation(), loc);
-    }
-
-    private void assertTokenLocation(JsonParser p, LocData loc)
-    {
-        assertLocation(p.currentTokenLocation(), loc);
-    }
-
-    private void assertLocation(TokenStreamLocation pLoc, LocData loc)
-    {
-        String expected = String.format("(%d, %d, %d)",
-                loc.lineNumber, loc.columnNumber, loc.offset);
-        String actual = String.format("(%d, %d, %d)", pLoc.getLineNr(), pLoc.getColumnNr(),
-                pLoc.getByteOffset() == -1 ? pLoc.getCharOffset() : pLoc.getByteOffset());
-        assertEquals(expected, actual);
-    }
-
-    static class LocData
-    {
-        long lineNumber;
-        long columnNumber;
-        long offset;
-
-        LocData(long lineNumber, long columnNumber, long offset)
-        {
-            this.lineNumber = lineNumber;
-            this.columnNumber = columnNumber;
-            this.offset = offset;
-        }
-    }
-
-    static LocData at(long lineNumber, long columnNumber, long offset)
-    {
-        return new LocData(lineNumber, columnNumber, offset);
+    // For content with multi-byte UTF-8 characters, byte input differs from char input
+    static LocData at(long line, long column, long offset, long byteColumn, long byteOffset) {
+        return new LocData(line, column, offset, byteColumn, byteOffset);
     }
 
     /**
@@ -126,12 +97,15 @@ class LocationDuringReaderParsingTest
 
         SIMPLE_VALUE_WITH_MULTIBYTE_CHARS("\"Правда\"",
                 at(1, 1, 0),
-                at(1, 9, 8)
+                // bytes: one for each ", two for each Cyrillic char
+                at(1, 9, 8, 15, 14)
         ),
 
-        SIMPLE_VALUE_INCLUDING_SURROGATE_PAIR_CHARS("\"a П \uD83D\uDE01\"",
+        SIMPLE_VALUE_INCLUDING_SURROGATE_PAIR_CHARS("\"a П 😁\"",
                 at(1, 1, 0),
-                at(1, 9, 8) // reader counts surrogate pairs as two chars
+                // chars: surrogate pair counts as two chars;
+                // bytes: one for each ", a and space; two for Cyrillic char, four for emoji
+                at(1, 9, 8, 12, 11)
         ),
 
         ARRAY_IN_ONE_LINE("[\"hello\",42,true]",
@@ -211,17 +185,12 @@ class LocationDuringReaderParsingTest
         ;
 
         final String json;
-        final List<LocData> locations;
+        final LocData[] locations;
 
         LocationTestCase(String json, LocData... locations)
         {
             this.json = json;
-            this.locations = Arrays.asList(locations);
-        }
-
-        LocData getFinalLocation()
-        {
-            return locations.get(locations.size() - 1);
+            this.locations = locations;
         }
     }
 }

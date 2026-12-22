@@ -1,7 +1,5 @@
 package tools.jackson.core.unittest.json.async;
 
-import java.io.ByteArrayOutputStream;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.exc.StreamReadException;
@@ -18,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class AsyncHexEscapeNonAscii1787Test extends AsyncTestBase
 {
-    private final JsonFactory F = newStreamFactory();
+    private final static JsonFactory F = new JsonFactory();
 
     private final static int[] READ_SIZES = new int[] { 1, 2, 3, 5, 99, 1000 };
 
@@ -49,17 +47,10 @@ class AsyncHexEscapeNonAscii1787Test extends AsyncTestBase
 
     private void _testBrokenBytes(int[] badBytes, String suffix, String expCharDesc) throws Exception
     {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        bytes.write(_jsonDoc("[\"\\u"));
-        for (int b : badBytes) {
-            bytes.write(b);
-        }
-        bytes.write(_jsonDoc(suffix));
-        final byte[] data = bytes.toByteArray();
+        final byte[] data = utf8Bytes("[\"\\u", badBytes, suffix);
         for (int readSize : READ_SIZES) {
-            for (boolean byteBuffer : new boolean[] { false, true }) {
-                try (AsyncReaderWrapper p = byteBuffer ? asyncForByteBuffer(F, readSize, data, 0)
-                        : asyncForBytes(F, readSize, data, 0)) {
+            for (AsyncInput in : AsyncInput.values()) {
+                try (AsyncReaderWrapper p = in.wrap(F, readSize, data)) {
                     while (p.nextToken() != null) {
                         p.currentText();
                     }
@@ -75,11 +66,9 @@ class AsyncHexEscapeNonAscii1787Test extends AsyncTestBase
     private void _testBroken(String escape, String expCharDesc) throws Exception
     {
         for (int readSize : READ_SIZES) {
-            for (boolean byteBuffer : new boolean[] { false, true }) {
+            for (AsyncInput in : AsyncInput.values()) {
                 for (String doc : new String[] { "[\"" + escape + "\"]", "{\"" + escape + "\":1}" }) {
-                    byte[] data = _jsonDoc(doc);
-                    try (AsyncReaderWrapper p = byteBuffer ? asyncForByteBuffer(F, readSize, data, 0)
-                            : asyncForBytes(F, readSize, data, 0)) {
+                    try (AsyncReaderWrapper p = in.wrap(F, readSize, _jsonDoc(doc))) {
                         while (p.nextToken() != null) {
                             p.currentText();
                         }

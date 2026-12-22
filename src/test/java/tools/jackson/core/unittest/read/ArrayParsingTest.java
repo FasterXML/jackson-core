@@ -18,181 +18,126 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ArrayParsingTest
     extends JacksonCoreTestBase
 {
+    private final static JsonFactory MISSING_VALUES_F = JsonFactory.builder()
+            .enable(JsonReadFeature.ALLOW_MISSING_VALUES).build();
+
     @Test
     void testValidEmpty() throws Exception
     {
-        final String DOC = "[   \n  ]";
-
-        JsonParser p = createParserUsingStream(DOC, "UTF-8");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        assertNull(p.nextToken());
-        p.close();
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, "[   \n  ]")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+                assertNull(p.nextToken());
+            }
+        }
     }
 
     @Test
     void testInvalidEmptyMissingClose() throws Exception
     {
-        final String DOC = "[ ";
-
-        JsonParser p = createParserUsingStream(DOC, "UTF-8");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-
-        try {
-            p.nextToken();
-            fail("Expected a parsing error for missing array close marker");
-        } catch (StreamReadException jex) {
-            verifyException(jex, "expected close marker for ARRAY");
-        }
-        p.close();
+        _testInvalid("[ ", "expected close marker for ARRAY");
     }
 
     @Test
     void testInvalidMissingFieldName() throws Exception
     {
-        final String DOC = "[  : 3 ] ";
-
-        JsonParser p = createParserUsingStream(DOC, "UTF-8");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-
-        try {
-            p.nextToken();
-            fail("Expected a parsing error for odd character");
-        } catch (StreamReadException jex) {
-            verifyException(jex, "Unexpected character");
-        }
-        p.close();
+        _testInvalid("[  : 3 ] ", "Unexpected character");
     }
 
     @Test
     void testInvalidExtraComma() throws Exception
     {
-        final String DOC = "[ 24, ] ";
-
-        JsonParser p = createParserUsingStream(DOC, "UTF-8");
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-        assertEquals(24, p.getIntValue());
-
-        try {
-            p.nextToken();
-            fail("Expected a parsing error for missing array close marker");
-        } catch (StreamReadException jex) {
-            verifyException(jex, "expected a value");
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, "[ 24, ] ")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(24, p.getIntValue());
+                StreamReadException e = assertThrows(StreamReadException.class, p::nextToken);
+                // (message differs between parsers)
+                verifyException(e, "expected a value", "expected a valid value");
+            }
         }
-        p.close();
+    }
+
+    private void _testInvalid(String doc, String expMsg) throws Exception
+    {
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, doc)) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                StreamReadException e = assertThrows(StreamReadException.class, p::nextToken);
+                verifyException(e, expMsg);
+            }
+        }
     }
 
     /**
      * Tests the missing value as 'null' in an array
      * This needs enabling of the Feature.ALLOW_MISSING_VALUES in JsonParser
-     * This tests both Stream based parsing and the Reader based parsing
-     * @throws Exception
      */
     @Test
     void testMissingValueAsNullByEnablingFeature() throws Exception
     {
-    	_testMissingValueByEnablingFeature(true);
-    	_testMissingValueByEnablingFeature(false);
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(MISSING_VALUES_F, mode, "[ \"a\",,,,\"abc\", ] ")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals("a", p.getValueAsString());
+
+                assertToken(JsonToken.VALUE_NULL, p.nextToken());
+                assertToken(JsonToken.VALUE_NULL, p.nextToken());
+                assertToken(JsonToken.VALUE_NULL, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertToken(JsonToken.VALUE_NULL, p.nextToken());
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+                assertNull(p.nextToken());
+            }
+
+            // And another take
+            try (JsonParser p = createParser(MISSING_VALUES_F, mode, "[,] ")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_NULL, p.nextToken());
+                assertToken(JsonToken.VALUE_NULL, p.nextToken());
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+                assertNull(p.nextToken());
+            }
+        }
     }
 
     /**
      * Tests the missing value in an array by not enabling
      * the Feature.ALLOW_MISSING_VALUES
-     * @throws Exception
      */
     @Test
     void testMissingValueAsNullByNotEnablingFeature() throws Exception
     {
-    	_testMissingValueNotEnablingFeature(true);
-    	_testMissingValueNotEnablingFeature(false);
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(mode, "[ \"a\",,\"abc\"] ")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals("a", p.getValueAsString());
+                StreamReadException e = assertThrows(StreamReadException.class, p::nextToken);
+                verifyException(e, "expected a valid value", "expected a value");
+            }
+        }
     }
 
     /**
      * Tests the not missing any value in an array by enabling the
      * Feature.ALLOW_MISSING_VALUES in JsonParser
-     * This tests both Stream based parsing and the Reader based parsing for not missing any value
-     * @throws Exception
      */
     @Test
     void testNotMissingValueByEnablingFeature() throws Exception
     {
-        _testNotMissingValueByEnablingFeature(true);
-        _testNotMissingValueByEnablingFeature(false);
-    }
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(MISSING_VALUES_F, mode, "[ \"a\",\"abc\"] ")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals("a", p.getValueAsString());
 
-    private void _testMissingValueByEnablingFeature(boolean useStream) throws Exception {
-        String DOC = "[ \"a\",,,,\"abc\", ] ";
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_MISSING_VALUES).build();
-
-        JsonParser p = useStream ? createParserUsingStream(f, DOC, "UTF-8")
-                : createParserUsingReader(f, DOC);
-
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertEquals("a", p.getValueAsString());
-
-        assertToken(JsonToken.VALUE_NULL, p.nextToken());
-        assertToken(JsonToken.VALUE_NULL, p.nextToken());
-        assertToken(JsonToken.VALUE_NULL, p.nextToken());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertToken(JsonToken.VALUE_NULL, p.nextToken());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        assertNull(p.nextToken());
-
-        p.close();
-
-        // And another take
-        DOC = "[,] ";
-        p = useStream ? createParserUsingStream(f, DOC, "UTF-8")
-                : createParserUsingReader(f, DOC);
-
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_NULL, p.nextToken());
-        assertToken(JsonToken.VALUE_NULL, p.nextToken());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-        assertNull(p.nextToken());
-
-        p.close();
-    }
-
-    private void _testMissingValueNotEnablingFeature(boolean useStream) throws Exception {
-    	final String DOC = "[ \"a\",,\"abc\"] ";
-
-    	JsonFactory f = new JsonFactory();
-
-        JsonParser p = useStream ? createParserUsingStream(f, DOC, "UTF-8")
-   			          : createParserUsingReader(f, DOC);
-
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertEquals("a", p.getValueAsString());
-        try {
-	        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-	        fail("Expecting exception here");
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertToken(JsonToken.END_ARRAY, p.nextToken());
+            }
         }
-        catch (StreamReadException ex){
-        	verifyException(ex, "expected a valid value", "expected a value");
-        }
-        p.close();
-    }
-
-    private void _testNotMissingValueByEnablingFeature(boolean useStream) throws Exception {
-        final String DOC = "[ \"a\",\"abc\"] ";
-
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonReadFeature.ALLOW_MISSING_VALUES).build();
-        JsonParser p = useStream ? createParserUsingStream(f, DOC, "UTF-8")
-                : createParserUsingReader(f, DOC);
-
-        assertToken(JsonToken.START_ARRAY, p.nextToken());
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertEquals("a", p.getValueAsString());
-
-        assertToken(JsonToken.VALUE_STRING, p.nextToken());
-        assertToken(JsonToken.END_ARRAY, p.nextToken());
-
-        p.close();
     }
 }

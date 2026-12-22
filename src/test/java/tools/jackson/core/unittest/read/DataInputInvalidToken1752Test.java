@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class DataInputInvalidToken1752Test
     extends JacksonCoreTestBase
 {
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static JsonFactory JSON_F = JSON_FACTORY;
 
     @Test
     void invalidTokenPreservesReadFailure() throws Exception
@@ -44,25 +44,14 @@ class DataInputInvalidToken1752Test
     void base64PreservesReadFailure() throws Exception
     {
         final IOException failure = new IOException("test-induced read failure");
-        try (JsonParser p = createParserForDataInput(JSON_F,
-                new DataInputStream(_failAfter("\"AQID", failure)))) {
-            assertToken(JsonToken.VALUE_STRING, p.nextToken());
-            JacksonIOException e = assertThrows(JacksonIOException.class,
-                    () -> p.getBinaryValue());
-            assertSame(failure, e.getCause());
-        }
-    }
-
-    @Test
-    void readBinaryPreservesReadFailure() throws Exception
-    {
-        final IOException failure = new IOException("test-induced read failure");
-        try (JsonParser p = createParserForDataInput(JSON_F,
-                new DataInputStream(_failAfter("\"AQID", failure)))) {
-            assertToken(JsonToken.VALUE_STRING, p.nextToken());
-            JacksonIOException e = assertThrows(JacksonIOException.class,
-                    () -> p.readBinaryValue(new ByteArrayOutputStream()));
-            assertSame(failure, e.getCause());
+        for (boolean streaming : new boolean[] { false, true }) {
+            try (JsonParser p = createParserForDataInput(JSON_F,
+                    new DataInputStream(_failAfter("\"AQID", failure)))) {
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                JacksonIOException e = assertThrows(JacksonIOException.class,
+                        () -> _readBinary(p, streaming));
+                assertSame(failure, e.getCause());
+            }
         }
     }
 
@@ -70,11 +59,6 @@ class DataInputInvalidToken1752Test
     void keywordPreservesReadFailure() throws Exception
     {
         _testReadFailure(_failAfter("tr", new IOException("test-induced read failure")));
-    }
-
-    @Test
-    void truncatedUtf8PreservesReadFailure() throws Exception
-    {
         // lead byte of 2-byte char after keyword, then failure instead of continuation byte
         _testReadFailure(_failAfter("true", new IOException("test-induced read failure"),
                 (byte) 0xC3));
@@ -84,22 +68,21 @@ class DataInputInvalidToken1752Test
     void base64TruncatedAtEOF() throws Exception
     {
         for (int mode : ALL_BINARY_MODES) {
-            try (JsonParser p = createParser(JSON_F, mode, utf8Bytes("\"AQID"))) {
-                assertToken(JsonToken.VALUE_STRING, p.nextToken());
-                assertThrows(UnexpectedEndOfInputException.class, () -> p.getBinaryValue());
+            for (boolean streaming : new boolean[] { false, true }) {
+                try (JsonParser p = createParser(JSON_F, mode, utf8Bytes("\"AQID"))) {
+                    assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                    assertThrows(UnexpectedEndOfInputException.class, () -> _readBinary(p, streaming));
+                }
             }
         }
     }
 
-    @Test
-    void readBinaryTruncatedAtEOF() throws Exception
-    {
-        for (int mode : ALL_BINARY_MODES) {
-            try (JsonParser p = createParser(JSON_F, mode, utf8Bytes("\"AQID"))) {
-                assertToken(JsonToken.VALUE_STRING, p.nextToken());
-                assertThrows(UnexpectedEndOfInputException.class,
-                        () -> p.readBinaryValue(new ByteArrayOutputStream()));
-            }
+    // Either `getBinaryValue()` or `readBinaryValue()`
+    private void _readBinary(JsonParser p, boolean streaming) {
+        if (streaming) {
+            p.readBinaryValue(new ByteArrayOutputStream());
+        } else {
+            p.getBinaryValue();
         }
     }
 

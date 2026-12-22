@@ -11,12 +11,7 @@ import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.util.JsonRecyclerPools;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Set of basic unit tests for verifying that "too big" number constraints
@@ -29,7 +24,15 @@ class LargeNumberReadTest
     private final static int STRICT_MAX_NUM_LEN = 1_000;
     private final static int OVERSIZED_INT_LEN = 100_000;
 
-    private final JsonFactory JSON_F = newStreamFactory();
+    private final static JsonFactory UNLIMITED_F = JsonFactory.builder()
+            .streamReadConstraints(StreamReadConstraints.builder().maxNumberLength(Integer.MAX_VALUE).build())
+            .build();
+
+    private final static JsonFactory STRICT_F = JsonFactory.builder()
+            .recyclerPool(JsonRecyclerPools.nonRecyclingPool())
+            .streamReadConstraints(StreamReadConstraints.builder()
+                    .maxNumberLength(STRICT_MAX_NUM_LEN).build())
+            .build();
 
     /*
     /**********************************************************************
@@ -37,118 +40,57 @@ class LargeNumberReadTest
     /**********************************************************************
      */
 
+    // Fails with default limits, passes with unlimited number length
     @Test
-    void bigBigDecimalsBytesFailByDefault() throws Exception
+    void bigBigDecimals() throws Exception
     {
-        _testBigBigDecimals(MODE_INPUT_STREAM, true);
-        _testBigBigDecimals(MODE_INPUT_STREAM_THROTTLED, true);
-    }
-
-    @Test
-    void bigBigDecimalsBytes() throws Exception
-    {
-        try {
-            _testBigBigDecimals(MODE_INPUT_STREAM, false);
-            fail("Should not pass");
-        } catch (StreamConstraintsException e) {
-            verifyException(e, "Invalid numeric value ", "exceeds the maximum");
+        for (int mode : new int[] { MODE_INPUT_STREAM, MODE_INPUT_STREAM_THROTTLED,
+                MODE_READER, MODE_DATA_INPUT }) {
+            _testBigBigDecimals(mode);
         }
-        try {
-            _testBigBigDecimals(MODE_INPUT_STREAM_THROTTLED, false);
-            fail("Should not pass");
-        } catch (StreamConstraintsException jpe) {
-            verifyException(jpe, "Invalid numeric value ", "exceeds the maximum");
-        }
-    }
-
-    @Test
-    void bigBigDecimalsCharsFailByDefault() throws Exception
-    {
-        try {
-            _testBigBigDecimals(MODE_READER, false);
-            fail("Should not pass");
-        } catch (StreamConstraintsException jpe) {
-            verifyException(jpe, "Invalid numeric value ", "exceeds the maximum");
-        }
-    }
-
-    @Test
-    void bigBigDecimalsChars() throws Exception
-    {
-        _testBigBigDecimals(MODE_READER, true);
-    }
-
-    @Test
-    void bigBigDecimalsDataInputFailByDefault() throws Exception
-    {
-        try {
-            _testBigBigDecimals(MODE_DATA_INPUT, false);
-            fail("Should not pass");
-        } catch (StreamConstraintsException jpe) {
-            verifyException(jpe, "Invalid numeric value ", "exceeds the maximum allowed");
-        }
-    }
-
-    @Test
-    void bigBigDecimalsDataInput() throws Exception
-    {
-        _testBigBigDecimals(MODE_DATA_INPUT, true);
     }
 
     @Test
     void tooLongDecimalIntegerFailsBeforeFullBuffering() throws Exception
     {
-        assertAll(
-                () -> _testTooLongDecimalIntegerFailsBeforeFullBuffering("InputStream", MODE_INPUT_STREAM),
-                () -> _testTooLongDecimalIntegerFailsBeforeFullBuffering("Reader", MODE_READER),
-                () -> _testTooLongDecimalIntegerFailsBeforeFullBuffering("DataInput", MODE_DATA_INPUT)
-        );
+        for (int mode : new int[] { MODE_INPUT_STREAM, MODE_READER, MODE_DATA_INPUT }) {
+            RecordingStreamReadConstraints constraints = _verifyTooLong(mode,
+                    repeatDigit('1', OVERSIZED_INT_LEN) + " ");
+            _verifyFailedEarly(mode, constraints.failingIntegerLength);
+        }
     }
 
-    @Test
-    void decimalIntegerAtMaxLengthStillPasses() throws Exception
-    {
-        assertAll(
-                () -> _testDecimalIntegerAtMaxLengthStillPasses(MODE_INPUT_STREAM, false),
-                () -> _testDecimalIntegerAtMaxLengthStillPasses(MODE_INPUT_STREAM, true),
-                () -> _testDecimalIntegerAtMaxLengthStillPasses(MODE_READER, false),
-                () -> _testDecimalIntegerAtMaxLengthStillPasses(MODE_READER, true),
-                () -> _testDecimalIntegerAtMaxLengthStillPasses(MODE_DATA_INPUT, false),
-                () -> _testDecimalIntegerAtMaxLengthStillPasses(MODE_DATA_INPUT, true)
-        );
-    }
-
+    // [core#1686]: oversized fraction/exponent must be caught while buffering, not after
     @Test
     void tooLongDecimalFloatFailsBeforeFullBuffering() throws Exception
     {
-        assertAll(
-                () -> _testTooLongDecimalFPFailsBeforeFullBuffering("InputStream/fraction", MODE_INPUT_STREAM, false),
-                () -> _testTooLongDecimalFPFailsBeforeFullBuffering("InputStream/fraction (throttled)", MODE_INPUT_STREAM_THROTTLED, false),
-                () -> _testTooLongDecimalFPFailsBeforeFullBuffering("Reader/fraction", MODE_READER, false),
-                () -> _testTooLongDecimalFPFailsBeforeFullBuffering("Reader/fraction (throttled)", MODE_READER_THROTTLED, false),
-                () -> _testTooLongDecimalFPFailsBeforeFullBuffering("DataInput/fraction", MODE_DATA_INPUT, false),
-                () -> _testTooLongDecimalFPFailsBeforeFullBuffering("InputStream/exponent", MODE_INPUT_STREAM, true),
-                () -> _testTooLongDecimalFPFailsBeforeFullBuffering("Reader/exponent", MODE_READER, true),
-                () -> _testTooLongDecimalFPFailsBeforeFullBuffering("DataInput/exponent", MODE_DATA_INPUT, true)
-        );
+        for (boolean exponent : new boolean[] { false, true }) {
+            final String doc = (exponent ? "1e" : "1.") + repeatDigit('1', OVERSIZED_INT_LEN) + " ";
+            for (int mode : exponent ? new int[] { MODE_INPUT_STREAM, MODE_READER, MODE_DATA_INPUT }
+                    : ALL_MODES) {
+                RecordingStreamReadConstraints constraints = _verifyTooLong(mode, doc);
+                _verifyFailedEarly(mode, constraints.failingFPLength);
+            }
+        }
     }
 
     @Test
-    void decimalFloatAtMaxLengthStillPasses() throws Exception
+    void decimalNumbersAtMaxLengthStillPass() throws Exception
     {
-        assertAll(
-                () -> _testDecimalFloatAtMaxLengthStillPasses(MODE_INPUT_STREAM, false),
-                () -> _testDecimalFloatAtMaxLengthStillPasses(MODE_INPUT_STREAM, true),
-                () -> _testDecimalFloatAtMaxLengthStillPasses(MODE_INPUT_STREAM_THROTTLED, false),
-                () -> _testDecimalFloatAtMaxLengthStillPasses(MODE_READER, false),
-                () -> _testDecimalFloatAtMaxLengthStillPasses(MODE_READER, true),
-                () -> _testDecimalFloatAtMaxLengthStillPasses(MODE_READER_THROTTLED, false),
-                () -> _testDecimalFloatAtMaxLengthStillPasses(MODE_DATA_INPUT, false),
-                () -> _testDecimalFloatAtMaxLengthStillPasses(MODE_DATA_INPUT, true)
-        );
+        final String intDigits = repeatDigit('7', STRICT_MAX_NUM_LEN);
+        // Total length (int + fraction) exactly at maximum:
+        final String fpDigits = "1." + repeatDigit('7', STRICT_MAX_NUM_LEN - 1);
+        for (String sign : new String[] { "", "-" }) {
+            for (int mode : new int[] { MODE_INPUT_STREAM, MODE_READER, MODE_DATA_INPUT }) {
+                _testNumberAtMaxLength(mode, sign + intDigits);
+                _testNumberAtMaxLength(mode, sign + fpDigits);
+            }
+        }
+        _testNumberAtMaxLength(MODE_INPUT_STREAM_THROTTLED, fpDigits);
+        _testNumberAtMaxLength(MODE_READER_THROTTLED, fpDigits);
     }
 
-    private void _testBigBigDecimals(final int mode, final boolean enableUnlimitedNumberLen) throws Exception
+    private void _testBigBigDecimals(final int mode) throws Exception
     {
         final String BASE_FRACTION =
  "01610253934481930774151441507943554511027782188707463024288149352877602369090537"
@@ -184,168 +126,60 @@ class LargeNumberReadTest
         }) {
             final String DOC = "[ "+asText+" ]";
 
-            JsonFactory jsonFactory = JSON_F;
-            if (enableUnlimitedNumberLen) {
-                jsonFactory = JsonFactory.builder()
-                        .streamReadConstraints(StreamReadConstraints.builder().maxNumberLength(Integer.MAX_VALUE).build())
-                        .build();
+            try (JsonParser p = createParser(mode, DOC)) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
+                        () -> p.nextToken());
+                verifyException(e, "Invalid numeric value ", "exceeds the maximum");
             }
-
-            try (JsonParser p = createParser(jsonFactory, mode, DOC)) {
+            try (JsonParser p = createParser(UNLIMITED_F, mode, DOC)) {
                 assertToken(JsonToken.START_ARRAY, p.nextToken());
                 assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-                final BigDecimal exp = new BigDecimal(asText);
-                assertEquals(exp, p.getDecimalValue());
+                assertEquals(new BigDecimal(asText), p.getDecimalValue());
             }
         }
     }
 
-    private void _testTooLongDecimalIntegerFailsBeforeFullBuffering(String modeDesc, final int mode)
-        throws Exception
+    private RecordingStreamReadConstraints _verifyTooLong(int mode, String doc)
     {
         RecordingStreamReadConstraints constraints =
                 new RecordingStreamReadConstraints(STRICT_MAX_NUM_LEN);
-
-        try (JsonParser p = createParserForLongDecimalInteger(mode, constraints)) {
-            StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
-                    () -> p.nextToken());
-            verifyException(e, "Number value length (");
-            verifyException(e, "exceeds the maximum allowed");
-        }
-
-        int failingIntegerLength = constraints.failingIntegerLength();
-        assertTrue(failingIntegerLength > 0,
-                modeDesc + " did not record failing integer length validation");
-        assertTrue(failingIntegerLength < (OVERSIZED_INT_LEN / 10),
-                modeDesc + " integer length validation occurred too late: "
-                        + failingIntegerLength + " digits for "
-                        + OVERSIZED_INT_LEN + "-digit input");
-    }
-
-    private void _testDecimalIntegerAtMaxLengthStillPasses(final int mode, boolean negative)
-        throws Exception
-    {
-        final String digits = repeatDigit('7', STRICT_MAX_NUM_LEN);
-        final String value = negative ? ("-" + digits) : digits;
-        JsonFactory f = JsonFactory.builder()
-                .recyclerPool(JsonRecyclerPools.nonRecyclingPool())
-                .streamReadConstraints(StreamReadConstraints.builder()
-                        .maxNumberLength(STRICT_MAX_NUM_LEN)
-                        .build())
-                .build();
-
-        try (JsonParser p = createParser(f, mode, value + " ")) {
-            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-            assertEquals(value, p.getString());
-            assertNull(p.nextToken());
-        }
-    }
-
-    // [core#1686]: oversized fraction/exponent must be caught while buffering, not after
-    private void _testTooLongDecimalFPFailsBeforeFullBuffering(String modeDesc, final int mode,
-            boolean exponent)
-        throws Exception
-    {
-        RecordingStreamReadConstraints constraints =
-                new RecordingStreamReadConstraints(STRICT_MAX_NUM_LEN);
-        final String doc = (exponent ? "1e" : "1.") + repeatDigit('1', OVERSIZED_INT_LEN) + " ";
         final JsonFactory f = JsonFactory.builder()
                 .recyclerPool(JsonRecyclerPools.nonRecyclingPool())
                 .streamReadConstraints(constraints)
                 .build();
-
         try (JsonParser p = createParser(f, mode, doc)) {
             StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
                     () -> p.nextToken());
             verifyException(e, "Number value length (");
             verifyException(e, "exceeds the maximum allowed");
         }
-
-        int failingLength = constraints.failingFPLength();
-        assertTrue(failingLength > 0,
-                modeDesc + " did not record failing FP length validation");
-        assertTrue(failingLength < (OVERSIZED_INT_LEN / 10),
-                modeDesc + " FP length validation occurred too late: "
-                        + failingLength + " digits for "
-                        + OVERSIZED_INT_LEN + "-digit input");
+        return constraints;
     }
 
-    private void _testDecimalFloatAtMaxLengthStillPasses(final int mode, boolean negative)
-        throws Exception
+    private void _verifyFailedEarly(int mode, int failingLength)
     {
-        // Total length (int + fraction) exactly at maximum:
-        final String digits = "1." + repeatDigit('7', STRICT_MAX_NUM_LEN - 1);
-        final String value = negative ? ("-" + digits) : digits;
-        JsonFactory f = JsonFactory.builder()
-                .recyclerPool(JsonRecyclerPools.nonRecyclingPool())
-                .streamReadConstraints(StreamReadConstraints.builder()
-                        .maxNumberLength(STRICT_MAX_NUM_LEN)
-                        .build())
-                .build();
+        assertTrue(failingLength > 0, "Mode "+mode+" did not record failing length validation");
+        assertTrue(failingLength < (OVERSIZED_INT_LEN / 10),
+                "Mode "+mode+": length validation occurred too late: "
+                        + failingLength + " digits for " + OVERSIZED_INT_LEN + "-digit input");
+    }
 
-        try (JsonParser p = createParser(f, mode, value + " ")) {
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(new BigDecimal(value), p.getDecimalValue());
+    private void _testNumberAtMaxLength(int mode, String value)
+    {
+        try (JsonParser p = createParser(STRICT_F, mode, value + " ")) {
+            if (value.indexOf('.') < 0) {
+                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                assertEquals(value, p.getString());
+            } else {
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertEquals(new BigDecimal(value), p.getDecimalValue());
+            }
             assertNull(p.nextToken());
         }
     }
 
-    private JsonParser createParserForLongDecimalInteger(final int mode,
-            RecordingStreamReadConstraints constraints)
-    {
-        final String doc = repeatDigit('1', OVERSIZED_INT_LEN) + " ";
-        final JsonFactory f = JsonFactory.builder()
-                .recyclerPool(JsonRecyclerPools.nonRecyclingPool())
-                .streamReadConstraints(constraints)
-                .build();
-        return createParser(f, mode, doc);
-    }
-
     private static String repeatDigit(char digit, int count) {
-        char[] chars = new char[count];
-        for (int i = 0; i < count; ++i) {
-            chars[i] = digit;
-        }
-        return new String(chars);
-    }
-
-    private static final class RecordingStreamReadConstraints
-        extends StreamReadConstraints
-    {
-        private int _failingIntegerLength;
-        private int _failingFPLength;
-
-        RecordingStreamReadConstraints(int maxNumLen) {
-            super(DEFAULT_MAX_DEPTH, DEFAULT_MAX_DOC_LEN, DEFAULT_MAX_TOKEN_COUNT,
-                    maxNumLen, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN);
-        }
-
-        @Override
-        public void validateIntegerLength(int length) throws StreamConstraintsException {
-            try {
-                super.validateIntegerLength(length);
-            } catch (StreamConstraintsException e) {
-                _failingIntegerLength = length;
-                throw e;
-            }
-        }
-
-        @Override
-        public void validateFPLength(int length) throws StreamConstraintsException {
-            try {
-                super.validateFPLength(length);
-            } catch (StreamConstraintsException e) {
-                _failingFPLength = length;
-                throw e;
-            }
-        }
-
-        int failingIntegerLength() {
-            return _failingIntegerLength;
-        }
-
-        int failingFPLength() {
-            return _failingFPLength;
-        }
+        return String.valueOf(digit).repeat(count);
     }
 }

@@ -8,6 +8,7 @@ import tools.jackson.core.json.JsonParserBase;
 import tools.jackson.core.json.JsonReadContext;
 import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.sym.ByteQuadsCanonicalizer;
+import tools.jackson.core.sym.PropertyNameMatcher;
 import tools.jackson.core.util.ByteArrayBuilder;
 
 import static tools.jackson.core.JsonTokenId.*;
@@ -370,6 +371,26 @@ public abstract class NonBlockingJsonParserBase
     /* Overridden methods
     /**********************************************************************
      */
+
+    // 07-Dec-2026, ubeddulla: Cannot use `ParserMinimalBase` version, which
+    //   decides between `MATCH_END_OBJECT` and `MATCH_ODD_TOKEN` by looking at
+    //   `_currToken`: when input runs out between tokens `nextToken()` returns
+    //   `NOT_AVAILABLE` but leaves `_currToken` on the token before it, so an
+    //   END_OBJECT of a nested Object would be reported as the end of the enclosing
+    //   one. Decide from the token actually returned instead; same consideration as
+    //   [core#463] for `skipChildren()`. No extra cost here since this class does not
+    //   override `nextName()`.
+    @Override
+    public int nextNameMatch(PropertyNameMatcher matcher) throws JacksonException {
+        final JsonToken t = nextToken();
+        if (t == JsonToken.PROPERTY_NAME) {
+            return matcher.matchName(currentName());
+        }
+        if (t == JsonToken.END_OBJECT) {
+            return PropertyNameMatcher.MATCH_END_OBJECT;
+        }
+        return PropertyNameMatcher.MATCH_ODD_TOKEN;
+    }
 
     @Override
     public boolean hasStringCharacters()

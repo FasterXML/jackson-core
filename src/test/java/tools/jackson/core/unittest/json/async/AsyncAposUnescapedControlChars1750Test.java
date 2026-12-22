@@ -18,11 +18,11 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class AsyncAposUnescapedControlChars1750Test extends AsyncTestBase
 {
-    private final JsonFactory APOS_F = JsonFactory.builder()
+    private final static JsonFactory APOS_F = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .build();
 
-    private final JsonFactory APOS_CTRL_F = APOS_F.rebuild()
+    private final static JsonFactory APOS_CTRL_F = APOS_F.rebuild()
             .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
             .build();
 
@@ -37,16 +37,16 @@ class AsyncAposUnescapedControlChars1750Test extends AsyncTestBase
     void controlCharsInAposValueAllowed() throws Exception
     {
         for (int readSize : READ_SIZES) {
-            for (boolean byteBuffer : new boolean[] { false, true }) {
+            for (AsyncInput in : AsyncInput.values()) {
                 for (String value : VALUES) {
-                    try (AsyncReaderWrapper p = _parser(APOS_CTRL_F, byteBuffer, readSize,
+                    try (AsyncReaderWrapper p = _parser(APOS_CTRL_F, in, readSize,
                             "['" + value + "']")) {
                         assertToken(JsonToken.START_ARRAY, p.nextToken());
                         assertToken(JsonToken.VALUE_STRING, p.nextToken());
                         assertEquals(value, p.currentText(), "readSize " + readSize);
                         assertToken(JsonToken.END_ARRAY, p.nextToken());
                     }
-                    try (AsyncReaderWrapper p = _parser(APOS_CTRL_F, byteBuffer, readSize,
+                    try (AsyncReaderWrapper p = _parser(APOS_CTRL_F, in, readSize,
                             "{'a':'" + value + "'}")) {
                         assertToken(JsonToken.START_OBJECT, p.nextToken());
                         assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
@@ -64,7 +64,7 @@ class AsyncAposUnescapedControlChars1750Test extends AsyncTestBase
     {
         for (int readSize : READ_SIZES) {
             for (String name : new String[] { "a\tb", "\t", "x\ny" }) {
-                try (AsyncReaderWrapper p = _parser(APOS_CTRL_F, false, readSize,
+                try (AsyncReaderWrapper p = _parser(APOS_CTRL_F, AsyncInput.BYTE_ARRAY, readSize,
                         "{'" + name + "':1}")) {
                     assertToken(JsonToken.START_OBJECT, p.nextToken());
                     assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
@@ -81,7 +81,7 @@ class AsyncAposUnescapedControlChars1750Test extends AsyncTestBase
     {
         for (int readSize : READ_SIZES) {
             for (String doc : new String[] { "['a\tb']", "{'a':'a\tb'}", "['" + _longValue() + "']" }) {
-                try (AsyncReaderWrapper p = _parser(APOS_F, false, readSize, doc)) {
+                try (AsyncReaderWrapper p = _parser(APOS_F, AsyncInput.BYTE_ARRAY, readSize, doc)) {
                     p.nextToken();
                     p.nextToken();
                     p.nextToken();
@@ -91,7 +91,7 @@ class AsyncAposUnescapedControlChars1750Test extends AsyncTestBase
                     verifyException(e, "string value");
                 }
             }
-            try (AsyncReaderWrapper p = _parser(APOS_F, false, readSize, "{'a\tb':1}")) {
+            try (AsyncReaderWrapper p = _parser(APOS_F, AsyncInput.BYTE_ARRAY, readSize, "{'a\tb':1}")) {
                 p.nextToken();
                 p.nextToken();
                 fail("Should not pass, readSize " + readSize);
@@ -110,7 +110,7 @@ class AsyncAposUnescapedControlChars1750Test extends AsyncTestBase
             for (String lf : new String[] { "\n", "\r", "\r\n" }) {
                 for (char q : new char[] { '\'', '"' }) {
                     final String doc = "[" + q + "x" + lf + "y" + q + ", 1]";
-                    try (AsyncReaderWrapper p = _parser(APOS_CTRL_F, false, readSize, doc)) {
+                    try (AsyncReaderWrapper p = _parser(APOS_CTRL_F, AsyncInput.BYTE_ARRAY, readSize, doc)) {
                         assertToken(JsonToken.START_ARRAY, p.nextToken());
                         assertToken(JsonToken.VALUE_STRING, p.nextToken());
                         assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
@@ -123,12 +123,10 @@ class AsyncAposUnescapedControlChars1750Test extends AsyncTestBase
         }
     }
 
-    private AsyncReaderWrapper _parser(JsonFactory f, boolean byteBuffer, int readSize,
+    private AsyncReaderWrapper _parser(JsonFactory f, AsyncInput in, int readSize,
             String doc) throws Exception
     {
-        byte[] data = _jsonDoc(doc);
-        return byteBuffer ? asyncForByteBuffer(f, readSize, data, 0)
-                : asyncForBytes(f, readSize, data, 0);
+        return in.wrap(f, readSize, _jsonDoc(doc));
     }
 
     // Long enough to span input chunk and text buffer segment boundaries,

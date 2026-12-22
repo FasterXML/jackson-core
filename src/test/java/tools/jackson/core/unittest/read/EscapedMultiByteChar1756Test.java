@@ -19,13 +19,13 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class EscapedMultiByteChar1756Test extends JacksonCoreTestBase
 {
-    private final JsonFactory FACTORY = newStreamFactory();
+    private final static JsonFactory FACTORY = JSON_FACTORY;
 
-    private final JsonFactory APOS_FACTORY = JsonFactory.builder()
+    private final static JsonFactory APOS_FACTORY = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .build();
 
-    private final JsonFactory ANY_ESCAPE = JsonFactory.builder()
+    private final static JsonFactory ANY_ESCAPE = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_BACKSLASH_ESCAPING_ANY_CHARACTER)
             .build();
 

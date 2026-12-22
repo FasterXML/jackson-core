@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SourceLocationNote1158Test extends AsyncTestBase
 {
-    private final JsonFactory FACTORY = JsonFactory.builder()
+    private final static JsonFactory FACTORY = JsonFactory.builder()
             .disable(StreamReadFeature.INCLUDE_REDACTION_NOTE_IN_LOCATION)
             .build();
 
@@ -40,16 +40,12 @@ class SourceLocationNote1158Test extends AsyncTestBase
     @Test
     void omitsRedactionNoteForAsyncParsers() throws Exception
     {
-        for (int bytesPerRead : new int[] { 1, 3 }) {
-            try (AsyncReaderWrapper p = asyncForBytes(FACTORY, bytesPerRead,
-                    utf8Bytes("[ ! ]"), 0)) {
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                _verifySuppressed(assertThrows(StreamReadException.class, p::nextToken).getLocation());
-            }
-            try (AsyncReaderWrapper p = asyncForByteBuffer(FACTORY, bytesPerRead,
-                    utf8Bytes("[ ! ]"), 0)) {
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                _verifySuppressed(assertThrows(StreamReadException.class, p::nextToken).getLocation());
+        for (AsyncInput in : AsyncInput.values()) {
+            for (int bytesPerRead : new int[] { 1, 3 }) {
+                try (AsyncReaderWrapper p = in.wrap(FACTORY, bytesPerRead, utf8Bytes("[ ! ]"))) {
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    _verifySuppressed(assertThrows(StreamReadException.class, p::nextToken).getLocation());
+                }
             }
         }
     }
@@ -57,10 +53,9 @@ class SourceLocationNote1158Test extends AsyncTestBase
     @Test
     void configurationIsLocalToFactory() throws Exception
     {
-        JsonFactory defaults = JsonFactory.builder().build();
         JsonFactory restored = FACTORY.rebuild()
                 .enable(StreamReadFeature.INCLUDE_REDACTION_NOTE_IN_LOCATION).build();
-        for (JsonFactory f : new JsonFactory[] { defaults, FACTORY, restored, defaults }) {
+        for (JsonFactory f : new JsonFactory[] { JSON_FACTORY, FACTORY, restored, JSON_FACTORY }) {
             try (JsonParser p = createParser(f, MODE_READER, "[1]")) {
                 assertToken(JsonToken.START_ARRAY, p.nextToken());
                 if (f == FACTORY) {
@@ -91,9 +86,8 @@ class SourceLocationNote1158Test extends AsyncTestBase
     @Test
     void preservesOffsetsAndStandaloneDescriptions() throws Exception
     {
-        JsonFactory defaults = JsonFactory.builder().build();
         for (int mode : ALL_MODES) {
-            try (JsonParser a = createParser(defaults, mode, "\n[1]");
+            try (JsonParser a = createParser(JSON_FACTORY, mode, "\n[1]");
                     JsonParser b = createParser(FACTORY, mode, "\n[1]")) {
                 assertToken(JsonToken.START_ARRAY, a.nextToken());
                 assertToken(JsonToken.START_ARRAY, b.nextToken());

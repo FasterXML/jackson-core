@@ -18,35 +18,22 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class AsyncPropertyName0xFF1784Test extends AsyncTestBase
 {
-    enum Variant {
-        BYTE_ARRAY, BYTE_BUFFER;
-
-        AsyncReaderWrapper wrap(JsonFactory f, int bytesPerRead, byte[] data)
-        {
-            switch (this) {
-            case BYTE_ARRAY: return asyncForBytes(f, bytesPerRead, data, 0);
-            case BYTE_BUFFER: return asyncForByteBuffer(f, bytesPerRead, data, 0);
-            default: throw new IllegalStateException();
-            }
-        }
-    }
-
     // Lengths 1, 3, 4, 6 and 9 give last quads of 1, 3, 4, 2 and 1 bytes
     private static final String[] NAMES = { "a", "abc", "abcd", "abcdef", "abcdefghi" };
 
     private static final int[] BYTES_PER_READ = { 1, 2, 3, 1000 };
 
-    private final JsonFactory APOS_FACTORY = JsonFactory.builder()
+    private final static JsonFactory APOS_FACTORY = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
             .build();
 
-    private final JsonFactory UNQUOTED_FACTORY = JsonFactory.builder()
+    private final static JsonFactory UNQUOTED_FACTORY = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
             .build();
 
     @ParameterizedTest
-    @EnumSource(Variant.class)
-    void ffAfterSameNameInDocument(Variant v) throws Exception
+    @EnumSource(AsyncInput.class)
+    void ffAfterSameNameInDocument(AsyncInput v) throws Exception
     {
         for (int bpr : BYTES_PER_READ) {
             for (String name : NAMES) {
@@ -63,8 +50,8 @@ class AsyncPropertyName0xFF1784Test extends AsyncTestBase
     }
 
     @ParameterizedTest
-    @EnumSource(Variant.class)
-    void ffAfterSameNameInEarlierDocument(Variant v) throws Exception
+    @EnumSource(AsyncInput.class)
+    void ffAfterSameNameInEarlierDocument(AsyncInput v) throws Exception
     {
         for (int bpr : BYTES_PER_READ) {
             for (String name : NAMES) {
@@ -84,7 +71,7 @@ class AsyncPropertyName0xFF1784Test extends AsyncTestBase
         }
     }
 
-    private void _verifyRejected(Variant v, JsonFactory f, int bpr, String name, String invalid, String q)
+    private void _verifyRejected(AsyncInput v, JsonFactory f, int bpr, String name, String invalid, String q)
         throws Exception
     {
         try (AsyncReaderWrapper r = v.wrap(f, bpr, doc("{" + q + name + q + ":1," + q + invalid + q + ":2}"))) {

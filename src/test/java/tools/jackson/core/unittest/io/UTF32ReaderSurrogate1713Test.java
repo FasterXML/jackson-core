@@ -1,8 +1,7 @@
 package tools.jackson.core.unittest.io;
 
-import java.io.ByteArrayOutputStream;
 import java.io.CharArrayWriter;
-import java.io.IOException;
+import java.nio.charset.Charset;
 
 import org.junit.jupiter.api.Test;
 
@@ -10,7 +9,6 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.io.UTF32Reader;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,26 +25,19 @@ class UTF32ReaderSurrogate1713Test extends JacksonCoreTestBase
             + "􏿿"; // U+10FFFF
 
     @Test
-    void singleCharReadBigEndian() throws Exception {
-        _testSingleCharRead(true);
-    }
-
-    @Test
-    void singleCharReadLittleEndian() throws Exception {
-        _testSingleCharRead(false);
-    }
-
-    private void _testSingleCharRead(boolean bigEndian) throws Exception
+    void singleCharRead() throws Exception
     {
-        byte[] input = utf32(SUPPLEMENTARY, bigEndian);
-        UTF32Reader r = new UTF32Reader(null, null, false, input, 0, input.length, bigEndian);
-        StringBuilder sb = new StringBuilder();
-        int ch;
-        while ((ch = r.read()) >= 0) {
-            sb.append((char) ch);
+        for (boolean bigEndian : new boolean[] { true, false }) {
+            byte[] input = utf32(SUPPLEMENTARY, bigEndian);
+            UTF32Reader r = new UTF32Reader(null, null, false, input, 0, input.length, bigEndian);
+            StringBuilder sb = new StringBuilder();
+            int ch;
+            while ((ch = r.read()) >= 0) {
+                sb.append((char) ch);
+            }
+            r.close();
+            assertEquals(SUPPLEMENTARY, sb.toString(), "bigEndian="+bigEndian);
         }
-        r.close();
-        assertEquals(SUPPLEMENTARY, sb.toString());
     }
 
     @Test
@@ -76,17 +67,12 @@ class UTF32ReaderSurrogate1713Test extends JacksonCoreTestBase
     @Test
     void viaParserAtBufferBoundary() throws Exception
     {
-        final JsonFactory f = new JsonFactory();
+        final String alphabet = "abcdefghijklmnopqrstuvwxyz".repeat(160);
         for (int prefixLen = 3995; prefixLen <= 4001; ++prefixLen) {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < prefixLen; ++i) {
-                sb.append((char) ('a' + (i % 26)));
-            }
-            sb.append(SUPPLEMENTARY);
-            String value = sb.toString();
+            String value = alphabet.substring(0, prefixLen) + SUPPLEMENTARY;
             String doc = "[\""+value+"\"]";
             for (boolean bigEndian : new boolean[] { true, false }) {
-                try (JsonParser p = f.createParser(ObjectReadContext.empty(), utf32(doc, bigEndian))) {
+                try (JsonParser p = JSON_FACTORY.createParser(ObjectReadContext.empty(), utf32(doc, bigEndian))) {
                     assertToken(JsonToken.START_ARRAY, p.nextToken());
                     assertToken(JsonToken.VALUE_STRING, p.nextToken());
                     final String text = p.getString();
@@ -101,24 +87,8 @@ class UTF32ReaderSurrogate1713Test extends JacksonCoreTestBase
         }
     }
 
-    private static byte[] utf32(String text, boolean bigEndian) throws IOException
+    private static byte[] utf32(String text, boolean bigEndian)
     {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            if (bigEndian) {
-                bytes.write(cp >> 24);
-                bytes.write(cp >> 16);
-                bytes.write(cp >> 8);
-                bytes.write(cp);
-            } else {
-                bytes.write(cp);
-                bytes.write(cp >> 8);
-                bytes.write(cp >> 16);
-                bytes.write(cp >> 24);
-            }
-        }
-        return bytes.toByteArray();
+        return text.getBytes(Charset.forName(bigEndian ? "UTF-32BE" : "UTF-32LE"));
     }
 }

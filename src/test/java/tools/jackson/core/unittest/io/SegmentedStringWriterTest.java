@@ -3,11 +3,9 @@ package tools.jackson.core.unittest.io;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonGenerator;
-import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.base.GeneratorBase;
 import tools.jackson.core.io.IOContext;
 import tools.jackson.core.io.SegmentedStringWriter;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 import tools.jackson.core.util.BufferRecycler;
 import tools.jackson.core.util.JsonRecyclerPools;
@@ -62,7 +60,6 @@ class SegmentedStringWriterTest
     @Test
     void bufferRecyclerReuse() throws Exception
     {
-        JsonFactory f = new JsonFactory();
         BufferRecycler br = new BufferRecycler()
                 // need to link with some pool
                 .withPool(JsonRecyclerPools.newBoundedPool(3));
@@ -70,7 +67,7 @@ class SegmentedStringWriterTest
         SegmentedStringWriter ssw = new SegmentedStringWriter(br);
         assertSame(br, ssw.bufferRecycler());
 
-        JsonGenerator g = f.createGenerator(ObjectWriteContext.empty(), ssw);
+        JsonGenerator g = createGenerator(ssw);
         IOContext ioCtxt = ((GeneratorBase) g).ioContext();
         assertSame(br, ioCtxt.bufferRecycler());
         assertTrue(ioCtxt.bufferRecycler().isLinkedWithPool());

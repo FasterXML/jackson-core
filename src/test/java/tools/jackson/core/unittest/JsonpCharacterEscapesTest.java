@@ -9,21 +9,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Unit tests for class {@link JsonpCharacterEscapes}.
- *
- * @see JsonpCharacterEscapes
  */
 class JsonpCharacterEscapesTest
     extends JacksonCoreTestBase
 {
     @Test
-    void getEscapeSequenceOne() {
-        JsonpCharacterEscapes jsonpCharacterEscapes = JsonpCharacterEscapes.instance();
-        assertEquals(new SerializedString("\\u2028"),jsonpCharacterEscapes.getEscapeSequence(0x2028));
-    }
-
-    @Test
-    void getEscapeSequenceTwo() {
-        JsonpCharacterEscapes jsonpCharacterEscapes = JsonpCharacterEscapes.instance();
-        assertEquals(new SerializedString("\\u2029"),jsonpCharacterEscapes.getEscapeSequence(0x2029));
+    void getEscapeSequence() {
+        JsonpCharacterEscapes esc = JsonpCharacterEscapes.instance();
+        assertEquals(new SerializedString("\\u2028"), esc.getEscapeSequence(0x2028));
+        assertEquals(new SerializedString("\\u2029"), esc.getEscapeSequence(0x2029));
     }
 }

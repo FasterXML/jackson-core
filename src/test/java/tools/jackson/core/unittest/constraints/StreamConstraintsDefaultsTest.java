@@ -1,18 +1,22 @@
 package tools.jackson.core.unittest.constraints;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.StreamWriteConstraints;
 import tools.jackson.core.exc.StreamConstraintsException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-class StreamReadConstraintsDefaultsTest
+// Overrides JVM-wide defaults: must not run concurrently with other tests
+@Isolated
+class StreamConstraintsDefaultsTest
 {
     @Test
-    void override() {
+    void overrideReadDefaults() {
         final long maxDocLen = 10_000_000L;
         final int numLen = 1234;
         final int strLen = 12345;
@@ -44,6 +48,22 @@ class StreamReadConstraintsDefaultsTest
                     StreamReadConstraints.defaults().getMaxNameLength());
             assertEquals(StreamReadConstraints.DEFAULT_MAX_NUM_LEN,
                     StreamReadConstraints.defaults().getMaxNumberLength());
+        }
+    }
+
+    @Test
+    void overrideWriteDefaults() {
+        final int depth = 123;
+        StreamWriteConstraints constraints = StreamWriteConstraints.builder()
+                .maxNestingDepth(depth)
+                .build();
+        try {
+            StreamWriteConstraints.overrideDefaultStreamWriteConstraints(constraints);
+            assertEquals(depth, StreamWriteConstraints.defaults().getMaxNestingDepth());
+        } finally {
+            StreamWriteConstraints.overrideDefaultStreamWriteConstraints(null);
+            assertEquals(StreamWriteConstraints.DEFAULT_MAX_DEPTH,
+                    StreamWriteConstraints.defaults().getMaxNestingDepth());
         }
     }
 

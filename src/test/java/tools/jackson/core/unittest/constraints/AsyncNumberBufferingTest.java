@@ -1,5 +1,6 @@
 package tools.jackson.core.unittest.constraints;
 
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.util.stream.Stream;
 
@@ -11,7 +12,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
-import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.async.ByteArrayFeeder;
 import tools.jackson.core.async.ByteBufferFeeder;
 import tools.jackson.core.exc.StreamConstraintsException;
@@ -25,31 +25,37 @@ import tools.jackson.core.util.RecyclerPool;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class AsyncDecimalBufferingTest extends AsyncTestBase
+// Verifies that non-blocking parsers check `maxNumberLength` while buffering
+// number values (integer and floating-point), not only once value is complete
+class AsyncNumberBufferingTest extends AsyncTestBase
 {
     private static final int MAX_NUM_LEN = 1_000;
     private static final int OVERSIZED_LEN = 50_000;
+
+    private static final String OVERSIZED_INT = "7".repeat(OVERSIZED_LEN);
 
     @ParameterizedTest(name = "{0}, first chunk = {1}")
     @MethodSource("oversizedNumbers")
     void oversizedNumbersRejectedBeforeFullBuffering(String prefix, int firstChunk)
             throws Exception {
-        for (boolean byteBuffer : new boolean[] { false, true }) {
-            RecordingConstraints constraints = new RecordingConstraints(MAX_NUM_LEN);
+        for (AsyncInput in : AsyncInput.values()) {
+            RecordingStreamReadConstraints constraints = new RecordingStreamReadConstraints(MAX_NUM_LEN);
             JsonFactory factory = factory(constraints, JsonRecyclerPools.nonRecyclingPool());
-            byte[] input = utf8Bytes(prefix + "7".repeat(OVERSIZED_LEN) + " ");
-            try (JsonParser parser = parser(factory, byteBuffer)) {
+            byte[] input = utf8Bytes(prefix + OVERSIZED_INT + " ");
+            try (JsonParser parser = parser(factory, in)) {
                 if (firstChunk > 0) {
-                    feed(parser, byteBuffer, input, 0, firstChunk);
+                    feed(parser, in, input, 0, firstChunk);
                     assertToken(JsonToken.NOT_AVAILABLE, parser.nextToken());
                 }
-                feed(parser, byteBuffer, input, firstChunk, input.length);
+                feed(parser, in, input, firstChunk, input.length);
                 assertThrows(StreamConstraintsException.class, parser::nextToken);
+                // Processing limits need not fail at exactly max + 1, but must
+                // reject well before buffering the entire oversized value.
                 long consumed = parser.currentLocation().getByteOffset();
                 assertAll(
-                        () -> assertTrue(constraints.failingLength > MAX_NUM_LEN),
-                        () -> assertTrue(constraints.failingLength < OVERSIZED_LEN / 10,
-                                "Length checked too late: " + constraints.failingLength),
+                        () -> assertTrue(constraints.failingLength() > MAX_NUM_LEN),
+                        () -> assertTrue(constraints.failingLength() < OVERSIZED_LEN / 10,
+                                "Length checked too late: " + constraints.failingLength()),
                         () -> assertTrue(consumed < OVERSIZED_LEN / 10,
                                 "Too much input consumed: " + consumed));
             }
@@ -57,8 +63,8 @@ class AsyncDecimalBufferingTest extends AsyncTestBase
     }
 
     static Stream<Arguments> oversizedNumbers() {
-        // The single-chunk positive integer is covered by AsyncPositiveIntegerBufferingTest.
         return Stream.of(
+                Arguments.of("", 0),
                 Arguments.of("-", 0),
                 Arguments.of("", 1),
                 Arguments.of("-", 2),
@@ -71,13 +77,14 @@ class AsyncDecimalBufferingTest extends AsyncTestBase
     }
 
     @Test
-    void signedAndFloatingPointNumbersAtLimitStillParse() throws Exception {
+    void numbersAtLimitStillParse() throws Exception {
+        verifyValidNumber("7", MAX_NUM_LEN);
         for (int length : new int[] { MAX_NUM_LEN - 1, MAX_NUM_LEN }) {
             String digits = "7".repeat(length);
             String fraction = "7".repeat(length - 1);
             String exponent = "7".repeat(length - 2);
             for (String value : new String[] {
-                    "-" + digits, "+" + digits, "1." + fraction, "-1." + fraction,
+                    digits, "-" + digits, "+" + digits, "1." + fraction, "-1." + fraction,
                     "." + digits, "-." + digits, "1e+" + fraction, "-1.2E-" + exponent }) {
                 verifyValidNumber(value, MAX_NUM_LEN);
             }
@@ -105,113 +112,105 @@ class AsyncDecimalBufferingTest extends AsyncTestBase
     }
 
     @Test
-    void numbersOneDigitOverLimitStillRejected() throws Exception {
+    void numbersOverLimitStillRejected() throws Exception {
+        // Just one digit over the limit
         String digits = "7".repeat(MAX_NUM_LEN + 1);
         for (String value : new String[] {
                 "-" + digits, "+" + digits, "+." + digits,
                 "1." + "7".repeat(MAX_NUM_LEN), "-1.2e+" + "7".repeat(MAX_NUM_LEN - 1) }) {
-            for (boolean byteBuffer : new boolean[] { false, true }) {
-                for (int chunkSize : new int[] { 1, OVERSIZED_LEN }) {
-                    RecordingConstraints constraints = new RecordingConstraints(MAX_NUM_LEN);
-                    JsonFactory factory = factory(constraints, JsonRecyclerPools.nonRecyclingPool());
-                    byte[] input = utf8Bytes(value + " ");
-                    try (AsyncReaderWrapper reader = byteBuffer
-                            ? asyncForByteBuffer(factory, chunkSize, input, 0)
-                            : asyncForBytes(factory, chunkSize, input, 0)) {
-                        assertThrows(StreamConstraintsException.class, reader::nextToken);
-                        assertTrue(constraints.failingLength > MAX_NUM_LEN);
-                    }
-                }
+            for (int chunkSize : new int[] { 1, OVERSIZED_LEN }) {
+                verifyRejected(value, chunkSize, JsonRecyclerPools.nonRecyclingPool());
             }
+        }
+        // Oversized integer in chunks
+        for (int chunkSize : new int[] { 1, 100, 4096 }) {
+            verifyRejected(OVERSIZED_INT, chunkSize, JsonRecyclerPools.nonRecyclingPool());
         }
     }
 
     @Test
-    void reusedLargeBuffersStillRejectOversizedNumbers() throws Exception {
-        // Complements the recycled integer buffer test with an FP value using all parts.
-        for (boolean byteBuffer : new boolean[] { false, true }) {
+    void recycledLargeBufferStillHonorsNumberLimit() throws Exception {
+        for (AsyncInput in : AsyncInput.values()) {
             RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newBoundedPool(1);
             BufferRecycler recycler = pool.acquireAndLinkPooled();
-            recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, new char[60_000]);
+            char[] largeBuffer = new char[60_000];
+            recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, largeBuffer);
             recycler.releaseToPool();
-            RecordingConstraints constraints = new RecordingConstraints(MAX_NUM_LEN);
-            JsonFactory factory = factory(constraints, pool);
-            byte[] input = utf8Bytes("-1.2E-" + "7".repeat(OVERSIZED_LEN) + " ");
-            try (JsonParser parser = parser(factory, byteBuffer)) {
-                feed(parser, byteBuffer, input, 0, input.length);
-                assertThrows(StreamConstraintsException.class, parser::nextToken);
-                assertTrue(constraints.failingLength > MAX_NUM_LEN);
+
+            String number = "7".repeat(MAX_NUM_LEN);
+            try (AsyncReaderWrapper reader = in.wrap(
+                    factory(new RecordingStreamReadConstraints(MAX_NUM_LEN), pool),
+                    OVERSIZED_LEN + 1, utf8Bytes(number + " "))) {
+                assertToken(JsonToken.VALUE_NUMBER_INT, reader.nextToken());
+                assertEquals(number, reader.currentText());
+            }
+            // Verify that the normal parse actually used the seeded buffer.
+            recycler = pool.acquireAndLinkPooled();
+            assertSame(largeBuffer, recycler.allocCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER));
+            recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, largeBuffer);
+            recycler.releaseToPool();
+
+            // Integer and FP value using all parts
+            for (String value : new String[] { OVERSIZED_INT, "-1.2E-" + OVERSIZED_INT }) {
+                verifyRejected(value, OVERSIZED_LEN + 10, pool);
             }
         }
     }
 
     private void verifyValidNumber(String value, int maxNumberLength) throws Exception {
-        for (boolean byteBuffer : new boolean[] { false, true }) {
-            for (int chunkSize : new int[] { 1, OVERSIZED_LEN }) {
-                JsonFactory factory = factory(new RecordingConstraints(maxNumberLength),
+        final boolean isInt = value.indexOf('.') < 0 && value.indexOf('e') < 0
+                && value.indexOf('E') < 0;
+        final byte[] input = utf8Bytes(value + " ");
+        for (AsyncInput in : AsyncInput.values()) {
+            for (int chunkSize : new int[] { 1, 100, OVERSIZED_LEN + 1 }) {
+                JsonFactory factory = factory(new RecordingStreamReadConstraints(maxNumberLength),
                         JsonRecyclerPools.nonRecyclingPool());
-                byte[] input = utf8Bytes(value + " ");
-                try (AsyncReaderWrapper reader = byteBuffer
-                        ? asyncForByteBuffer(factory, chunkSize, input, 0)
-                        : asyncForBytes(factory, chunkSize, input, 0)) {
-                    JsonToken expected = value.indexOf('.') >= 0 || value.indexOf('e') >= 0
-                            || value.indexOf('E') >= 0 ? JsonToken.VALUE_NUMBER_FLOAT
-                                    : JsonToken.VALUE_NUMBER_INT;
-                    assertToken(expected, reader.nextToken());
+                try (AsyncReaderWrapper reader = in.wrap(factory, chunkSize, input)) {
+                    assertToken(isInt ? JsonToken.VALUE_NUMBER_INT : JsonToken.VALUE_NUMBER_FLOAT,
+                            reader.nextToken());
                     assertEquals(value, reader.currentText());
                     assertEquals(value.length(), reader.parser().getStringLength());
+                    if (isInt) {
+                        assertEquals(new BigInteger(value), reader.getBigIntegerValue());
+                    }
                     assertNull(reader.nextToken());
                 }
             }
         }
     }
 
-    private JsonFactory factory(RecordingConstraints constraints, RecyclerPool<BufferRecycler> pool) {
+    private void verifyRejected(String value, int chunkSize, RecyclerPool<BufferRecycler> pool)
+        throws Exception
+    {
+        final byte[] input = utf8Bytes(value + " ");
+        for (AsyncInput in : AsyncInput.values()) {
+            RecordingStreamReadConstraints constraints = new RecordingStreamReadConstraints(MAX_NUM_LEN);
+            try (AsyncReaderWrapper reader = in.wrap(factory(constraints, pool), chunkSize, input)) {
+                assertThrows(StreamConstraintsException.class, reader::nextToken);
+                assertTrue(constraints.failingLength() > MAX_NUM_LEN);
+            }
+        }
+    }
+
+    private JsonFactory factory(RecordingStreamReadConstraints constraints,
+            RecyclerPool<BufferRecycler> pool) {
         return JsonFactory.builder().streamReadConstraints(constraints).recyclerPool(pool)
                 .enable(JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS,
                         JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS).build();
     }
 
-    private JsonParser parser(JsonFactory factory, boolean byteBuffer) {
-        return byteBuffer ? factory.createNonBlockingByteBufferParser(ObjectReadContext.empty())
+    private JsonParser parser(JsonFactory factory, AsyncInput in) {
+        return (in == AsyncInput.BYTE_BUFFER)
+                ? factory.createNonBlockingByteBufferParser(ObjectReadContext.empty())
                 : factory.createNonBlockingByteArrayParser(ObjectReadContext.empty());
     }
 
-    private void feed(JsonParser parser, boolean byteBuffer, byte[] input, int start, int end) {
-        if (byteBuffer) {
+    private void feed(JsonParser parser, AsyncInput in, byte[] input, int start, int end) {
+        if (in == AsyncInput.BYTE_BUFFER) {
             ((ByteBufferFeeder) parser.nonBlockingInputFeeder())
                     .feedInput(ByteBuffer.wrap(input, start, end - start));
         } else {
             ((ByteArrayFeeder) parser.nonBlockingInputFeeder()).feedInput(input, start, end);
-        }
-    }
-
-    private static final class RecordingConstraints extends StreamReadConstraints {
-        int failingLength;
-
-        RecordingConstraints(int maxNumberLength) {
-            super(DEFAULT_MAX_DEPTH, DEFAULT_MAX_DOC_LEN, DEFAULT_MAX_TOKEN_COUNT,
-                    maxNumberLength, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN);
-        }
-
-        @Override
-        public void validateIntegerLength(int length) throws StreamConstraintsException {
-            try {
-                super.validateIntegerLength(length);
-            } catch (StreamConstraintsException e) {
-                failingLength = length;
-                throw e;
-            }
-        }
-
-        @Override
-        public void validateFPLength(int length) throws StreamConstraintsException {
-            try {
-                super.validateFPLength(length);
-            } catch (StreamConstraintsException e) {
-                failingLength = length;
-                throw e;
-            }
         }
     }
 }

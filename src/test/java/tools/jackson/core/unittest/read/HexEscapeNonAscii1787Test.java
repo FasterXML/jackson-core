@@ -1,7 +1,5 @@
 package tools.jackson.core.unittest.read;
 
-import java.io.ByteArrayOutputStream;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.*;
@@ -19,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class HexEscapeNonAscii1787Test extends JacksonCoreTestBase
 {
-    private final JsonFactory FACTORY = newStreamFactory();
+    private final static JsonFactory FACTORY = JSON_FACTORY;
 
     @Test
     void nonAsciiHexDigitsRejected() throws Exception
@@ -53,7 +51,7 @@ class HexEscapeNonAscii1787Test extends JacksonCoreTestBase
     void truncatedUtf8HexDigitRejected() throws Exception
     {
         for (int mode : ALL_BINARY_MODES) {
-            byte[] doc = _bytes("[\"\\u", new int[] { 0xE2, 0x81 }, "");
+            byte[] doc = utf8Bytes("[\"\\u", new int[] { 0xE2, 0x81 }, "");
             try (JsonParser p = createParser(FACTORY, mode, doc)) {
                 assertToken(JsonToken.START_ARRAY, p.nextToken());
                 assertToken(JsonToken.VALUE_STRING, p.nextToken());
@@ -116,8 +114,8 @@ class HexEscapeNonAscii1787Test extends JacksonCoreTestBase
     private void _testBrokenBytes(int[] badBytes, String expCharDesc) throws Exception
     {
         for (int mode : ALL_BINARY_MODES) {
-            for (byte[] doc : new byte[][] { _bytes("[\"\\u", badBytes, "\"]"),
-                    _bytes("{\"\\u", badBytes, "\":1}") }) {
+            for (byte[] doc : new byte[][] { utf8Bytes("[\"\\u", badBytes, "\"]"),
+                    utf8Bytes("{\"\\u", badBytes, "\":1}") }) {
                 try (JsonParser p = createParser(FACTORY, mode, doc)) {
                     while (p.nextToken() != null) {
                         p.getString();
@@ -143,16 +141,5 @@ class HexEscapeNonAscii1787Test extends JacksonCoreTestBase
             verifyException(e, "expected a hex-digit");
             return e.getLocation();
         }
-    }
-
-    static byte[] _bytes(String prefix, int[] raw, String suffix) throws Exception
-    {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        bytes.write(prefix.getBytes("UTF-8"));
-        for (int b : raw) {
-            bytes.write(b);
-        }
-        bytes.write(suffix.getBytes("UTF-8"));
-        return bytes.toByteArray();
     }
 }

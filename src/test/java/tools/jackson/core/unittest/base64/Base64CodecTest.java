@@ -213,6 +213,7 @@ class Base64CodecTest
         }
         try {
             Base64Variants.MIME.decode("!@##@%$#%&*^(&)(*");
+            fail("Should not pass");
         } catch (IllegalArgumentException iae) {
             verifyException(iae, "Illegal character");
         }
@@ -254,28 +255,16 @@ class Base64CodecTest
             variant.withPaddingForbidden().decode(BASE64_HELLO_WITHOUT_PADDING);
         }
 
-        //testing for MODIFIED_FOR_URL
-
-        final String BASE64_HELLO = "aGVsbG8=";
-        try {
-            Base64Variants.MODIFIED_FOR_URL.withPaddingForbidden().decode(BASE64_HELLO);
-            fail("Should not pass");
-        } catch (IllegalArgumentException iae) {
-            verifyException(iae, "illegal character");
-        }
-
-        try {
-            Base64Variants.MODIFIED_FOR_URL.withPaddingAllowed().decode(BASE64_HELLO);
-            fail("Should not pass");
-        } catch (IllegalArgumentException iae) {
-            verifyException(iae, "illegal character");
-        }
-
-        try {
-            Base64Variants.MODIFIED_FOR_URL.withPaddingRequired().decode(BASE64_HELLO);
-            fail("Should not pass");
-        } catch (IllegalArgumentException iae) {
-            verifyException(iae, "illegal character");
+        // MODIFIED_FOR_URL: padding char is not legal at all
+        final Base64Variant url = Base64Variants.MODIFIED_FOR_URL;
+        for (Base64Variant variant : Arrays.asList(url.withPaddingForbidden(),
+                url.withPaddingAllowed(), url.withPaddingRequired())) {
+            try {
+                variant.decode("aGVsbG8=");
+                fail("Should not pass");
+            } catch (IllegalArgumentException iae) {
+                verifyException(iae, "illegal character");
+            }
         }
 
         final String BASE64_HELLO_WITHOUT_PADDING = "aGVsbG8";

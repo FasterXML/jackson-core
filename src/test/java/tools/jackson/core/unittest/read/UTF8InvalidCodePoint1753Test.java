@@ -51,7 +51,7 @@ class UTF8InvalidCodePoint1753Test
 
     private final static int[] BYTES_PER_READ = { 1, 2, 3, 100 };
 
-    private final JsonFactory FACTORY = JsonFactory.builder()
+    private final static JsonFactory FACTORY = JsonFactory.builder()
             .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
             .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
             .build();
@@ -111,7 +111,6 @@ class UTF8InvalidCodePoint1753Test
         // invalid sequence on its fast (non-split) path, with `_inputPtr` not synced
         final String prefix = "[\"\u00E9" + "a".repeat(40);
         final byte[] doc = _doc(new String[] { prefix, "\",1,2,3,4,5,6,7,8,9]" }, sequence);
-        final String docDesc = "doc=" + _desc(doc);
         int expColumn = -1;
         // (DataInput-backed parser does not track location)
         for (int mode : new int[] { MODE_INPUT_STREAM, MODE_INPUT_STREAM_THROTTLED }) {
@@ -126,10 +125,10 @@ class UTF8InvalidCodePoint1753Test
             final int column = e.getLocation().getColumnNr();
             if (expColumn < 0) {
                 // must be past the leading content, within the sequence
-                assertTrue(column > prefix.length() + 1, docDesc + ": column " + column);
+                assertTrue(column > prefix.length() + 1, () -> "doc=" + _desc(doc) + ": column " + column);
                 expColumn = column;
             }
-            assertEquals(expColumn, column, "mode=" + mode + ", " + docDesc);
+            assertEquals(expColumn, column, () -> "mode=" + mode + ", doc=" + _desc(doc));
         }
         for (int bytesPerRead : BYTES_PER_READ) {
             for (boolean byteBuffer : new boolean[] { false, true }) {
@@ -140,7 +139,7 @@ class UTF8InvalidCodePoint1753Test
                     StreamReadException e = assertThrows(StreamReadException.class, p::nextToken);
                     verifyException(e, expMsg);
                     assertEquals(expColumn, e.getLocation().getColumnNr(),
-                            "byteBuffer=" + byteBuffer + ", bytesPerRead=" + bytesPerRead + ", " + docDesc);
+                            () -> "byteBuffer=" + byteBuffer + ", bytesPerRead=" + bytesPerRead + ", doc=" + _desc(doc));
                 }
             }
         }
@@ -199,7 +198,7 @@ class UTF8InvalidCodePoint1753Test
                         }
                     }
                 }
-            }, "mode=" + mode + ", doc=" + _desc(doc));
+            }, () -> "mode=" + mode + ", doc=" + _desc(doc));
             verifyException(e, _expMessage(r));
         }
     }
@@ -213,7 +212,7 @@ class UTF8InvalidCodePoint1753Test
                         : AsyncTestBase.asyncForBytes(FACTORY, bytesPerRead, doc, 0)) {
                     assertToken(JsonToken.START_ARRAY, p.nextToken());
                     StreamReadException e = assertThrows(StreamReadException.class, p::nextToken,
-                            "byteBuffer=" + byteBuffer + ", bytesPerRead=" + bytesPerRead
+                            () -> "byteBuffer=" + byteBuffer + ", bytesPerRead=" + bytesPerRead
                             + ", doc=" + _desc(doc));
                     verifyException(e, _expMessage(r));
                 }
@@ -238,15 +237,7 @@ class UTF8InvalidCodePoint1753Test
 
     private static byte[] _doc(String[] ctxt, int[] sequence)
     {
-        final byte[] prefix = utf8Bytes(ctxt[0]);
-        final byte[] suffix = utf8Bytes(ctxt[1]);
-        final byte[] doc = new byte[prefix.length + sequence.length + suffix.length];
-        System.arraycopy(prefix, 0, doc, 0, prefix.length);
-        for (int i = 0; i < sequence.length; ++i) {
-            doc[prefix.length + i] = (byte) sequence[i];
-        }
-        System.arraycopy(suffix, 0, doc, prefix.length + sequence.length, suffix.length);
-        return doc;
+        return utf8Bytes(ctxt[0], sequence, ctxt[1]);
     }
 
     private static String _desc(byte[] doc)

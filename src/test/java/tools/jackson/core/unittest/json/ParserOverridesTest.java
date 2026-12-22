@@ -1,14 +1,9 @@
 package tools.jackson.core.unittest.json;
 
-import java.io.ByteArrayInputStream;
-import java.io.StringReader;
-
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
-import tools.jackson.core.ObjectReadContext;
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,17 +19,17 @@ public class ParserOverridesTest extends JacksonCoreTestBase
     @Test
     void testTokenAccess() throws Exception
     {
-        JsonFactory jf = new JsonFactory();
-        _testTokenAccess(jf, false);
-        _testTokenAccess(jf, true);
+        for (int mode : ALL_MODES) {
+            _testTokenAccess(mode);
+        }
     }
 
     @Test
     void testCurrentName() throws Exception
     {
-        JsonFactory jf = new JsonFactory();
-        _testCurrentName(jf, false);
-        _testCurrentName(jf, true);
+        for (int mode : ALL_MODES) {
+            _testCurrentName(mode);
+        }
     }
 
     /*
@@ -43,12 +38,9 @@ public class ParserOverridesTest extends JacksonCoreTestBase
     /**********************************************************
      */
 
-    public void _testTokenAccess(JsonFactory jf, boolean useStream) throws Exception
+    private void _testTokenAccess(int mode) throws Exception
     {
-        final String DOC = "[ ]";
-        JsonParser jp = useStream ?
-                jf.createParser(ObjectReadContext.empty(), new ByteArrayInputStream(DOC.getBytes("UTF-8")))
-                : jf.createParser(ObjectReadContext.empty(), DOC);
+        JsonParser jp = createParser(mode, "[ ]");
         assertNull(jp.currentToken());
         jp.clearCurrentToken();
         assertNull(jp.currentToken());
@@ -67,12 +59,9 @@ public class ParserOverridesTest extends JacksonCoreTestBase
         jp.close();
     }
 
-    private void _testCurrentName(JsonFactory jf, boolean useStream) throws Exception
+    private void _testCurrentName(int mode) throws Exception
     {
-        final String DOC = "{\"first\":{\"second\":3, \"third\":false}}";
-        JsonParser jp = useStream ?
-                jf.createParser(ObjectReadContext.empty(), new ByteArrayInputStream(DOC.getBytes("UTF-8")))
-                : jf.createParser(ObjectReadContext.empty(), new StringReader(DOC));
+        JsonParser jp = createParser(mode, "{\"first\":{\"second\":3, \"third\":false}}");
         assertNull(jp.currentToken());
         assertToken(JsonToken.START_OBJECT, jp.nextToken());
         assertToken(JsonToken.PROPERTY_NAME, jp.nextToken());

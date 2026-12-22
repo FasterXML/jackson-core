@@ -84,20 +84,13 @@ public class ParserMinimalBaseConstraintsTest extends JacksonCoreTestBase
             .maxTokenCount(4L).build();
 
     @Test
-    void explicitConstraintsExposedByAccessor() throws Exception
-    {
-        try (StubParser p = new StubParser(ObjectReadContext.empty(), CONSTRAINED, 2)) {
-            assertSame(CONSTRAINED, p.streamReadConstraints());
-            assertEquals(4L, p.streamReadConstraints().getMaxTokenCount());
-        }
-    }
-
-    @Test
-    void explicitConstraintsUsedForTokenCount() throws Exception
+    void explicitConstraintsUsed() throws Exception
     {
         // Read context has defaults (no token limit), so a limit can only be
         // enforced if constraints passed explicitly are the ones actually used
         try (StubParser p = new StubParser(ObjectReadContext.empty(), CONSTRAINED, 10)) {
+            assertSame(CONSTRAINED, p.streamReadConstraints());
+            assertEquals(4L, p.streamReadConstraints().getMaxTokenCount());
             while (p.nextToken() != null) { }
             fail("Should not pass; should fail on token count limit of 4");
         } catch (StreamConstraintsException e) {

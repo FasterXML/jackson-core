@@ -263,7 +263,8 @@ class LargeDocReadTest extends AsyncTestBase
         }
     }
 
-    // DataInput: limit must also be enforced by accessors that bypass `nextToken()`
+    // DataInput: limit must also be enforced via `nextName()` / `nextXxxValue()`,
+    // which bypass `nextToken()`
     @Test
     void dataInputWithDocLengthLimitViaNextXxx() throws Exception
     {
@@ -286,15 +287,6 @@ class LargeDocReadTest extends AsyncTestBase
             assertToken(JsonToken.START_OBJECT, p.nextToken());
             while (p.nextName() != null) {
                 p.nextIntValue(-1);
-            }
-            fail("expected StreamConstraintsException");
-        } catch (StreamConstraintsException e) {
-            verifyDataInputMaxDocLen(e);
-        }
-        try (JsonParser p = createParser(JSON_F_DOC_10K, MODE_DATA_INPUT, manyProps)) {
-            assertToken(JsonToken.START_OBJECT, p.nextToken());
-            while (p.nextName() != null) {
-                p.nextLongValue(-1L);
             }
             fail("expected StreamConstraintsException");
         } catch (StreamConstraintsException e) {

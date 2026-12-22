@@ -33,13 +33,12 @@ public class UTF8DataInputWithDocLengthJsonParser
         super(readCtxt, ctxt, stdFeatures, formatFeatures, inputData, sym, firstByte);
         // Count first byte (read by factory). NOTE: possible UTF-8 BOM (3 bytes),
         // skipped before this constructor, is not tracked.
-        _bytesRead = (firstByte < 0) ? 0 : 1;
+        _bytesRead = 1;
     }
 
     @Override
     protected int readUnsignedByte() throws IOException {
-        // Count only after successful read (not on EOF); validate on every byte
-        // so that no accessor can read past the limit
+        // Count only after successful read (not on EOF)
         final int b = super.readUnsignedByte();
         _streamReadConstraints.validateDocumentLength(++_bytesRead);
         return b;

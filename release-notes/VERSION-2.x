@@ -89,6 +89,12 @@ a pure JSON library.
 
 No changes since 2.21
 
+2.21.11 (not yet released)
+
+#1932: Remove obsolete Boost license attribution for shaded FastDoubleParser
+ (reported by @beckersascha1106)
+ (fix by @pjfanning)
+
 2.21.10 (12-Dec-2026)
 
 #1840: Improve `ByteQuadsCanonicalizer` hash mixing for long property names

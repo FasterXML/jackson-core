@@ -152,25 +152,26 @@ class NonStandardHexNumbers707Test extends JacksonCoreTestBase
     // the decoded value; result must not depend on which accessor was called first
     @Test
     void hexDecimalValueAfterDoubleOrFloat() throws Exception {
+        _expectDecimalAfterFP("0x1F", BigInteger.valueOf(0x1F));
+        _expectDecimalAfterFP("-0x10", BigInteger.valueOf(-0x10));
+        _expectDecimalAfterFP("0x80000000", BigInteger.valueOf(0x80000000L));
+        _expectDecimalAfterFP("0x1ffffffffffffffff", new BigInteger("1ffffffffffffffff", 16));
+    }
+
+    private void _expectDecimalAfterFP(String literal, BigInteger exp) throws Exception {
+        final BigDecimal expected = new BigDecimal(exp);
+        final String input = " " + literal + " ";
         for (int mode : ALL_MODES) {
-            for (String literal : new String[] {
-                    "0x1F", "-0x10", "0x80000000", "0x1ffffffffffffffff" }) {
-                final BigDecimal expected;
-                try (JsonParser p = createParser(HEX_F, mode, " " + literal + " ")) {
+            for (boolean viaFloat : new boolean[] { false, true }) {
+                try (JsonParser p = createParser(HEX_F, mode, input)) {
                     assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    expected = p.getDecimalValue();
-                }
-                try (JsonParser p = createParser(HEX_F, mode, " " + literal + " ")) {
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    p.getDoubleValue();
+                    if (viaFloat) {
+                        p.getFloatValue();
+                    } else {
+                        p.getDoubleValue();
+                    }
                     assertEquals(expected, p.getDecimalValue(),
-                            "after getDoubleValue() for " + literal + " (mode " + mode + ")");
-                }
-                try (JsonParser p = createParser(HEX_F, mode, " " + literal + " ")) {
-                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
-                    p.getFloatValue();
-                    assertEquals(expected, p.getDecimalValue(),
-                            "after getFloatValue() for " + literal + " (mode " + mode + ")");
+                            literal + " (mode " + mode + ", viaFloat=" + viaFloat + ")");
                 }
             }
         }

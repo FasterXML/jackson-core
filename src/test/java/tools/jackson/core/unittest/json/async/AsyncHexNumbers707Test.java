@@ -91,25 +91,26 @@ class AsyncHexNumbers707Test extends AsyncTestBase
     // the decoded value; result must not depend on which accessor was called first
     @Test
     void hexDecimalValueAfterDoubleOrFloat() throws Exception {
-        for (String literal : new String[] { "0x1F", "-0x10", "0x1ffffffffffffffff" }) {
-            byte[] doc = _jsonDoc(" " + literal + " ");
-            for (int readSize : new int[] {1, 5, 1000}) {
-                final BigDecimal expected;
+        _expectDecimalAfterFP("0x1F", BigInteger.valueOf(0x1F));
+        _expectDecimalAfterFP("-0x10", BigInteger.valueOf(-0x10));
+        _expectDecimalAfterFP("0x80000000", BigInteger.valueOf(0x80000000L));
+        _expectDecimalAfterFP("0x1ffffffffffffffff", new BigInteger("1ffffffffffffffff", 16));
+    }
+
+    private void _expectDecimalAfterFP(String literal, BigInteger exp) throws Exception {
+        final BigDecimal expected = new BigDecimal(exp);
+        final byte[] doc = _jsonDoc(" " + literal + " ");
+        for (int readSize : new int[] {1, 5, 1000}) {
+            for (boolean viaFloat : new boolean[] { false, true }) {
                 try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize, doc, 1)) {
                     assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-                    expected = r.getDecimalValue();
-                }
-                try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize, doc, 1)) {
-                    assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-                    r.getDoubleValue();
+                    if (viaFloat) {
+                        r.getFloatValue();
+                    } else {
+                        r.getDoubleValue();
+                    }
                     assertEquals(expected, r.getDecimalValue(),
-                            "after getDoubleValue() for " + literal + " (readSize " + readSize + ")");
-                }
-                try (AsyncReaderWrapper r = asyncForBytes(HEX_F, readSize, doc, 1)) {
-                    assertToken(JsonToken.VALUE_NUMBER_INT, r.nextToken());
-                    r.getFloatValue();
-                    assertEquals(expected, r.getDecimalValue(),
-                            "after getFloatValue() for " + literal + " (readSize " + readSize + ")");
+                            literal + " (readSize " + readSize + ", viaFloat=" + viaFloat + ")");
                 }
             }
         }

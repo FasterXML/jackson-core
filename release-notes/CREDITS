@@ -253,6 +253,9 @@ Ubeddulla Khan (@ubeddulla)
  * Contributed #1905: Stale `currentToken()` in `FilteringParserDelegate` for empty
    Array/Object
   (3.1.10, 3.3.1)
+ * Reported, contributed fix for #1934: `JsonParser.getDecimalValue()` fails for hex
+   integer after `getDoubleValue()`/`getFloatValue()`
+  (3.4.0)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for

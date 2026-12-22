@@ -961,7 +961,7 @@ public abstract class ParserBase extends ParserMinimalBase
         if (_numberIsNaN) { // [core#1828]
             _reportNonNumericConversion(BigDecimal.class);
         }
-        // 15-Dec-2026, ubeddulla: [core#707] Integral token has exact decoded value,
+        // 15-Dec-2026, ubeddulla: [core#1934] Integral token has exact decoded value,
         //   and its text may not be base-10 (hex literal like `0x1F`)
         if (_currToken != JsonToken.VALUE_NUMBER_INT
                 && (_numTypesValid & (NR_DOUBLE | NR_FLOAT)) != 0) {

@@ -148,7 +148,7 @@ class NonStandardHexNumbers707Test extends JacksonCoreTestBase
         }
     }
 
-    // [core#707]: textual form of a hex literal is base-16, so conversions must use
+    // [core#1934]: textual form of a hex literal is base-16, so conversions must use
     // the decoded value; result must not depend on which accessor was called first
     @Test
     void hexDecimalValueAfterDoubleOrFloat() throws Exception {

@@ -23,6 +23,9 @@ JSON library.
 #1914: `TextBuffer` gives a smaller segment back to the `BufferRecycler` after
   trimming trailing spaces
  (reported, fix contributed by @franz1981)
+#1931: `maxDocumentLength` not enforced for `DataInput`-backed parser by `nextName()`,
+  `nextXxxValue()`, `getString()` (only by `nextToken()`)
+ (reported by @b1sted)
 
 3.3.1 (13-Dec-2026)
 

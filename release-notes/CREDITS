@@ -268,6 +268,11 @@ Sai Gokul N V (@nvsaigokul-sudo)
    out-of-range exponent (instead of `StreamReadException`)
   (3.1.9, 3.3.1)
 
+Nikita Mandrykin (@b1sted)
+ * Reported #1931: `maxDocumentLength` not enforced for `DataInput`-backed parser by
+   `nextName()`, `nextXxxValue()`, `getString()` (only by `nextToken()`)
+  (3.3.2)
+
 @jamesagnew
  * Requested #1158: Allow suppressing the source-redaction note from locations
   (3.4.0)

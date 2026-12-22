@@ -1,5 +1,6 @@
 package tools.jackson.core.unittest.constraints;
 
+import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
@@ -16,6 +17,7 @@ import tools.jackson.core.async.ByteArrayFeeder;
 import tools.jackson.core.async.ByteBufferFeeder;
 import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.unittest.async.AsyncTestBase;
 import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
 import tools.jackson.core.unittest.testutil.MockDataInput;
@@ -127,6 +129,102 @@ class LargeDocReadTest extends AsyncTestBase
         StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
                 () -> feeder.accept(whitespace(1)));
         verifyException(e, "Document length (10001)");
+    }
+
+    // [core#1931] DataInput: limit must also be enforced via `nextName()` /
+    // `nextXxxValue()`, which bypass `nextToken()`
+    @Test
+    void dataInputDocLengthViaNextXxx() throws Exception
+    {
+        final String doc = "{\"a\":\"" + "x".repeat(12_000) + "\",\"b\":123,\"c\":true}";
+        _verifyDataInputMaxDocLen(JSON_F_DOC_10K, doc, p -> {
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            assertEquals("a", p.nextName());
+            p.nextStringValue();
+        });
+
+        final StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < 2_000; ++i) {
+            sb.append("\"n").append(i).append("\":").append(i).append(',');
+        }
+        final String manyProps = sb.append("\"last\":true}").toString();
+        _verifyDataInputMaxDocLen(JSON_F_DOC_10K, manyProps, p -> {
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            while (p.nextName() != null) {
+                p.nextIntValue(-1);
+            }
+        });
+        _verifyDataInputMaxDocLen(JSON_F_DOC_10K, manyProps.replaceAll(":\\d+", ":false"), p -> {
+            assertToken(JsonToken.START_OBJECT, p.nextToken());
+            while (p.nextName() != null) {
+                p.nextBooleanValue();
+            }
+        });
+    }
+
+    // [core#1931] DataInput: limit must be enforced when lazily decoding String value
+    @Test
+    void dataInputDocLengthLazyString() throws Exception
+    {
+        final String doc = "\"" + "x".repeat(12_000) + "\"";
+        for (Consumer<JsonParser> accessor : List.<Consumer<JsonParser>>of(
+                JsonParser::getString,
+                JsonParser::finishToken,
+                p -> p.readString(new StringWriter()))) {
+            _verifyDataInputMaxDocLen(JSON_F_DOC_10K, doc, p -> {
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                accessor.accept(p);
+            });
+        }
+    }
+
+    // [core#1931] DataInput: must fail as soon as limit exceeded, not at end of
+    // token/white space
+    @Test
+    void dataInputDocLengthFailsEarly() throws Exception
+    {
+        // Content past the limit is invalid: must not get far enough to notice
+        _verifyDataInputMaxDocLen(JSON_F_DOC_10K, " ".repeat(10_050) + "@",
+                JsonParser::nextToken);
+        _verifyDataInputMaxDocLen(JSON_F_DOC_10K.rebuild()
+                    .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS).build(),
+                "/*" + "x".repeat(10_050),
+                JsonParser::nextToken);
+        _verifyDataInputMaxDocLen(JSON_F_DOC_10K, "[\"" + "x".repeat(10_050) + "\\q", p -> {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            p.skipChildren();
+        });
+    }
+
+    // [core#1931] DataInput: document of exactly max length accepted, one byte
+    // longer rejected; UTF-8 BOM is counted too
+    @Test
+    void dataInputDocLengthAtBoundary() throws Exception
+    {
+        try (JsonParser p = createParser(JSON_F_DOC_10K, MODE_DATA_INPUT,
+                generateExactLengthJSON(10_000))) {
+            consumeTokens(p);
+        }
+        _verifyDataInputMaxDocLen(JSON_F_DOC_10K, generateExactLengthJSON(10_001),
+                this::consumeTokens);
+
+        final String bom = "\uFEFF";
+        try (JsonParser p = createParser(JSON_F_DOC_10K, MODE_DATA_INPUT,
+                bom + generateExactLengthJSON(9_997))) {
+            consumeTokens(p);
+        }
+        _verifyDataInputMaxDocLen(JSON_F_DOC_10K, bom + generateExactLengthJSON(9_998),
+                this::consumeTokens);
+    }
+
+    // Validated on every byte, so failure must be reported at exactly limit + 1
+    private void _verifyDataInputMaxDocLen(JsonFactory f, String doc, Consumer<JsonParser> reader)
+    {
+        try (JsonParser p = createParser(f, MODE_DATA_INPUT, doc)) {
+            StreamConstraintsException e = assertThrows(StreamConstraintsException.class,
+                    () -> reader.accept(p));
+            verifyException(e, "Document length (10001) exceeds the maximum allowed (10000");
+        }
     }
 
     @Test

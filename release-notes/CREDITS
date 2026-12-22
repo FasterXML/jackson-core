@@ -244,3 +244,8 @@ Ubeddulla Khan (@ubeddulla)
  * Reported #1828: `JsonParser.getDecimalValue()` throws raw `NumberFormatException` for
    out-of-range exponent (instead of `StreamReadException`)
   (3.1.9, 3.3.1)
+
+Nikita Mandrykin (@b1sted)
+ * Reported #1931: `maxDocumentLength` not enforced for `DataInput`-backed parser by
+   `nextName()`, `nextXxxValue()`, `getString()` (only by `nextToken()`)
+  (3.3.2)

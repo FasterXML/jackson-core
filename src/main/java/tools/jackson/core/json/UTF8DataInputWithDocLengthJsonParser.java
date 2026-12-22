@@ -12,8 +12,9 @@ import tools.jackson.core.sym.ByteQuadsCanonicalizer;
  * {@link tools.jackson.core.StreamReadConstraints#getMaxDocumentLength()} limit.
  *<p>
  * Byte tracking is achieved by overriding {@link #readUnsignedByte()}: every
- * call increments {@link #_bytesRead} so that validation can be performed at
- * token boundaries in {@link #nextToken()}.
+ * call increments {@link #_bytesRead} and validates it, so that limit is
+ * enforced on all read paths (not just {@link #nextToken()}) and as soon
+ * as it is exceeded.
  *
  * @since 3.2
  */
@@ -30,22 +31,16 @@ public class UTF8DataInputWithDocLengthJsonParser
             ByteQuadsCanonicalizer sym, int firstByte)
     {
         super(readCtxt, ctxt, stdFeatures, formatFeatures, inputData, sym, firstByte);
-        // NOTE: bytes consumed by ByteSourceJsonBootstrapper.skipUTF8BOM() before this
-        // constructor (1 without BOM, 4 with BOM) are not tracked — the undercount of
-        // a few bytes is negligible for document length constraint enforcement.
+        // Count first byte (read by factory). NOTE: possible UTF-8 BOM (3 bytes),
+        // skipped before this constructor, is not tracked.
+        _bytesRead = 1;
     }
 
     @Override
     protected int readUnsignedByte() throws IOException {
-        ++_bytesRead;
-        return _inputData.readUnsignedByte();
+        // Count only after successful read (not on EOF)
+        final int b = super.readUnsignedByte();
+        _streamReadConstraints.validateDocumentLength(++_bytesRead);
+        return b;
     }
-
-    @Override
-    public JsonToken nextToken() throws JacksonException {
-        JsonToken token = super.nextToken();
-        _streamReadConstraints.validateDocumentLength(_bytesRead);
-        return token;
-    }
-
 }

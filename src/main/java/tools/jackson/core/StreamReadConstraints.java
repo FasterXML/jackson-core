@@ -27,6 +27,9 @@ import tools.jackson.core.exc.StreamReadException;
  *  <li>Maximum Token count: default {@code unlimited} (coded as {@code -1},
  *      (see {@link #DEFAULT_MAX_TOKEN_COUNT})
  *   </li>
+ *  <li>Maximum {@code BigDecimal} scale magnitude: default {@code unlimited} (coded as {@code -1},
+ *      (see {@link #DEFAULT_MAX_BIG_DECIMAL_SCALE})
+ *   </li>
  * </ul>
  */
 public class StreamReadConstraints
@@ -75,6 +78,14 @@ public class StreamReadConstraints
     public static final int DEFAULT_MAX_NAME_LEN = 50_000;
 
     /**
+     * Default setting for maximum {@link java.math.BigDecimal} scale magnitude:
+     * see {@link Builder#maxBigDecimalScale(int)} for details.
+     *
+     * @since 3.4
+     */
+    public static final int DEFAULT_MAX_BIG_DECIMAL_SCALE = -1;
+
+    /**
      * Limit for the maximum magnitude of Scale of {@link java.math.BigDecimal} that can be
      * converted to {@link java.math.BigInteger}.
      *<p>
@@ -90,10 +101,16 @@ public class StreamReadConstraints
     protected final int _maxStringLen;
     protected final int _maxNameLen;
 
+    /**
+     * @since 3.4
+     */
+    protected final int _maxBigDecimalScale;
+
     private static StreamReadConstraints DEFAULT =
         new StreamReadConstraints(DEFAULT_MAX_DEPTH,
                 DEFAULT_MAX_DOC_LEN, DEFAULT_MAX_TOKEN_COUNT,
-                DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN);
+                DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN,
+                DEFAULT_MAX_BIG_DECIMAL_SCALE);
 
     /**
      * Override the default StreamReadConstraints. These defaults are only used when {@link TokenStreamFactory}
@@ -116,7 +133,8 @@ public class StreamReadConstraints
         if (streamReadConstraints == null) {
             DEFAULT = new StreamReadConstraints(DEFAULT_MAX_DEPTH,
                     DEFAULT_MAX_DOC_LEN, DEFAULT_MAX_TOKEN_COUNT,
-                    DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN);
+                    DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN,
+                    DEFAULT_MAX_BIG_DECIMAL_SCALE);
         } else {
             DEFAULT = streamReadConstraints;
         }
@@ -129,6 +147,7 @@ public class StreamReadConstraints
         private int maxNumLen;
         private int maxStringLen;
         private int maxNameLen;
+        private int maxBigDecimalScale;
 
         /**
          * Sets the maximum nesting depth. The depth is a count of objects and arrays that have not
@@ -271,19 +290,58 @@ public class StreamReadConstraints
             return this;
         }
 
+        /**
+         * Sets the maximum allowed magnitude (absolute value) of scale of
+         * {@link java.math.BigDecimal}s that parser exposes to caller (for positive
+         * values over 0) or indicate that any scale is acceptable ({@code 0} or
+         * negative number). The default is "unlimited".
+         *<p>
+         * Limit applies to {@link JsonParser#getDecimalValue()}, and to
+         * {@link JsonParser#getNumberValue()} and its variants if result is a
+         * {@link java.math.BigDecimal}.
+         *<p>
+         * Decoding a value like {@code 1e10000000} is cheap, but operations like
+         * {@link java.math.BigDecimal#add}, {@link java.math.BigDecimal#setScale(int)}
+         * or {@link java.math.BigDecimal#toBigInteger()} on it can take seconds.
+         * {@link #maxNumberLength(int)} does not help, since it only limits length of
+         * the textual representation.
+         *<p>
+         * NOTE: accessors for other types, like {@link JsonParser#getDoubleValue()}, are
+         * not affected. {@link JsonParser#getBigIntegerValue()} has its own fixed limit, see
+         * {@link StreamReadConstraints#getMaxBigIntegerScale()}.
+         *
+         * @param maxBigDecimalScale the maximum allowed magnitude of scale if positive number
+         *   above 0; otherwise ({@code 0} or negative number) means "unlimited".
+         *
+         * @return this builder
+         *
+         * @since 3.4
+         */
+        public Builder maxBigDecimalScale(int maxBigDecimalScale) {
+            // Negative values and 0 mean "unlimited", mark with -1
+            if (maxBigDecimalScale <= 0) {
+                maxBigDecimalScale = -1;
+            }
+            this.maxBigDecimalScale = maxBigDecimalScale;
+            return this;
+        }
+
         Builder() {
             this(DEFAULT_MAX_DEPTH, DEFAULT_MAX_DOC_LEN, DEFAULT_MAX_TOKEN_COUNT,
-                    DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN);
+                    DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN,
+                    DEFAULT_MAX_BIG_DECIMAL_SCALE);
         }
 
         Builder(final int maxNestingDepth, final long maxDocLen, final long maxTokenCount,
-                final int maxNumLen, final int maxStringLen, final int maxNameLen) {
+                final int maxNumLen, final int maxStringLen, final int maxNameLen,
+                final int maxBigDecimalScale) {
             this.maxNestingDepth = maxNestingDepth;
             this.maxDocLen = maxDocLen;
             this.maxTokenCount = maxTokenCount;
             this.maxNumLen = maxNumLen;
             this.maxStringLen = maxStringLen;
             this.maxNameLen = maxNameLen;
+            this.maxBigDecimalScale = maxBigDecimalScale;
         }
 
         Builder(StreamReadConstraints src) {
@@ -293,11 +351,12 @@ public class StreamReadConstraints
             maxNumLen = src._maxNumLen;
             maxStringLen = src._maxStringLen;
             maxNameLen = src._maxNameLen;
+            maxBigDecimalScale = src._maxBigDecimalScale;
         }
 
         public StreamReadConstraints build() {
             return new StreamReadConstraints(maxNestingDepth, maxDocLen, maxTokenCount,
-                    maxNumLen, maxStringLen, maxNameLen);
+                    maxNumLen, maxStringLen, maxNameLen, maxBigDecimalScale);
         }
     }
 
@@ -314,9 +373,30 @@ public class StreamReadConstraints
      * @param maxStringLen Maximum String value length to allow
      * @param maxNameLen Maximum Object property name length to allow
      * @param maxTokenCount Maximum number of tokens to allow
+     *
+     * @deprecated Since 3.4 use variant that takes longer argument list
      */
+    @Deprecated // since 3.4
     protected StreamReadConstraints(int maxNestingDepth, long maxDocLen, long maxTokenCount,
             int maxNumLen, int maxStringLen, int maxNameLen)
+    {
+        this(maxNestingDepth, maxDocLen, maxTokenCount,
+                maxNumLen, maxStringLen, maxNameLen, DEFAULT_MAX_BIG_DECIMAL_SCALE);
+    }
+
+    /**
+     * @param maxNestingDepth Maximum input document nesting to allow
+     * @param maxDocLen Maximum input document length to allow
+     * @param maxNumLen Maximum number representation length to allow
+     * @param maxStringLen Maximum String value length to allow
+     * @param maxNameLen Maximum Object property name length to allow
+     * @param maxTokenCount Maximum number of tokens to allow
+     * @param maxBigDecimalScale Maximum magnitude of {@link java.math.BigDecimal} scale to allow
+     *
+     * @since 3.4
+     */
+    protected StreamReadConstraints(int maxNestingDepth, long maxDocLen, long maxTokenCount,
+            int maxNumLen, int maxStringLen, int maxNameLen, int maxBigDecimalScale)
     {
         _maxNestingDepth = maxNestingDepth;
         _maxDocLen = maxDocLen;
@@ -324,6 +404,7 @@ public class StreamReadConstraints
         _maxNumLen = maxNumLen;
         _maxStringLen = maxStringLen;
         _maxNameLen = maxNameLen;
+        _maxBigDecimalScale = maxBigDecimalScale;
     }
 
     public static Builder builder() {
@@ -453,6 +534,19 @@ public class StreamReadConstraints
      */
     public int getMaxBigIntegerScale() {
         return MAX_BIGINT_SCALE_MAGNITUDE;
+    }
+
+    /**
+     * Accessor for maximum magnitude (absolute value) of scale of
+     * {@link java.math.BigDecimal}s that parser exposes to caller:
+     * see {@link Builder#maxBigDecimalScale(int)} for details.
+     *
+     * @return Maximum allowed scale magnitude; {@code -1} if unlimited
+     *
+     * @since 3.4
+     */
+    public int getMaxBigDecimalScale() {
+        return _maxBigDecimalScale;
     }
 
     /*
@@ -672,6 +766,32 @@ public class StreamReadConstraints
                     "BigDecimal scale (%d) magnitude exceeds the maximum allowed (%d, from %s)",
                     scale, limit,
                     _constrainRef("getMaxBigIntegerScale"));
+        }
+    }
+
+    /**
+     * Convenience method that can be used to verify that the scale of a
+     * {@link java.math.BigDecimal} to expose to caller does not exceed the
+     * maximum magnitude specified by this constraints object (if any): if it does,
+     * a {@link StreamConstraintsException} is thrown.
+     *
+     * @param scale Scale (possibly negative) of {@link java.math.BigDecimal} to expose
+     *
+     * @throws StreamConstraintsException If magnitude (absolute value) of scale exceeds maximum
+     *    allowed
+     *
+     * @since 3.4
+     */
+    public void validateBigDecimalScale(int scale) throws StreamConstraintsException
+    {
+        // Widen to `long` as with `validateBigIntegerScale()`: scale may be `Integer.MIN_VALUE`
+        if ((Math.abs((long) scale) > _maxBigDecimalScale)
+                // Note: -1 used as marker for "unlimited"
+                && (_maxBigDecimalScale > 0)) {
+            throw _constructException(
+                    "BigDecimal scale (%d) magnitude exceeds the maximum allowed (%d, from %s)",
+                    scale, _maxBigDecimalScale,
+                    _constrainRef("getMaxBigDecimalScale"));
         }
     }
 

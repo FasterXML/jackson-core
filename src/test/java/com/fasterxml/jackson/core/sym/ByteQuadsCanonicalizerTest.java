@@ -77,6 +77,32 @@ class ByteQuadsCanonicalizerTest
         assertTrue(collisions > 0);
     }
 
+    // Second quad of 2-quad names (5 to 8 bytes) must not contribute to hash
+    // independently of seed: names found to collide with one seed should not
+    // collide with another
+    @Test
+    void twoQuadCollisionsAreSeedDependent()
+    {
+        final ByteQuadsCanonicalizer canonA = ByteQuadsCanonicalizer.createRoot(33333);
+        final ByteQuadsCanonicalizer canonB = ByteQuadsCanonicalizer.createRoot(987654321);
+
+        final Map<Integer, long[]> seen = new HashMap<>();
+        final Random rnd = new Random(7);
+        int collisions = 0;
+        for (int i = 0; i < 400_000; ++i) {
+            final int q1 = rnd.nextInt();
+            final int q2 = rnd.nextInt();
+            long[] old = seen.put(canonA.calcHash(q1, q2), new long[] { q1, q2 });
+            if (old != null && (old[0] != q1 || old[1] != q2)) {
+                ++collisions;
+                assertNotEquals(canonB.calcHash((int) old[0], (int) old[1]), canonB.calcHash(q1, q2),
+                        "Collision for one seed should not be collision for another");
+            }
+        }
+        // sanity check: 400k names over 32-bit hash should give some collisions
+        assertTrue(collisions > 0);
+    }
+
     private static int[] quads(String name)
     {
         byte[] b = name.getBytes(StandardCharsets.UTF_8);

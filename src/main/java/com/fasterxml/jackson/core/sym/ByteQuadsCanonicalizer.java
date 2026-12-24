@@ -400,7 +400,9 @@ public final class ByteQuadsCanonicalizer
         // 28-Jul-2019, tatu: From [core#548]: do not share if immediate rehash needed
         // 18-Nov-2026, ubeddulla: nor if spill-over area is full (failed due to hash collisions),
         //   as all later child tables would inherit it
-        if ((_parent != null) && maybeDirty() && !_spilloverFull()) {
+        // 24-Dec-2026: nor if it is close to full: later tables would fail
+        //   on the first few names that end up in spill-over
+        if ((_parent != null) && maybeDirty() && !_spilloverTooFullToShare()) {
             _parent.mergeChild(new TableInfo(this));
             // Let's also mark this instance as dirty, so that just in
             // case release was too early, there's no corruption of possibly shared data.
@@ -1180,12 +1182,17 @@ public final class ByteQuadsCanonicalizer
     {
         // For two quads, let's change algorithm a bit, to spice
         // things up (can do bit more processing anyway)
-        int hash = q1;
+        // 24-Dec-2026: seed must be mixed in before second quad, and second quad
+        //   non-linearly: with `f(q1) + q2 * MULT`, followed by seed, names
+        //   that collided for one seed collided for every seed.
+        int hash = q1 ^ _seed;
 
         hash += (hash >>> 15); // try mixing first and second byte pairs first
         hash ^= (hash >>> 9); // as well as lowest 2 bytes
-        hash += (q2 * MULT); // then add second quad
-        hash ^= _seed;
+        hash *= TAIL_MULT1;
+        hash = Integer.rotateLeft(hash, 15);
+        hash ^= q2; // then mix in second quad
+        hash *= TAIL_MULT2;
         hash += (hash >>> 16); // and shuffle some more
         hash ^= (hash >>> 4);
         hash += (hash << 3);
@@ -1381,6 +1388,21 @@ public final class ByteQuadsCanonicalizer
          *   since "long names" area follows. Instead, need to calculate from hash size.
          */
         return (_spilloverEnd + 4) >= (_hashSize << 3);
+    }
+
+    /**
+     * Helper method that checks whether spill-over area is full enough that
+     * the table should not be merged into the root table: for table sizes for
+     * which collisions are reported, when over half of the area is in use
+     * (with well-distributed hashes only a small fraction ever is).
+     */
+    private final boolean _spilloverTooFullToShare() {
+        // same size limit as in `_reportTooManyCollisions()`
+        if (_hashSize <= 1024) {
+            return _spilloverFull();
+        }
+        // spill-over area is `_hashSize` ints (1/8 of hash area)
+        return (_spilloverEnd - _spilloverStart()) > (_hashSize >> 1);
     }
 
     protected void _reportTooManyCollisions() throws StreamConstraintsException

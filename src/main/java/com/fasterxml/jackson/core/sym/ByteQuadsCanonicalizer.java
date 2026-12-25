@@ -1201,7 +1201,6 @@ public final class ByteQuadsCanonicalizer
         hash *= TAIL_MULT2;
         hash += (hash >>> 16); // and shuffle some more
         hash ^= (hash >>> 4);
-        hash += (hash << 3);
 
         return hash;
     }

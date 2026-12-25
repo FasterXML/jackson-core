@@ -400,7 +400,7 @@ public final class ByteQuadsCanonicalizer
         // 28-Jul-2019, tatu: From [core#548]: do not share if immediate rehash needed
         // 18-Nov-2026, ubeddulla: nor if spill-over area is full (failed due to hash collisions),
         //   as all later child tables would inherit it
-        // 24-Dec-2026: [core#1936] nor if it is close to full: later tables would fail
+        // 24-Dec-2026, pjfanning: [core#1936] nor if it is close to full: later tables would fail
         //   on the first few names that end up in spill-over
         if ((_parent != null) && maybeDirty() && !_spilloverTooFullToShare()) {
             _parent.mergeChild(new TableInfo(this));
@@ -1179,7 +1179,7 @@ public final class ByteQuadsCanonicalizer
     {
         // For two quads, let's change algorithm a bit, to spice
         // things up (can do bit more processing anyway)
-        // 24-Dec-2026: [core#1936] mix in seed first, and second quad non-linearly:
+        // 24-Dec-2026, pjfanning: [core#1936] mix in seed first, and second quad non-linearly:
         //   otherwise names that collide for one seed collide for all. Shifts before
         //   first multiply are needed for this too (for high bits of `q1`)
         int hash = q1 ^ _seed;
@@ -1210,7 +1210,7 @@ public final class ByteQuadsCanonicalizer
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
-        // 24-Dec-2026: [core#1840] mix (seed-dependent) state non-linearly before adding each
+        // 24-Dec-2026, tatu: [core#1840] mix (seed-dependent) state non-linearly before adding each
         //   quad, not just ones past first 3: otherwise a change in one quad can be
         //   cancelled out by a change in the next one, for many seeds
         int hash = q[0] ^ _seed;

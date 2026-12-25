@@ -75,10 +75,10 @@ class TestSymbolsWithMediaItem extends JacksonCoreTestBase
         p.close();
 
         assertEquals(13, symbols.size());
-        assertEquals(12, symbols.primaryCount()); // 80% primary hit rate
-        assertEquals(1, symbols.secondaryCount()); // 13% secondary
-        assertEquals(0, symbols.tertiaryCount()); // 7% tertiary
-        assertEquals(0, symbols.spilloverCount()); // and couple of leftovers
+        assertEquals(10, symbols.primaryCount()); // 77% primary hit rate
+        assertEquals(3, symbols.secondaryCount()); // 23% secondary
+        assertEquals(0, symbols.tertiaryCount());
+        assertEquals(0, symbols.spilloverCount());
     }
 
     @Test

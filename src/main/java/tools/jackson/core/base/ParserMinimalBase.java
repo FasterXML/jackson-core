@@ -118,10 +118,21 @@ public abstract class ParserMinimalBase extends JsonParser
     protected final static long MIN_INT_L = (long) Integer.MIN_VALUE;
     protected final static long MAX_INT_L = (long) Integer.MAX_VALUE;
 
-    // These are not very accurate, but have to do... (for bounds checks)
+    // For (inclusive) bounds checks: all exactly represented as `double`s
 
     protected final static double MIN_LONG_D = (double) Long.MIN_VALUE;
-    protected final static double MAX_LONG_D = (double) Long.MAX_VALUE;
+    // NOTE: biggest `double` below 2^63; `(double) Long.MAX_VALUE` would round up to 2^63,
+    // which does not fit in `long`
+    protected final static double MAX_LONG_D = 0x1.fffffffffffffp62;
+
+    /**
+     * 2^63 as {@code double}: first value above {@code long} range. Since values closest to
+     * {@link Long#MAX_VALUE} round up to it, exact value (if available) needs to be
+     * checked to determine whether number fits in {@code long}.
+     *
+     * @since 3.4
+     */
+    protected final static double TWO_POW_63_D = 0x1p63;
 
     protected final static double MIN_INT_D = (double) Integer.MIN_VALUE;
     protected final static double MAX_INT_D = (double) Integer.MAX_VALUE;

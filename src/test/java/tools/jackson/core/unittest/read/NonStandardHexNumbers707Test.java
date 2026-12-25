@@ -1,5 +1,6 @@
 package tools.jackson.core.unittest.read;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 
 import org.junit.jupiter.api.Test;
@@ -143,6 +144,35 @@ class NonStandardHexNumbers707Test extends JacksonCoreTestBase
                 fail("Should not pass: hex literal exceeds maxNumberLength (mode " + mode + ")");
             } catch (StreamConstraintsException e) {
                 verifyException(e, "exceeds the maximum");
+            }
+        }
+    }
+
+    // [core#1934]: textual form of a hex literal is base-16, so conversions must use
+    // the decoded value; result must not depend on which accessor was called first
+    @Test
+    void hexDecimalValueAfterDoubleOrFloat() throws Exception {
+        _expectDecimalAfterFP("0x1F", BigInteger.valueOf(0x1F));
+        _expectDecimalAfterFP("-0x10", BigInteger.valueOf(-0x10));
+        _expectDecimalAfterFP("0x80000000", BigInteger.valueOf(0x80000000L));
+        _expectDecimalAfterFP("0x1ffffffffffffffff", new BigInteger("1ffffffffffffffff", 16));
+    }
+
+    private void _expectDecimalAfterFP(String literal, BigInteger exp) throws Exception {
+        final BigDecimal expected = new BigDecimal(exp);
+        final String input = " " + literal + " ";
+        for (int mode : ALL_MODES) {
+            for (boolean viaFloat : new boolean[] { false, true }) {
+                try (JsonParser p = createParser(HEX_F, mode, input)) {
+                    assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
+                    if (viaFloat) {
+                        p.getFloatValue();
+                    } else {
+                        p.getDoubleValue();
+                    }
+                    assertEquals(expected, p.getDecimalValue(),
+                            literal + " (mode " + mode + ", viaFloat=" + viaFloat + ")");
+                }
             }
         }
     }

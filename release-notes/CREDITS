@@ -210,6 +210,10 @@ Francesco Nigro (@franz1981)
    to the `BufferRecycler` after trimming trailing spaces
   (3.1.11, 3.3.2)
 
+@subotac
+ * Contributed #601: Track byte offsets for DataInput-backed parsers
+  (3.3.0)
+
 Ubeddulla Khan (@ubeddulla)
  * Reported, contributed fix for #1794: `maxStringLength` not enforced by
    `getBinaryValue()` when decoding Base64 directly from input
@@ -249,6 +253,9 @@ Ubeddulla Khan (@ubeddulla)
  * Contributed #1905: Stale `currentToken()` in `FilteringParserDelegate` for empty
    Array/Object
   (3.1.10, 3.3.1)
+ * Reported, contributed fix for #1934: `JsonParser.getDecimalValue()` fails for hex
+   integer after `getDoubleValue()`/`getFloatValue()`
+  (3.4.0)
 
 @vera-rubin
  * Contributed #1813: `getDoubleValue()` returns `0.0` after `getFloatValue()` for
@@ -263,6 +270,11 @@ Sai Gokul N V (@nvsaigokul-sudo)
  * Reported #1828: `JsonParser.getDecimalValue()` throws raw `NumberFormatException` for
    out-of-range exponent (instead of `StreamReadException`)
   (3.1.9, 3.3.1)
+
+Nikita Mandrykin (@b1sted)
+ * Reported #1931: `maxDocumentLength` not enforced for `DataInput`-backed parser by
+   `nextName()`, `nextXxxValue()`, `getString()` (only by `nextToken()`)
+  (3.3.2)
 
 @jamesagnew
  * Requested #1158: Allow suppressing the source-redaction note from locations

@@ -113,6 +113,21 @@ class StringBulkCopy1680Test extends tools.jackson.core.unittest.JacksonCoreTest
         }
     }
 
+    @Test
+    void afterShortEscapes() throws Exception
+    {
+        // Force entry into the secondary loop before testing the next character.
+        String prefix = "\"a\\b\n\t/";
+        for (JsonFactory f : FACTORIES) {
+            for (int ch = 0; ch <= 0xFF; ++ch) {
+                _verify(f, prefix + (char) ch + "z\"/");
+            }
+            for (String special : SPECIALS) {
+                _verify(f, prefix + _ascii(64) + special + prefix);
+            }
+        }
+    }
+
     // Value that barely fits (or just doesn't) in what is left of the output buffer
     @Test
     void valueAtEndOfOutputBuffer() throws Exception

@@ -62,10 +62,10 @@ class TestSymbolsWithMediaItem extends com.fasterxml.jackson.core.JUnit5TestBase
         p.close();
 
         assertEquals(13, symbols.size());
-        assertEquals(11, symbols.primaryCount()); // 80% primary hit rate
-        assertEquals(2, symbols.secondaryCount()); // 13% secondary
-        assertEquals(0, symbols.tertiaryCount()); // 7% tertiary
-        assertEquals(0, symbols.spilloverCount()); // and couple of leftovers
+        assertEquals(11, symbols.primaryCount()); // 85% primary hit rate
+        assertEquals(2, symbols.secondaryCount()); // 15% secondary
+        assertEquals(0, symbols.tertiaryCount());
+        assertEquals(0, symbols.spilloverCount());
     }
 
     @Test

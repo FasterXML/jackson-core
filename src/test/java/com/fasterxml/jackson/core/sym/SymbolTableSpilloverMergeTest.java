@@ -76,10 +76,7 @@ class SymbolTableSpilloverMergeTest
         final ByteQuadsCanonicalizer failing =
                 root.makeChild(JsonFactory.Feature.collectDefaults());
         assertThrows(StreamConstraintsException.class, () -> {
-            for (String name : _sameBucketNames(SEED, PREFIXES[0])) {
-                int[] q = calcQuads(name);
-                failing.addName(name, q, q.length);
-            }
+            _addAll(failing, _sameBucketNames(SEED, PREFIXES[0]));
         });
         // Released failing table must not corrupt (or even reach) the root:
         failing.release();
@@ -88,10 +85,7 @@ class SymbolTableSpilloverMergeTest
         // ... and the root stays usable: a normal child still merges
         final ByteQuadsCanonicalizer ok =
                 root.makeChild(JsonFactory.Feature.collectDefaults());
-        for (String name : Arrays.asList("a", "b", "c")) {
-            int[] q = calcQuads(name);
-            ok.addName(name, q, q.length);
-        }
+        _addAll(ok, Arrays.asList("a", "b", "c"));
         ok.release();
         assertEquals(3, root.size());
     }
@@ -148,10 +142,7 @@ class SymbolTableSpilloverMergeTest
         assertEquals(0, root.size());
 
         child = root.makeChild(JsonFactory.Feature.collectDefaults());
-        for (int i = 0; i < ix - 1; ++i) {
-            String name = names.get(i);
-            child.addName(name, calcQuads(name), 2);
-        }
+        _addAll(child, names.subList(0, ix - 1));
         assertEquals(256, child.spilloverCount());
         child.release();
         assertEquals(ix - 1, root.size());
@@ -189,6 +180,14 @@ class SymbolTableSpilloverMergeTest
         }
     }
 
+    private void _addAll(ByteQuadsCanonicalizer symbols, List<String> names) throws Exception
+    {
+        for (String name : names) {
+            int[] q = calcQuads(name);
+            symbols.addName(name, q, q.length);
+        }
+    }
+
     private void _parseAll(JsonFactory f, int mode, byte[] doc) throws Exception
     {
         try (JsonParser p = createParser(f, mode, doc)) {
@@ -210,30 +209,27 @@ class SymbolTableSpilloverMergeTest
     // end up in the same primary bucket, eventually filling the spill-over area
     private List<String> _sameBucketNames(int seed, String prefix)
     {
-        final ByteQuadsCanonicalizer hasher = ByteQuadsCanonicalizer.createRoot(seed);
-        final int mask = 0x7FF; // same bucket for tables of up to 2048 slots
-        List<String> result = new ArrayList<>();
-        for (int i = 0; result.size() < 700; ++i) {
-            String name = prefix + Integer.toString(i, 36);
-            int[] q = calcQuads(name);
-            if ((hasher.calcHash(q, q.length) & mask) == 0) {
-                result.add(name);
-            }
-        }
-        return result;
+        return _sameBucketNames(seed, prefix, 0);
     }
 
     // Same, but with names of 8 bytes (2 full quads)
     private List<String> _sameBucketShortNames(int seed)
     {
-        final ByteQuadsCanonicalizer hasher = ByteQuadsCanonicalizer.createRoot(seed);
-        final int mask = 0x7FF;
-        List<String> result = new ArrayList<>();
         // start from first 7-character value
-        for (int i = 36 * 36 * 36 * 36 * 36 * 36; result.size() < 700; ++i) {
-            String name = "k" + Integer.toString(i, 36);
+        return _sameBucketNames(seed, "k", 36 * 36 * 36 * 36 * 36 * 36);
+    }
+
+    private List<String> _sameBucketNames(int seed, String prefix, int start)
+    {
+        final ByteQuadsCanonicalizer hasher = ByteQuadsCanonicalizer.createRoot(seed);
+        final int mask = 0x7FF; // same bucket for tables of up to 2048 slots
+        List<String> result = new ArrayList<>();
+        for (int i = start; result.size() < 700; ++i) {
+            String name = prefix + Integer.toString(i, 36);
             int[] q = calcQuads(name);
-            if ((hasher.calcHash(q[0], q[1]) & mask) == 0) {
+            int hash = (q.length == 2) ? hasher.calcHash(q[0], q[1])
+                    : hasher.calcHash(q, q.length);
+            if ((hash & mask) == 0) {
                 result.add(name);
             }
         }

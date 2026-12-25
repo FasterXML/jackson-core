@@ -400,7 +400,7 @@ public final class ByteQuadsCanonicalizer
         // 28-Jul-2019, tatu: From [core#548]: do not share if immediate rehash needed
         // 18-Nov-2026, ubeddulla: nor if spill-over area is full (failed due to hash collisions),
         //   as all later child tables would inherit it
-        // 24-Dec-2026: nor if it is close to full: later tables would fail
+        // 24-Dec-2026: [core#1936] nor if it is close to full: later tables would fail
         //   on the first few names that end up in spill-over
         if ((_parent != null) && maybeDirty() && !_spilloverTooFullToShare()) {
             _parent.mergeChild(new TableInfo(this));
@@ -1164,6 +1164,10 @@ public final class ByteQuadsCanonicalizer
     private final static int TAIL_MULT1 = 0xcc9e2d51;
     private final static int TAIL_MULT2 = 0x1b873593;
 
+    // Largest hash size for which full spill-over area is not reported as failure:
+    // may get balanced by doubling up (would have spill-over area of 256 entries)
+    private final static int MAX_HASH_SIZE_TO_ALLOW_FULL_SPILLOVER = 1024;
+
     public int calcHash(int q1)
     {
         int hash = q1 ^ _seed;
@@ -1182,9 +1186,11 @@ public final class ByteQuadsCanonicalizer
     {
         // For two quads, let's change algorithm a bit, to spice
         // things up (can do bit more processing anyway)
-        // 24-Dec-2026: seed must be mixed in before second quad, and second quad
+        // 24-Dec-2026: [core#1936] seed must be mixed in before second quad, and second quad
         //   non-linearly: with `f(q1) + q2 * MULT`, followed by seed, names
         //   that collided for one seed collided for every seed.
+        //   Shifts before first multiply are needed for this too: without them
+        //   some names (differing in high bits of `q1`) still collide for every seed.
         int hash = q1 ^ _seed;
 
         hash += (hash >>> 15); // try mixing first and second byte pairs first
@@ -1397,18 +1403,17 @@ public final class ByteQuadsCanonicalizer
      * (with well-distributed hashes only a small fraction ever is).
      */
     private final boolean _spilloverTooFullToShare() {
-        // same size limit as in `_reportTooManyCollisions()`
-        if (_hashSize <= 1024) {
+        if (_hashSize <= MAX_HASH_SIZE_TO_ALLOW_FULL_SPILLOVER) {
             return _spilloverFull();
         }
-        // spill-over area is `_hashSize` ints (1/8 of hash area)
-        return (_spilloverEnd - _spilloverStart()) > (_hashSize >> 1);
+        // spill-over area has room for `_hashSize >> 2` entries
+        return spilloverCount() > (_hashSize >> 3);
     }
 
     protected void _reportTooManyCollisions() throws StreamConstraintsException
     {
-        // First: do not fuzz about small symbol tables; may get balanced by doubling up
-        if (_hashSize <= 1024) { // would have spill-over area of 128 entries
+        // First: do not fuzz about small symbol tables
+        if (_hashSize <= MAX_HASH_SIZE_TO_ALLOW_FULL_SPILLOVER) {
             return;
         }
         throw new StreamConstraintsException("Spill-over slots in symbol table with "+_count

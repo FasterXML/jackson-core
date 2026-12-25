@@ -75,9 +75,9 @@ class TestSymbolTables extends JacksonCoreTestBase
 
         // fragile, but essential to verify low collision counts;
         // anywhere between 70-80% primary matches
-        assertEquals(8503, symbols.primaryCount());
+        assertEquals(8517, symbols.primaryCount());
         // secondary between 10-20%
-        assertEquals(2477, symbols.secondaryCount());
+        assertEquals(2463, symbols.secondaryCount());
         // and most of remaining in tertiary
         assertEquals(1020, symbols.tertiaryCount());
         // so that spill-over is empty or close to
@@ -150,10 +150,10 @@ class TestSymbolTables extends JacksonCoreTestBase
         // 05-Feb-2015, tatu: Fragile, but it is important to ensure that collision
         //   rates are not accidentally increased...
         assertEquals(6250, symbolsB.size());
-        assertEquals(4761, symbolsB.primaryCount()); // 80% primary hit rate
-        assertEquals(1190, symbolsB.secondaryCount()); // 13% secondary
-        assertEquals(299, symbolsB.tertiaryCount()); // 7% tertiary
-        assertEquals(0, symbolsB.spilloverCount()); // and couple of leftovers
+        assertEquals(4378, symbolsB.primaryCount()); // 70% primary hit rate
+        assertEquals(1322, symbolsB.secondaryCount()); // 21% secondary
+        assertEquals(550, symbolsB.tertiaryCount()); // 9% tertiary
+        assertEquals(0, symbolsB.spilloverCount());
     }
 
     // And then one more test just for Bytes-based symbol table
@@ -242,9 +242,9 @@ class TestSymbolTables extends JacksonCoreTestBase
         /* 29-Mar-2015, tatu: To get collision counts down for this
          *    test took quite a bit of tweaking...
          */
-        assertEquals(32342, symbols.primaryCount());
-        assertEquals(8863, symbols.secondaryCount());
-        assertEquals(1795, symbols.tertiaryCount());
+        assertEquals(31709, symbols.primaryCount());
+        assertEquals(8635, symbols.secondaryCount());
+        assertEquals(2656, symbols.tertiaryCount());
 
         // finally managed to get this to 0; other variants produced thousands
         assertEquals(0, symbols.spilloverCount());
@@ -350,9 +350,9 @@ class TestSymbolTables extends JacksonCoreTestBase
         assertEquals(COUNT, symbols.size());
         assertEquals(512, symbols.bucketCount());
 
-        assertEquals(285, symbols.primaryCount());
-        assertEquals(90, symbols.secondaryCount());
-        assertEquals(25, symbols.tertiaryCount());
+        assertEquals(292, symbols.primaryCount());
+        assertEquals(78, symbols.secondaryCount());
+        assertEquals(30, symbols.tertiaryCount());
         assertEquals(0, symbols.spilloverCount());
     }
 

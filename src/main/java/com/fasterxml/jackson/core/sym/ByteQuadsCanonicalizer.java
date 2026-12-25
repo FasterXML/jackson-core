@@ -1153,15 +1153,7 @@ public final class ByteQuadsCanonicalizer
      * non-linear, at least for shorter symbols.
      */
 
-    // JDK uses 31; other fine choices are 33 and 65599, let's use 33
-    // as it seems to give fewest collisions for us
-    // (see [http://www.cse.yorku.ca/~oz/hash.html] for details)
-    private final static int MULT = 33;
-    private final static int MULT2 = 65599;
-    private final static int MULT3 = 31;
-
-    // Multipliers for non-linear mixing of quads: second one of 2-quad names,
-    // ones past first 3 for long names (constants from Murmur3)
+    // Multipliers for non-linear mixing of quads (constants from Murmur3)
     private final static int TAIL_MULT1 = 0xcc9e2d51;
     private final static int TAIL_MULT2 = 0x1b873593;
 
@@ -1197,29 +1189,14 @@ public final class ByteQuadsCanonicalizer
         hash *= TAIL_MULT1;
         hash = Integer.rotateLeft(hash, 15);
         hash ^= q2; // then mix in second quad
-        hash *= TAIL_MULT2;
-        hash += (hash >>> 16); // and shuffle some more
-        hash ^= (hash >>> 4);
-
-        return hash;
+        return _finishHash(hash); // and shuffle some more
     }
 
     public int calcHash(int q1, int q2, int q3)
-    { // use same algorithm as multi-byte, tested to work well
-        int hash = q1 ^ _seed;
-        hash += (hash >>> 9);
-        hash *= MULT3;
-        hash += q2;
-        hash *= MULT;
-        hash += (hash >>> 15);
-        hash ^= q3;
-        // 26-Mar-2015, tatu: As per two-quad case, a short shift seems to help more here
-        hash += (hash >>> 4);
-
-        hash += (hash >>> 15);
-        hash ^= (hash << 9);
-
-        return hash;
+    { // use same algorithm as multi-quad
+        int hash = _mixQuad(q1 ^ _seed) ^ q2;
+        hash = _mixQuad(hash) ^ q3;
+        return _finishHash(hash);
     }
 
     /**
@@ -1233,33 +1210,29 @@ public final class ByteQuadsCanonicalizer
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
-        /* And then change handling again for "multi-quad" case; mostly
-         * to make calculation of collisions less fun. For example,
-         * add seed bit later in the game, and switch plus/xor around,
-         * use different shift lengths.
-         */
+        // 24-Dec-2026: [core#1840] mix (seed-dependent) state non-linearly before adding each
+        //   quad, not just ones past first 3: otherwise a change in one quad can be
+        //   cancelled out by a change in the next one, for many seeds
         int hash = q[0] ^ _seed;
-        hash += (hash >>> 9);
-        hash += q[1];
-        hash += (hash >>> 15);
-        hash *= MULT;
-        hash ^= q[2];
-        hash += (hash >>> 4);
-
-        // 29-Nov-2026: [core#1840] mix tail quads into (seed-dependent) state
-        //   non-linearly: with plain (or weighted) sum, tail contribution was
-        //   independent of seed, so same names would collide for every seed.
-        for (int i = 3; i < qlen; ++i) {
-            hash ^= q[i];
-            hash *= TAIL_MULT1;
-            hash = Integer.rotateLeft(hash, 15);
-            hash *= TAIL_MULT2;
+        for (int i = 1; i < qlen; ++i) {
+            hash = _mixQuad(hash) ^ q[i];
         }
-        hash *= MULT2;
+        return _finishHash(hash);
+    }
 
-        // and finally shuffle some more once done
-        hash += (hash >>> 19);
-        hash ^= (hash << 5);
+    private static int _mixQuad(int hash)
+    {
+        hash *= TAIL_MULT1;
+        hash = Integer.rotateLeft(hash, 15);
+        return hash * TAIL_MULT2;
+    }
+
+    // Final shuffling, to make sure all bits affect lowest ones (used as index)
+    private static int _finishHash(int hash)
+    {
+        hash *= TAIL_MULT2;
+        hash += (hash >>> 16);
+        hash ^= (hash >>> 4);
         return hash;
     }
 

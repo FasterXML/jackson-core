@@ -1160,7 +1160,8 @@ public final class ByteQuadsCanonicalizer
     private final static int MULT2 = 65599;
     private final static int MULT3 = 31;
 
-    // Multipliers for mixing quads past first 3 (constants from Murmur3)
+    // Multipliers for non-linear mixing of quads: second one of 2-quad names,
+    // ones past first 3 for long names (constants from Murmur3)
     private final static int TAIL_MULT1 = 0xcc9e2d51;
     private final static int TAIL_MULT2 = 0x1b873593;
 
@@ -1186,11 +1187,9 @@ public final class ByteQuadsCanonicalizer
     {
         // For two quads, let's change algorithm a bit, to spice
         // things up (can do bit more processing anyway)
-        // 24-Dec-2026: [core#1936] seed must be mixed in before second quad, and second quad
-        //   non-linearly: with `f(q1) + q2 * MULT`, followed by seed, names
-        //   that collided for one seed collided for every seed.
-        //   Shifts before first multiply are needed for this too: without them
-        //   some names (differing in high bits of `q1`) still collide for every seed.
+        // 24-Dec-2026: [core#1936] mix in seed first, and second quad non-linearly:
+        //   otherwise names that collide for one seed collide for all. Shifts before
+        //   first multiply are needed for this too (for high bits of `q1`)
         int hash = q1 ^ _seed;
 
         hash += (hash >>> 15); // try mixing first and second byte pairs first
@@ -1417,7 +1416,7 @@ public final class ByteQuadsCanonicalizer
         }
         throw new StreamConstraintsException("Spill-over slots in symbol table with "+_count
                 +" entries, hash area of "+_hashSize+" slots is now full (all "
-                +(_hashSize >> 3)+" slots -- suspect a DoS attack based on hash collisions."
+                +(_hashSize >> 2)+" slots -- suspect a DoS attack based on hash collisions."
                 +" You can disable the check via `JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW`");
     }
 

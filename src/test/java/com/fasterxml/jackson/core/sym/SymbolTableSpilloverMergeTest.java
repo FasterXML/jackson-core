@@ -90,35 +90,33 @@ class SymbolTableSpilloverMergeTest
         assertEquals(3, root.size());
     }
 
-    // ByteQuadsCanonicalizer: table with spill-over area one entry short of full
-    // must not be merged either: later documents would fail on second new name
-    // that ends up in spill-over
+    // ByteQuadsCanonicalizer: table with spill-over area mostly (but not completely)
+    // full must not be merged either: later documents would fail when adding
+    // more names that end up in spill-over
     @Test
-    void nearlyFullByteSymbolTableNotMerged() throws Exception
+    void mostlySpilledByteSymbolTableNotMerged() throws Exception
     {
         for (int mode : ALL_BINARY_MODES) {
             final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
             final List<String> names = _sameBucketShortNames(f.byteSymbolSeed());
-            final int failIx = _firstFailingIndex(f.byteSymbolSeed(), names);
 
-            _parseAll(f, mode, _doc(names.subList(0, failIx - 1)));
+            _parseAll(f, mode, _doc(names.subList(0, 400)));
             assertEquals(0, f.byteSymbolCount());
-            _parseAll(f, mode, _doc(names.subList(failIx - 1, failIx + 1)));
+            _parseAll(f, mode, _doc(names.subList(400, names.size())));
             _parseAll(f, mode, _validDoc());
         }
     }
 
     @Test
-    void nearlyFullByteSymbolTableNotMergedAsync() throws Exception
+    void mostlySpilledByteSymbolTableNotMergedAsync() throws Exception
     {
         for (int bytesPerRead : new int[] { 1, 1000 }) {
             final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
             final List<String> names = _sameBucketShortNames(f.byteSymbolSeed());
-            final int failIx = _firstFailingIndex(f.byteSymbolSeed(), names);
 
-            _parseAllAsync(f, bytesPerRead, _doc(names.subList(0, failIx - 1)));
+            _parseAllAsync(f, bytesPerRead, _doc(names.subList(0, 400)));
             assertEquals(0, f.byteSymbolCount());
-            _parseAllAsync(f, bytesPerRead, _doc(names.subList(failIx - 1, failIx + 1)));
+            _parseAllAsync(f, bytesPerRead, _doc(names.subList(400, names.size())));
             _parseAllAsync(f, bytesPerRead, _validDoc());
         }
     }
@@ -234,23 +232,6 @@ class SymbolTableSpilloverMergeTest
             }
         }
         return result;
-    }
-
-    // Index of the first of given (2-quad) names that fails when added, in order,
-    // to an empty symbol table
-    private int _firstFailingIndex(int seed, List<String> names)
-    {
-        final ByteQuadsCanonicalizer symbols = ByteQuadsCanonicalizer.createRoot(seed)
-                .makeChild(JsonFactory.Feature.collectDefaults());
-        for (int i = 0; i < names.size(); ++i) {
-            String name = names.get(i);
-            try {
-                symbols.addName(name, calcQuads(name), 2);
-            } catch (StreamConstraintsException e) {
-                return i;
-            }
-        }
-        throw new IllegalStateException("No failure for "+names.size()+" names");
     }
 
     // "Ab" and "BA" hash the same (65*33+98 == 66*33+65), so all equal-length

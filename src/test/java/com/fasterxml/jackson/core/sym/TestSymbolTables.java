@@ -148,7 +148,7 @@ class TestSymbolTables extends com.fasterxml.jackson.core.JUnit5TestBase
         assertEquals(4378, symbolsB.primaryCount()); // 70% primary hit rate
         assertEquals(1322, symbolsB.secondaryCount()); // 21% secondary
         assertEquals(550, symbolsB.tertiaryCount()); // 9% tertiary
-        assertEquals(0, symbolsB.spilloverCount()); // and couple of leftovers
+        assertEquals(0, symbolsB.spilloverCount());
     }
 
     // And then one more test just for Bytes-based symbol table

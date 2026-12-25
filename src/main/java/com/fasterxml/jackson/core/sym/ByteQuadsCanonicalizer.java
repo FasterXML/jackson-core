@@ -1210,7 +1210,7 @@ public final class ByteQuadsCanonicalizer
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
-        // 24-Dec-2026, tatu: [core#1840] mix (seed-dependent) state non-linearly before adding each
+        // 24-Dec-2026, tatu: [core#1938] mix (seed-dependent) state non-linearly before adding each
         //   quad, not just ones past first 3: otherwise a change in one quad can be
         //   cancelled out by a change in the next one, for many seeds
         int hash = q[0] ^ _seed;

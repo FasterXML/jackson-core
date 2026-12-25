@@ -146,6 +146,8 @@ No changes since 2.21
 
 #1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
  (fix by @pjfanning)
+#1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
+ (fix by @cowtowncoder, w/ Claude code)
 #1932: Remove obsolete Boost license attribution for shaded FastDoubleParser
  (reported by @beckersascha1106)
  (fix by @pjfanning)

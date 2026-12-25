@@ -408,7 +408,10 @@ public final class CharsToNameCanonicalizer
         // (canonicalize set to false if max size was reached)
         // 23-Nov-2026, tatu: [core#1835] nor if collision chain overflowed: would leave
         //   long collision chain in root, inherited by all later tables
-        if (_parent != null && _canonicalize && !_hadOverflow) {
+        // 25-Dec-2026, pjfanning: [core#1937] same for long chain that has not (yet)
+        //   overflowed: well-distributed names do not get anywhere near the limit
+        if (_parent != null && _canonicalize && !_hadOverflow
+                && _longestCollisionList <= (MAX_COLL_CHAIN_LENGTH >> 1)) {
             _parent.mergeChild(new TableInfo(this));
             // Let's also mark this instance as dirty, so that just in
             // case release was too early, there's no corruption of possibly shared data.

@@ -269,12 +269,10 @@ public final class NumberInput
         }
         // One more thing: use integer parsing for 'simple'
         int i = 0;
-        // skip leading sign, if any
+        // skip leading sign, if any, for checks but retain it: removing '+'
+        // would let "+-5" or "+ 5" through to the double parser
         final char sign = s.charAt(0);
-        if (sign == '+') { // for plus, actually physically remove
-            s = s.substring(1);
-            len = s.length();
-        } else if (sign == '-') { // minus, just skip for checks, must retain
+        if (sign == '+' || sign == '-') {
             i = 1;
         }
         for (; i < len; ++i) {
@@ -308,12 +306,10 @@ public final class NumberInput
         }
         // One more thing: use long parsing for 'simple'
         int i = 0;
-        // skip leading sign, if any
+        // skip leading sign, if any, for checks but retain it: removing '+'
+        // would let "+-5" or "+ 5" through to the double parser
         final char sign = s.charAt(0);
-        if (sign == '+') { // for plus, actually physically remove
-            s = s.substring(1);
-            len = s.length();
-        } else if (sign == '-') { // minus, just skip for checks, must retain
+        if (sign == '+' || sign == '-') {
             i = 1;
         }
         for (; i < len; ++i) {

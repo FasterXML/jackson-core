@@ -35,6 +35,24 @@ class NumberInputTest
     }
 
     @Test
+    void parseAsIntAndLongWithSign()
+    {
+        assertEquals(5, NumberInput.parseAsInt("+5", 42));
+        assertEquals(-5, NumberInput.parseAsInt("-5", 42));
+        assertEquals(5, NumberInput.parseAsInt("+5.5", 42));
+        assertEquals(5L, NumberInput.parseAsLong("+5", 42L));
+        assertEquals(-5L, NumberInput.parseAsLong("-5", 42L));
+        assertEquals(5L, NumberInput.parseAsLong("+5.5", 42L));
+
+        // only a single leading sign is allowed, with no whitespace after it
+        for (String str : new String[] { "+", "-", "+-5", "++5", "--5", "-+5", "+ 5", "+-5.5" }) {
+            assertEquals(42, NumberInput.parseAsInt(str, 42), str);
+            assertEquals(42L, NumberInput.parseAsLong(str, 42L), str);
+            assertEquals(42.0, NumberInput.parseAsDouble(str, 42.0, false), str);
+        }
+    }
+
+    @Test
     void parseLongBigInteger()
     {
         StringBuilder stringBuilder = new StringBuilder();

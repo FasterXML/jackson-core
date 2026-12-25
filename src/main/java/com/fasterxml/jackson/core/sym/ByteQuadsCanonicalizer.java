@@ -1189,12 +1189,14 @@ public final class ByteQuadsCanonicalizer
         hash *= MIX_MULT1;
         hash = Integer.rotateLeft(hash, 15);
         hash ^= q2; // then mix in second quad
+        hash *= MIX_MULT2;
         return _finishHash(hash); // and shuffle some more
     }
 
     public int calcHash(int q1, int q2, int q3)
     { // use same algorithm as multi-quad
-        int hash = _mixQuad(q1 ^ _seed, q2);
+        int hash = _mixQuad(_seed, q1);
+        hash = _mixQuad(hash, q2);
         hash = _mixQuad(hash, q3);
         return _finishHash(hash);
     }
@@ -1210,27 +1212,28 @@ public final class ByteQuadsCanonicalizer
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
-        int hash = q[0] ^ _seed;
-        for (int i = 1; i < qlen; ++i) {
+        int hash = _seed;
+        for (int i = 0; i < qlen; ++i) {
             hash = _mixQuad(hash, q[i]);
         }
         return _finishHash(hash);
     }
 
-    // 24-Dec-2026, tatu: [core#1938] mix (seed-dependent) state non-linearly before
-    //   each quad: otherwise changes in adjacent quads can cancel out for many seeds
+    // 24-Dec-2026, tatu: [core#1938] mix each quad into (seed-dependent) state
+    //   non-linearly: otherwise changes in adjacent quads can cancel out for many seeds.
+    //   Mixing is done after adding quad so that all bits of the last one affect
+    //   low bits of hash (used as index), too
     private static int _mixQuad(int hash, int quad)
     {
+        hash ^= quad;
         hash *= MIX_MULT1;
         hash = Integer.rotateLeft(hash, 15);
-        hash *= MIX_MULT2;
-        return hash ^ quad;
+        return hash * MIX_MULT2;
     }
 
     // Final shuffling: mix higher bits into lower ones (used as index)
     private static int _finishHash(int hash)
     {
-        hash *= MIX_MULT2;
         hash += (hash >>> 16);
         hash ^= (hash >>> 4);
         return hash;

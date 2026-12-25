@@ -7,6 +7,9 @@ import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.core.JsonFactory;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -147,6 +150,31 @@ class ByteQuadsCanonicalizerTest
     {
         return (q.length == 3) ? canon.calcHash(q[0], q[1], q[2])
                 : canon.calcHash(q, q.length);
+    }
+
+    // [core#1938]: all bits of the last quad must affect low bits of hash (used as index):
+    // names that only differ in upper bits of one of its bytes should not all end up
+    // in the same primary slot
+    @Test
+    void upperBitsOfLastQuadAffectIndex() throws Exception
+    {
+        for (String template : new String[] {
+                "fieldNam?123", "fieldName123?567", "customerFieldNam?123" }) {
+            for (int seed : new int[] { 1, 137, 33333, 987654321 }) {
+                ByteQuadsCanonicalizer symbols = ByteQuadsCanonicalizer.createRoot(seed)
+                        .makeChild(JsonFactory.Feature.collectDefaults());
+                // characters with same 2 lowest bits
+                for (char c : "aeimquyAEIMQUY159".toCharArray()) {
+                    String name = template.replace('?', c);
+                    int[] q = calcQuads(name);
+                    symbols.addName(name, q, q.length);
+                }
+                assertEquals(17, symbols.size());
+                assertTrue(symbols.primaryCount() >= 9,
+                        "Only "+symbols.primaryCount()+" of 17 names in primary slots for '"
+                        +template+"', seed "+seed);
+            }
+        }
     }
 
     @Test

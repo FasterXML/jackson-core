@@ -53,7 +53,7 @@ class TestSymbolTables extends JacksonCoreTestBase
         // fragile, but essential to verify low collision counts;
         // anywhere between 70-80% primary matches, secondary between 10-20%,
         // most of remaining in tertiary, so that spill-over is empty or close to
-        _assertCounts(symbols, COUNT, 8503, 2477, 1020, 0);
+        _assertCounts(symbols, COUNT, 8517, 2463, 1020, 0);
     }
 
     // [Issue#145]
@@ -109,8 +109,8 @@ class TestSymbolTables extends JacksonCoreTestBase
 
         // 05-Feb-2015, tatu: Fragile, but it is important to ensure that collision
         //   rates are not accidentally increased...
-        // 80% primary hit rate, 13% secondary, 7% tertiary, and couple of leftovers
-        _assertCounts(symbolsB, 6250, 4761, 1190, 299, 0);
+        // 70% primary hit rate, 21% secondary, 9% tertiary
+        _assertCounts(symbolsB, 6250, 4378, 1322, 550, 0);
     }
 
     // [core#187]: unexpectedly high number of collisions for straight numbers
@@ -141,7 +141,7 @@ class TestSymbolTables extends JacksonCoreTestBase
         // 29-Mar-2015, tatu: To get collision counts down for this
         //    test took quite a bit of tweaking...
         // finally managed to get spillover to 0; other variants produced thousands
-        _assertCounts(symbols, COUNT, 32342, 8863, 1795, 0);
+        _assertCounts(symbols, COUNT, 31709, 8635, 2656, 0);
     }
 
     // Another variant, but with 1-quad names
@@ -184,7 +184,7 @@ class TestSymbolTables extends JacksonCoreTestBase
             _add(symbols, String.format("\\u%04x", i));
         }
         assertEquals(512, symbols.bucketCount());
-        _assertCounts(symbols, COUNT, 285, 90, 25, 0);
+        _assertCounts(symbols, COUNT, 292, 78, 30, 0);
     }
 
     // [core#191]
@@ -251,8 +251,8 @@ class TestSymbolTables extends JacksonCoreTestBase
                 _add(symbolsC, name);
             }
         }
-        // 80% primary hit rate, 13% secondary, 7% tertiary, and couple of leftovers
-        _assertCounts(symbolsB, 13, 12, 1, 0, 0);
+        // 77% primary hit rate, 23% secondary
+        _assertCounts(symbolsB, 13, 10, 3, 0, 0);
 
         // usually get 1 collision, but sometimes get lucky with 0; other times less so with 2
         // (with differing shifting for hash etc)

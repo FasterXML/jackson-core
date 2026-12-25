@@ -148,6 +148,9 @@ class SymbolTableMergingTest
 
     private final static String[] PREFIXES = { "x0__________", "x1__________" };
 
+    // for 2-quad names
+    private final static String SHORT_PREFIX = "x0__";
+
     // `CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH` (150) + 50: enough names to
     // overflow collision chain once, but not twice
     private final static int ONE_OVERFLOW_NAME_COUNT = 200;
@@ -195,10 +198,7 @@ class SymbolTableMergingTest
         final ByteQuadsCanonicalizer failing =
                 root.makeChild(JsonFactory.Feature.collectDefaults());
         assertThrows(StreamConstraintsException.class, () -> {
-            for (String name : _sameBucketNames(SEED, PREFIXES[0])) {
-                int[] q = calcQuads(name);
-                failing.addName(name, q, q.length);
-            }
+            _addAll(failing, _sameBucketNames(SEED, PREFIXES[0]));
         });
         // Released failing table must not corrupt (or even reach) the root:
         failing.release();
@@ -207,12 +207,61 @@ class SymbolTableMergingTest
         // ... and the root stays usable: a normal child still merges
         final ByteQuadsCanonicalizer ok =
                 root.makeChild(JsonFactory.Feature.collectDefaults());
-        for (String name : Arrays.asList("a", "b", "c")) {
-            int[] q = calcQuads(name);
-            ok.addName(name, q, q.length);
-        }
+        _addAll(ok, Arrays.asList("a", "b", "c"));
         ok.release();
         assertEquals(3, root.size());
+    }
+
+    // [core#1936]: ByteQuadsCanonicalizer: table with spill-over area mostly (but not
+    // completely) full must not be merged either: later documents would fail when
+    // adding more names that end up in spill-over
+    @Test
+    void mostlySpilledByteSymbolTableNotMerged() throws Exception
+    {
+        final MyJsonFactory f = new MyJsonFactory();
+        final List<String> names = _sameBucketNames(f.byteSymbolSeed(), SHORT_PREFIX);
+        final byte[] doc1 = _doc(names.subList(0, 400));
+        final byte[] doc2 = _doc(names.subList(400, names.size()));
+
+        for (int mode : ALL_BINARY_MODES) {
+            _parseAll(f, mode, doc1);
+            assertEquals(0, f.byteSymbolCount());
+            _parseAll(f, mode, doc2);
+            assertEquals(0, f.byteSymbolCount());
+        }
+        for (int bytesPerRead : ASYNC_BYTES_PER_READ) {
+            _parseAllAsync(f, bytesPerRead, doc1);
+            assertEquals(0, f.byteSymbolCount());
+            _parseAllAsync(f, bytesPerRead, doc2);
+            assertEquals(0, f.byteSymbolCount());
+        }
+        _parseAll(f, MODE_INPUT_STREAM, _validDoc("field"));
+        assertEquals(3000, f.byteSymbolCount());
+    }
+
+    // [core#1936]: ByteQuadsCanonicalizer: table with over half of spill-over area
+    // in use is not merged; one with less is
+    @Test
+    void mostlySpilledByteSymbolTableNotMergedDirect() throws Exception
+    {
+        final List<String> names = _sameBucketNames(SEED, SHORT_PREFIX);
+        final ByteQuadsCanonicalizer root = ByteQuadsCanonicalizerTest.seededRoot(SEED);
+
+        ByteQuadsCanonicalizer child = root.makeChild(JsonFactory.Feature.collectDefaults());
+        int ix = 0;
+        // spill-over area of 2048-slot table has room for 512 entries
+        while (child.bucketCount() < 2048 || child.spilloverCount() <= 256) {
+            String name = names.get(ix++);
+            child.addName(name, calcQuads(name), 2);
+        }
+        child.release();
+        assertEquals(0, root.size());
+
+        child = root.makeChild(JsonFactory.Feature.collectDefaults());
+        _addAll(child, names.subList(0, ix - 1));
+        assertEquals(256, child.spilloverCount());
+        child.release();
+        assertEquals(ix - 1, root.size());
     }
 
     // CharsToNameCanonicalizer: char-backed parsers
@@ -245,6 +294,14 @@ class SymbolTableMergingTest
         }
     }
 
+    private void _addAll(ByteQuadsCanonicalizer symbols, List<String> names)
+    {
+        for (String name : names) {
+            int[] q = calcQuads(name);
+            symbols.addName(name, q, q.length);
+        }
+    }
+
     private void _parseAll(JsonFactory f, int mode, byte[] doc)
     {
         try (JsonParser p = createParser(f, mode, doc)) {
@@ -262,7 +319,7 @@ class SymbolTableMergingTest
     private final static char[] NAME_CHARS =
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toCharArray();
 
-    // Names (of 4 quads: 12-byte prefix, 4-char suffix) that share low bits of hash
+    // Names (of 2 or 4 quads: 4- or 12-byte prefix, 4-char suffix) that share low bits of hash
     // for given seed, and so end up in the same primary bucket, eventually filling
     // the spill-over area.
     // 10-Dec-2026, tatu: Quads built directly (and Strings only for matches) for
@@ -271,7 +328,8 @@ class SymbolTableMergingTest
     {
         final ByteQuadsCanonicalizer hasher = ByteQuadsCanonicalizerTest.seededRoot(seed);
         final int mask = 0x7FF; // same bucket for tables of up to 2048 slots
-        final int[] q = Arrays.copyOf(calcQuads(prefix), 4);
+        final int prefixQuads = prefix.length() / 4;
+        final int[] q = Arrays.copyOf(calcQuads(prefix), prefixQuads + 1);
         final char[] suffix = new char[4];
         List<String> result = new ArrayList<>();
         for (int i = 0; result.size() < 700; ++i) {
@@ -280,8 +338,10 @@ class SymbolTableMergingTest
                 suffix[j] = NAME_CHARS[(i >> (18 - 6 * j)) & 0x3F];
                 last = (last << 8) | suffix[j];
             }
-            q[3] = last;
-            if ((hasher.calcHash(q, q.length) & mask) == 0) {
+            q[prefixQuads] = last;
+            int hash = (q.length == 2) ? hasher.calcHash(q[0], q[1])
+                    : hasher.calcHash(q, q.length);
+            if ((hash & mask) == 0) {
                 result.add(prefix + new String(suffix));
             }
         }

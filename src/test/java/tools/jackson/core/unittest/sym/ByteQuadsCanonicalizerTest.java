@@ -113,6 +113,43 @@ class ByteQuadsCanonicalizerTest extends JacksonCoreTestBase
         assertTrue(collisions > 0);
     }
 
+    // [core#1936]: second quad of 2-quad names (5 to 8 bytes) must not contribute to
+    // hash independently of seed: names found to collide with one seed should not
+    // collide with another
+    @Test
+    void twoQuadCollisionsAreSeedDependent()
+    {
+        final ByteQuadsCanonicalizer canonA = seededRoot(33333);
+        final ByteQuadsCanonicalizer canonB = seededRoot(987654321);
+
+        // Sorting (hash, index) pairs, as with `longNameCollisionsAreSeedDependent()`
+        final int COUNT = 400_000;
+        final int[] q1 = new int[COUNT], q2 = new int[COUNT];
+        final long[] hashAndIndex = new long[COUNT];
+        final Random rnd = new Random(7);
+        for (int i = 0; i < COUNT; ++i) {
+            q1[i] = rnd.nextInt();
+            q2[i] = rnd.nextInt();
+            hashAndIndex[i] = ((long) canonA.calcHash(q1[i], q2[i]) << 32) | i;
+        }
+        Arrays.sort(hashAndIndex);
+        int collisions = 0;
+        for (int i = 1; i < COUNT; ++i) {
+            if ((hashAndIndex[i] >> 32) != (hashAndIndex[i-1] >> 32)) {
+                continue;
+            }
+            int prev = (int) hashAndIndex[i-1], curr = (int) hashAndIndex[i];
+            if (q1[prev] == q1[curr] && q2[prev] == q2[curr]) {
+                continue;
+            }
+            ++collisions;
+            assertNotEquals(canonB.calcHash(q1[prev], q2[prev]), canonB.calcHash(q1[curr], q2[curr]),
+                    "Collision for one seed should not be collision for another");
+        }
+        // sanity check: 400k names over 32-bit hash should give some collisions
+        assertTrue(collisions > 0);
+    }
+
     @Test
     void multiplyByFourFifths()
     {

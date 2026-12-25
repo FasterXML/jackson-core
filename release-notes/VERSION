@@ -78,6 +78,8 @@ JSON library.
 #1931: `maxDocumentLength` not enforced for `DataInput`-backed parser by `nextName()`,
   `nextXxxValue()`, `getString()` (only by `nextToken()`)
  (reported by @b1sted)
+#1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
+ (fix by @pjfanning)
 
 3.3.1 (13-Dec-2026)
 

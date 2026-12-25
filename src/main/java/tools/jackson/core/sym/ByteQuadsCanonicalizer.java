@@ -399,7 +399,9 @@ public class ByteQuadsCanonicalizer
         // 28-Jul-2019, tatu: From [core#548]: do not share if immediate rehash needed
         // 18-Nov-2026, ubeddulla: nor if spill-over area is full (failed due to hash collisions),
         //   as all later child tables would inherit it
-        if ((_parent != null) && maybeDirty() && !_spilloverFull()) {
+        // 24-Dec-2026: [core#1936] nor if it is close to full: later tables would fail
+        //   on the first few names that end up in spill-over
+        if ((_parent != null) && maybeDirty() && !_spilloverTooFullToShare()) {
             _parent.mergeChild(_parentTableInfo, new TableInfo(this));
             // Let's also mark this instance as dirty, so that just in
             // case release was too early, there's no corruption of possibly shared data.
@@ -1161,9 +1163,14 @@ public class ByteQuadsCanonicalizer
     private final static int MULT2 = 65599;
     private final static int MULT3 = 31;
 
-    // Multipliers for mixing quads past first 3 (constants from Murmur3)
+    // Multipliers for non-linear mixing of quads: second one of 2-quad names,
+    // ones past first 3 for long names (constants from Murmur3)
     private final static int TAIL_MULT1 = 0xcc9e2d51;
     private final static int TAIL_MULT2 = 0x1b873593;
+
+    // Largest hash size for which full spill-over area is not reported as failure:
+    // may get balanced by doubling up (would have spill-over area of 256 entries)
+    private final static int MAX_HASH_SIZE_TO_ALLOW_FULL_SPILLOVER = 1024;
 
     public int calcHash(int q1)
     {
@@ -1183,15 +1190,19 @@ public class ByteQuadsCanonicalizer
     {
         // For two quads, let's change algorithm a bit, to spice
         // things up (can do bit more processing anyway)
-        int hash = q1;
+        // 24-Dec-2026: [core#1936] mix in seed first, and second quad non-linearly:
+        //   otherwise names that collide for one seed collide for all. Shifts before
+        //   first multiply are needed for this too (for high bits of `q1`)
+        int hash = q1 ^ _seed;
 
         hash += (hash >>> 15); // try mixing first and second byte pairs first
         hash ^= (hash >>> 9); // as well as lowest 2 bytes
-        hash += (q2 * MULT); // then add second quad
-        hash ^= _seed;
+        hash *= TAIL_MULT1;
+        hash = Integer.rotateLeft(hash, 15);
+        hash ^= q2; // then mix in second quad
+        hash *= TAIL_MULT2;
         hash += (hash >>> 16); // and shuffle some more
         hash ^= (hash >>> 4);
-        hash += (hash << 3);
 
         return hash;
     }
@@ -1397,16 +1408,30 @@ public class ByteQuadsCanonicalizer
         return (_spilloverEnd + 4) >= (_hashSize << 3);
     }
 
+    /**
+     * Helper method that checks whether spill-over area is full enough that
+     * the table should not be merged into the root table: for table sizes for
+     * which collisions are reported, when over half of the area is in use
+     * (with well-distributed hashes only a small fraction ever is).
+     */
+    private final boolean _spilloverTooFullToShare() {
+        if (_hashSize <= MAX_HASH_SIZE_TO_ALLOW_FULL_SPILLOVER) {
+            return _spilloverFull();
+        }
+        // spill-over area has room for `_hashSize >> 2` entries
+        return spilloverCount() > (_hashSize >> 3);
+    }
+
     protected void _reportTooManyCollisions() throws StreamConstraintsException
     {
-        // First: do not fuzz about small symbol tables; may get balanced by doubling up
-        if (_hashSize <= 1024) { // would have spill-over area of 128 entries
+        // First: do not fuzz about small symbol tables
+        if (_hashSize <= MAX_HASH_SIZE_TO_ALLOW_FULL_SPILLOVER) {
             return;
         }
         throw new StreamConstraintsException(
 "Spill-over slots in symbol table with "+_count
 +" entries, hash area of "+_hashSize+" slots is now full (all "
-+(_hashSize >> 3)+" slots -- suspect a DoS attack based on hash collisions."
++(_hashSize >> 2)+" slots -- suspect a DoS attack based on hash collisions."
 +" You can disable the check via `TokenStreamFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW`");
     }
 

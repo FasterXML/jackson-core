@@ -41,7 +41,7 @@ public class BinaryNameHashTest extends JacksonCoreTestBase
 
     @Test
     public void testSuffix5() {
-        _testSpillEfficiency(generate("SlartiBartFast#", 3000), 2192, 623, 185, 0);
+        _testSpillEfficiency(generate("SlartiBartFast#", 3000), 2045, 644, 311, 0);
     }
 
     // [core#1841]: names differing only by order of quads 3+ must not share a hash

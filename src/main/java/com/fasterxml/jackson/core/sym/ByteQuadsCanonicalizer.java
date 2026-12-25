@@ -1149,13 +1149,13 @@ public final class ByteQuadsCanonicalizer
     /* Note on hash calculation: we try to make it more difficult to
      * generate collisions automatically; part of this is to avoid
      * simple "multiply-add" algorithm (like JDK String.hashCode()),
-     * and add bit of shifting. And other part is to make this
-     * non-linear, at least for shorter symbols.
+     * and add bit of shifting. And other part is to mix quads
+     * non-linearly, for names of 2 or more quads.
      */
 
     // Multipliers for non-linear mixing of quads (constants from Murmur3)
-    private final static int TAIL_MULT1 = 0xcc9e2d51;
-    private final static int TAIL_MULT2 = 0x1b873593;
+    private final static int MIX_MULT1 = 0xcc9e2d51;
+    private final static int MIX_MULT2 = 0x1b873593;
 
     // Largest hash size for which full spill-over area is not reported as failure:
     // may get balanced by doubling up (would have spill-over area of 256 entries)
@@ -1186,7 +1186,7 @@ public final class ByteQuadsCanonicalizer
 
         hash += (hash >>> 15); // try mixing first and second byte pairs first
         hash ^= (hash >>> 9); // as well as lowest 2 bytes
-        hash *= TAIL_MULT1;
+        hash *= MIX_MULT1;
         hash = Integer.rotateLeft(hash, 15);
         hash ^= q2; // then mix in second quad
         return _finishHash(hash); // and shuffle some more
@@ -1194,8 +1194,8 @@ public final class ByteQuadsCanonicalizer
 
     public int calcHash(int q1, int q2, int q3)
     { // use same algorithm as multi-quad
-        int hash = _mixQuad(q1 ^ _seed) ^ q2;
-        hash = _mixQuad(hash) ^ q3;
+        int hash = _mixQuad(q1 ^ _seed, q2);
+        hash = _mixQuad(hash, q3);
         return _finishHash(hash);
     }
 
@@ -1210,27 +1210,27 @@ public final class ByteQuadsCanonicalizer
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
-        // 24-Dec-2026, tatu: [core#1938] mix (seed-dependent) state non-linearly before adding each
-        //   quad, not just ones past first 3: otherwise a change in one quad can be
-        //   cancelled out by a change in the next one, for many seeds
         int hash = q[0] ^ _seed;
         for (int i = 1; i < qlen; ++i) {
-            hash = _mixQuad(hash) ^ q[i];
+            hash = _mixQuad(hash, q[i]);
         }
         return _finishHash(hash);
     }
 
-    private static int _mixQuad(int hash)
+    // 24-Dec-2026, tatu: [core#1938] mix (seed-dependent) state non-linearly before
+    //   each quad: otherwise changes in adjacent quads can cancel out for many seeds
+    private static int _mixQuad(int hash, int quad)
     {
-        hash *= TAIL_MULT1;
+        hash *= MIX_MULT1;
         hash = Integer.rotateLeft(hash, 15);
-        return hash * TAIL_MULT2;
+        hash *= MIX_MULT2;
+        return hash ^ quad;
     }
 
-    // Final shuffling, to make sure all bits affect lowest ones (used as index)
+    // Final shuffling: mix higher bits into lower ones (used as index)
     private static int _finishHash(int hash)
     {
-        hash *= TAIL_MULT2;
+        hash *= MIX_MULT2;
         hash += (hash >>> 16);
         hash ^= (hash >>> 4);
         return hash;

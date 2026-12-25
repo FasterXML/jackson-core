@@ -1212,8 +1212,12 @@ public final class ByteQuadsCanonicalizer
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
-        int hash = _seed;
-        for (int i = 0; i < qlen; ++i) {
+        // First 4 quads always exist: unrolled to avoid looping for 4-quad names
+        int hash = _mixQuad(_seed, q[0]);
+        hash = _mixQuad(hash, q[1]);
+        hash = _mixQuad(hash, q[2]);
+        hash = _mixQuad(hash, q[3]);
+        for (int i = 4; i < qlen; ++i) {
             hash = _mixQuad(hash, q[i]);
         }
         return _finishHash(hash);

@@ -53,7 +53,7 @@ class TestSymbolTables extends JacksonCoreTestBase
         // fragile, but essential to verify low collision counts;
         // anywhere between 70-80% primary matches, secondary between 10-20%,
         // most of remaining in tertiary, so that spill-over is empty or close to
-        _assertCounts(symbols, COUNT, 8517, 2463, 1020, 0);
+        _assertCounts(symbols, COUNT, 8518, 2534, 948, 0);
     }
 
     // [Issue#145]

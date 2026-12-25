@@ -150,6 +150,78 @@ class ByteQuadsCanonicalizerTest extends JacksonCoreTestBase
         assertTrue(collisions > 0);
     }
 
+    // [core#1938]: changes to 2 adjacent quads must not cancel each other out for a
+    // significant portion of seeds (all cases here used to, for at least 20% of seeds)
+    @Test
+    void adjacentQuadChangesDoNotCancelOut()
+    {
+        final int[] base3 = calcQuads("fieldName123");
+        _verifyRarelyCollides(base3, _change(base3, 1, 1, 0x21));
+        _verifyRarelyCollides(base3, _change(base3, 1, 0x80000000, 0x80010000));
+
+        final int[] base4 = calcQuads("fieldName1234567");
+        _verifyRarelyCollides(base4, _change(base4, 1, 1, 0x21));
+        _verifyRarelyCollides(base4, _change(base4, 2, 0x80000000, 0x88000000));
+
+        final int[] base5 = calcQuads("customerFieldName123");
+        _verifyRarelyCollides(base5, _change(base5, 1, 1, 0x21));
+        _verifyRarelyCollides(base5, _change(base5, 2, 0x80000000, 0x88000000));
+    }
+
+    private static int[] _change(int[] base, int ix, int xor1, int xor2)
+    {
+        int[] q = base.clone();
+        q[ix] ^= xor1;
+        q[ix + 1] ^= xor2;
+        return q;
+    }
+
+    private static void _verifyRarelyCollides(int[] q1, int[] q2)
+    {
+        final int seedCount = 1_000;
+        final Random rnd = new Random(7);
+        int collisions = 0;
+        for (int i = 0; i < seedCount; ++i) {
+            final ByteQuadsCanonicalizer canon = seededRoot(rnd.nextInt());
+            if (_hash(canon, q1) == _hash(canon, q2)) {
+                ++collisions;
+            }
+        }
+        assertTrue(collisions < (seedCount / 20),
+                "Same names collide for "+collisions+" out of "+seedCount+" seeds");
+    }
+
+    private static int _hash(ByteQuadsCanonicalizer canon, int[] q)
+    {
+        return (q.length == 3) ? canon.calcHash(q[0], q[1], q[2])
+                : canon.calcHash(q, q.length);
+    }
+
+    // [core#1938]: all bits of the last quad must affect low bits of hash (used as index):
+    // names that only differ in upper bits of one of its bytes should not all end up
+    // in the same primary slot
+    @Test
+    void upperBitsOfLastQuadAffectIndex()
+    {
+        for (String template : new String[] {
+                "fieldNam?123", "fieldName123?567", "customerFieldNam?123" }) {
+            for (int seed : new int[] { 1, 137, 33333, 987654321 }) {
+                ByteQuadsCanonicalizer symbols = seededRoot(seed)
+                        .makeChild(JsonFactory.Feature.collectDefaults());
+                // characters with same 2 lowest bits
+                for (char c : "aeimquyAEIMQUY159".toCharArray()) {
+                    String name = template.replace('?', c);
+                    int[] q = calcQuads(name);
+                    symbols.addName(name, q, q.length);
+                }
+                assertEquals(17, symbols.size());
+                assertTrue(symbols.primaryCount() >= 9,
+                        "Only "+symbols.primaryCount()+" of 17 names in primary slots for '"
+                        +template+"', seed "+seed);
+            }
+        }
+    }
+
     @Test
     void multiplyByFourFifths()
     {

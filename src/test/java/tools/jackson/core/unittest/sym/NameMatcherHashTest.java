@@ -33,7 +33,7 @@ public class NameMatcherHashTest extends JacksonCoreTestBase
         _testSpillEfficiency(generate("Of ", 139), 122, 16, 1, 0, 14, 6);
         _testSpillEfficiency(generate("ACE-", 499), 422, 66, 11, 0, 71, 34);
         // similarly, not so great (for SimpleNameMatcher)...
-        _testSpillEfficiency(generate("SlartiBartFast#", 3000), 2192, 623, 185, 0, 479, 291);
+        _testSpillEfficiency(generate("SlartiBartFast#", 3000), 2045, 644, 311, 0, 479, 291);
     }
 
     @Test

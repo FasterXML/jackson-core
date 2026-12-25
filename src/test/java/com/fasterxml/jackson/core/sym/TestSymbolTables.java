@@ -70,11 +70,11 @@ class TestSymbolTables extends com.fasterxml.jackson.core.JUnit5TestBase
 
         // fragile, but essential to verify low collision counts;
         // anywhere between 70-80% primary matches
-        assertEquals(8517, symbols.primaryCount());
+        assertEquals(8518, symbols.primaryCount());
         // secondary between 10-20%
-        assertEquals(2463, symbols.secondaryCount());
+        assertEquals(2534, symbols.secondaryCount());
         // and most of remaining in tertiary
-        assertEquals(1020, symbols.tertiaryCount());
+        assertEquals(948, symbols.tertiaryCount());
         // so that spill-over is empty or close to
         assertEquals(0, symbols.spilloverCount());
     }

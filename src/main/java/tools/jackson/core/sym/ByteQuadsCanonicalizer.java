@@ -394,7 +394,7 @@ public class ByteQuadsCanonicalizer
         // 28-Jul-2019, tatu: From [core#548]: do not share if immediate rehash needed
         // 18-Nov-2026, ubeddulla: nor if spill-over area is full (failed due to hash collisions),
         //   as all later child tables would inherit it
-        // 24-Dec-2026: [core#1936] nor if it is close to full: later tables would fail
+        // 24-Dec-2026, pjfanning: [core#1936] nor if it is close to full: later tables would fail
         //   on the first few names that end up in spill-over
         if ((_parent != null) && maybeDirty() && !_spilloverTooFullToShare()) {
             _parent.mergeChild(new TableInfo(this));
@@ -1154,21 +1154,13 @@ public class ByteQuadsCanonicalizer
     /* Note on hash calculation: we try to make it more difficult to
      * generate collisions automatically; part of this is to avoid
      * simple "multiply-add" algorithm (like JDK String.hashCode()),
-     * and add bit of shifting. And other part is to make this
-     * non-linear, at least for shorter symbols.
+     * and add bit of shifting. And other part is to mix quads
+     * non-linearly, for names of 2 or more quads.
      */
 
-    // JDK uses 31; other fine choices are 33 and 65599, let's use 33
-    // as it seems to give fewest collisions for us
-    // (see [http://www.cse.yorku.ca/~oz/hash.html] for details)
-    private final static int MULT = 33;
-    private final static int MULT2 = 65599;
-    private final static int MULT3 = 31;
-
-    // Multipliers for non-linear mixing of quads: second one of 2-quad names,
-    // ones past first 3 for long names (constants from Murmur3)
-    private final static int TAIL_MULT1 = 0xcc9e2d51;
-    private final static int TAIL_MULT2 = 0x1b873593;
+    // Multipliers for non-linear mixing of quads (constants from Murmur3)
+    private final static int MIX_MULT1 = 0xcc9e2d51;
+    private final static int MIX_MULT2 = 0x1b873593;
 
     // Largest hash size for which full spill-over area is not reported as failure:
     // may get balanced by doubling up (would have spill-over area of 256 entries)
@@ -1192,39 +1184,26 @@ public class ByteQuadsCanonicalizer
     {
         // For two quads, let's change algorithm a bit, to spice
         // things up (can do bit more processing anyway)
-        // 24-Dec-2026: [core#1936] mix in seed first, and second quad non-linearly:
+        // 24-Dec-2026, pjfanning: [core#1936] mix in seed first, and second quad non-linearly:
         //   otherwise names that collide for one seed collide for all. Shifts before
         //   first multiply are needed for this too (for high bits of `q1`)
         int hash = q1 ^ _seed;
 
         hash += (hash >>> 15); // try mixing first and second byte pairs first
         hash ^= (hash >>> 9); // as well as lowest 2 bytes
-        hash *= TAIL_MULT1;
+        hash *= MIX_MULT1;
         hash = Integer.rotateLeft(hash, 15);
         hash ^= q2; // then mix in second quad
-        hash *= TAIL_MULT2;
-        hash += (hash >>> 16); // and shuffle some more
-        hash ^= (hash >>> 4);
-
-        return hash;
+        hash *= MIX_MULT2;
+        return _finishHash(hash); // and shuffle some more
     }
 
     public int calcHash(int q1, int q2, int q3)
-    { // use same algorithm as multi-byte, tested to work well
-        int hash = q1 ^ _seed;
-        hash += (hash >>> 9);
-        hash *= MULT3;
-        hash += q2;
-        hash *= MULT;
-        hash += (hash >>> 15);
-        hash ^= q3;
-        // 26-Mar-2015, tatu: As per two-quad case, a short shift seems to help more here
-        hash += (hash >>> 4);
-
-        hash += (hash >>> 15);
-        hash ^= (hash << 9);
-
-        return hash;
+    { // use same algorithm as multi-quad
+        int hash = _mixQuad(_seed, q1);
+        hash = _mixQuad(hash, q2);
+        hash = _mixQuad(hash, q3);
+        return _finishHash(hash);
     }
 
     /**
@@ -1249,33 +1228,34 @@ public class ByteQuadsCanonicalizer
         if (qlen < 4) {
             throw new IllegalArgumentException("qlen is too short, needs to be at least 4");
         }
-        /* And then change handling again for "multi-quad" case; mostly
-         * to make calculation of collisions less fun. For example,
-         * add seed bit later in the game, and switch plus/xor around,
-         * use different shift lengths.
-         */
-        int hash = q[0] ^ seed;
-        hash += (hash >>> 9);
-        hash += q[1];
-        hash += (hash >>> 15);
-        hash *= MULT;
-        hash ^= q[2];
-        hash += (hash >>> 4);
-
-        // 29-Nov-2026: [core#1840] mix tail quads into (seed-dependent) state
-        //   non-linearly: with plain (or weighted) sum, tail contribution was
-        //   independent of seed, so same names would collide for every seed.
-        for (int i = 3; i < qlen; ++i) {
-            hash ^= q[i];
-            hash *= TAIL_MULT1;
-            hash = Integer.rotateLeft(hash, 15);
-            hash *= TAIL_MULT2;
+        // First 4 quads always exist: unrolled to avoid looping for 4-quad names
+        int hash = _mixQuad(seed, q[0]);
+        hash = _mixQuad(hash, q[1]);
+        hash = _mixQuad(hash, q[2]);
+        hash = _mixQuad(hash, q[3]);
+        for (int i = 4; i < qlen; ++i) {
+            hash = _mixQuad(hash, q[i]);
         }
-        hash *= MULT2;
+        return _finishHash(hash);
+    }
 
-        // and finally shuffle some more once done
-        hash += (hash >>> 19);
-        hash ^= (hash << 5);
+    // 24-Dec-2026, tatu: [core#1938] mix each quad into (seed-dependent) state
+    //   non-linearly: otherwise changes in adjacent quads can cancel out for many seeds.
+    //   Mixing is done after adding quad so that all bits of the last one affect
+    //   low bits of hash (used as index), too
+    private static int _mixQuad(int hash, int quad)
+    {
+        hash ^= quad;
+        hash *= MIX_MULT1;
+        hash = Integer.rotateLeft(hash, 15);
+        return hash * MIX_MULT2;
+    }
+
+    // Final shuffling: mix higher bits into lower ones (used as index)
+    private static int _finishHash(int hash)
+    {
+        hash += (hash >>> 16);
+        hash ^= (hash >>> 4);
         return hash;
     }
 

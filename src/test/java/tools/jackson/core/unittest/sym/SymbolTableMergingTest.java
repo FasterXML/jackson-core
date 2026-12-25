@@ -11,6 +11,7 @@ import tools.jackson.core.JsonToken;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.json.JsonFactoryBuilder;
 import tools.jackson.core.json.ReaderBasedJsonParser;
 import tools.jackson.core.json.UTF8StreamJsonParser;
 import tools.jackson.core.sym.ByteQuadsCanonicalizer;
@@ -38,9 +39,13 @@ class SymbolTableMergingTest
      */
     final static class MyJsonFactory extends JsonFactory
     {
+        MyJsonFactory() { }
+        MyJsonFactory(JsonFactoryBuilder b) { super(b); }
+
         public int byteSymbolCount() { return _byteSymbolCanonicalizer.size(); }
         public int charSymbolCount() { return _rootCharSymbols.size(); }
         public int byteSymbolSeed() { return _byteSymbolCanonicalizer.hashSeed(); }
+        public int charSymbolSeed() { return _rootCharSymbols.hashSeed(); }
 
         public int symbolCount(boolean useBytes) {
             return useBytes ? byteSymbolCount() : charSymbolCount();
@@ -269,9 +274,9 @@ class SymbolTableMergingTest
     void failedCharSymbolTableNotMerged() throws Exception
     {
         for (int mode : ALL_TEXT_MODES) {
-            final JsonFactory f = new JsonFactory();
+            final MyJsonFactory f = new MyJsonFactory();
             for (String prefix : PREFIXES) {
-                byte[] doc = _doc(_charCollidingNames(prefix, 512));
+                byte[] doc = _doc(charCollidingNames(f.charSymbolSeed(), prefix, 512));
                 assertThrows(StreamConstraintsException.class, () -> _parseAll(f, mode, doc));
             }
             _parseAll(f, mode, _validDoc("field"));
@@ -285,7 +290,8 @@ class SymbolTableMergingTest
     {
         for (int mode : ALL_TEXT_MODES) {
             final MyJsonFactory f = new MyJsonFactory();
-            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], ONE_OVERFLOW_NAME_COUNT)));
+            _parseAll(f, mode, _doc(charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], ONE_OVERFLOW_NAME_COUNT)));
             assertEquals(0, f.charSymbolCount());
 
             // but other tables still are
@@ -348,17 +354,30 @@ class SymbolTableMergingTest
         return result;
     }
 
-    // "Ab" and "BA" hash the same (65*33+98 == 66*33+65), so all equal-length
-    // sequences of them collide, regardless of seed
-    private List<String> _charCollidingNames(String prefix, int count)
+    // Names (prefix, 4-char suffix) that end up in the same slot of char-based
+    // symbol table for given seed, and so in the same collision chain
+    // 25-Dec-2026, pjfanning: [core#1937] used to be sequences of "Ab" and "BA", which
+    //   hashed the same regardless of seed
+    static List<String> charCollidingNames(int seed, String prefix, int count)
     {
+        final CharsToNameCanonicalizer hasher =
+                CharsToNameCanonicalizer.createRoot(new JsonFactory(), seed);
+        final int mask = 0xFFF; // same slot for tables of up to 4096 slots
+        final char[] name = (prefix + "____").toCharArray();
+        final int suffixStart = prefix.length();
         List<String> result = new ArrayList<>();
-        for (int i = 0; i < count; ++i) {
-            StringBuilder sb = new StringBuilder(prefix);
-            for (int bit = 0; bit < 9; ++bit) {
-                sb.append(((i >> bit) & 1) == 0 ? "Ab" : "BA");
+        for (int i = 0; result.size() < count; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                name[suffixStart + j] = NAME_CHARS[(i >> (18 - 6 * j)) & 0x3F];
             }
-            result.add(sb.toString());
+            // same shuffling as `CharsToNameCanonicalizer._hashToIndex()`
+            int hash = hasher.calcHash(name, 0, name.length);
+            hash += (hash >>> 15);
+            hash ^= (hash << 7);
+            hash += (hash >>> 3);
+            if ((hash & mask) == 0) {
+                result.add(new String(name));
+            }
         }
         return result;
     }

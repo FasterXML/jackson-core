@@ -1178,12 +1178,23 @@ public class ByteQuadsCanonicalizer
 
     public int calcHash(int q1, int q2)
     {
+        return _calcTwoQuadHash(q1, q2, _seed);
+    }
+
+    /**
+     * Hash for names of 2 quads: shared with {@link BinaryNameMatcher}
+     * (which has no seed and passes 0).
+     *
+     * @since 3.1.11
+     */
+    static int _calcTwoQuadHash(int q1, int q2, int seed)
+    {
         // For two quads, let's change algorithm a bit, to spice
         // things up (can do bit more processing anyway)
         // 24-Dec-2026: [core#1936] mix in seed first, and second quad non-linearly:
         //   otherwise names that collide for one seed collide for all. Shifts before
         //   first multiply are needed for this too (for high bits of `q1`)
-        int hash = q1 ^ _seed;
+        int hash = q1 ^ seed;
 
         hash += (hash >>> 15); // try mixing first and second byte pairs first
         hash ^= (hash >>> 9); // as well as lowest 2 bytes

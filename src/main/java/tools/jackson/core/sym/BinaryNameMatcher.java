@@ -688,10 +688,9 @@ public final class BinaryNameMatcher
 
     public int calcHash(int q1, int q2)
     {
-        int hash = q1 + (q1 >>> 15) ^ (q1 >>> 9);
-        hash += (q2 * MULT) ^ (q2 >>> 15);
-        hash += (hash >>> 7) + (hash >>> 3);
-        return hash;
+        // 25-Dec-2026, pjfanning: [core#1936] same hashing as `ByteQuadsCanonicalizer`,
+        //   just without seed
+        return ByteQuadsCanonicalizer._calcTwoQuadHash(q1, q2, 0);
     }
 
     public int calcHash(int q1, int q2, int q3)

@@ -26,17 +26,17 @@ public class BinaryNameHashTest extends JacksonCoreTestBase
 
     @Test
     public void testSuffix2() {
-        _testSpillEfficiency(generate("base", 39), 33, 6, 0, 0);
+        _testSpillEfficiency(generate("base", 39), 30, 8, 1, 0);
     }
 
     @Test
     public void testSuffix3() {
-        _testSpillEfficiency(generate("Of ", 139), 122, 16, 1, 0);
+        _testSpillEfficiency(generate("Of ", 139), 108, 25, 6, 0);
     }
 
     @Test
     public void testSuffix4() {
-        _testSpillEfficiency(generate("ACE-", 499), 422, 66, 11, 0);
+        _testSpillEfficiency(generate("ACE-", 499), 405, 81, 13, 0);
     }
 
     @Test
@@ -82,6 +82,22 @@ public class BinaryNameHashTest extends JacksonCoreTestBase
         assertNotEquals(matcher.calcHash(q1, q1.length), matcher.calcHash(q2, q2.length));
     }
 
+    // [core#1936]: 2-quad names hashed same way as by `ByteQuadsCanonicalizer` (with seed of 0)
+    @Test
+    public void testTwoQuadHashSameAsByteQuadsCanonicalizer() {
+        List<String> names = generate("ACE-", 499);
+        names.addAll(generate("name", 9999));
+        BinaryNameMatcher matcher = _construct(names);
+        TestByteQuadsCanonicalizer canon = TestByteQuadsCanonicalizer.createRoot(0);
+        for (int i = 0; i < names.size(); ++i) {
+            int[] q = BinaryNameMatcher._quads(names.get(i));
+            assertEquals(2, q.length);
+            assertEquals(canon.calcHash(q[0], q[1]), matcher.calcHash(q[0], q[1]));
+            assertEquals(i, matcher.matchByQuad(q[0], q[1]));
+        }
+        assertEquals(0, matcher.spilloverQuadCount());
+    }
+
     private void _permute(String prefix, String[] blocks, boolean[] used, List<String> result) {
         boolean any = false;
         for (int i = 0; i < blocks.length; ++i) {
@@ -103,15 +119,15 @@ public class BinaryNameHashTest extends JacksonCoreTestBase
     }
     @Test
     public void testPrefix2() {
-        _testSpillEfficiency(generate2("base", 39), 29, 8, 2, 0);
+        _testSpillEfficiency(generate2("base", 39), 32, 6, 1, 0);
     }
     @Test
     public void testPrefix3() {
-        _testSpillEfficiency(generate2("Of ", 139), 116, 16, 7, 0);
+        _testSpillEfficiency(generate2("Of ", 139), 105, 21, 11, 2);
     }
     @Test
     public void testPrefix4() {
-        _testSpillEfficiency(generate2("ACE-", 499), 384, 92, 23, 0);
+        _testSpillEfficiency(generate2("ACE-", 499), 398, 77, 24, 0);
     }
 
     @Test
@@ -120,12 +136,12 @@ public class BinaryNameHashTest extends JacksonCoreTestBase
                 "player", "uri", "title", "width",
                 "height", "format", "duration", "size",
                 "bitrate", "copyright", "persons"),
-                11, 0, 0, 0);
+                7, 2, 2, 0);
     }
 
     public void testMisc5() {
         _testSpillEfficiency(Arrays.asList("uri", "title", "width", "height", "size"),
-                5, 0, 0, 0);
+                4, 1, 0, 0);
     }
 
     public void testMisc2() {

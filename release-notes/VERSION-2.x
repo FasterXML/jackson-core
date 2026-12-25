@@ -30,6 +30,11 @@ a pure JSON library.
   trimming trailing spaces
  (reported, fix contributed by @franz1981)
 
+2.23.2 (not yet released)
+
+#1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
+ (fix by @pjfanning)
+
 2.23.1 (12-Dec-2026)
 
 #1835: Don't merge symbol table that failed on hash collisions into root table
@@ -155,6 +160,8 @@ No changes since 2.21
 
 2.21.11 (not yet released)
 
+#1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
+ (fix by @pjfanning)
 #1932: Remove obsolete Boost license attribution for shaded FastDoubleParser
  (reported by @beckersascha1106)
  (fix by @pjfanning)

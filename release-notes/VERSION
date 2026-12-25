@@ -66,6 +66,8 @@ JSON library.
 #1934: `JsonParser.getDecimalValue()` fails for hex integer after `getDoubleValue()`/
   `getFloatValue()`
  (reported, fix by @ubeddulla)
+#1937: Make `CharsToNameCanonicalizer` hash seed-dependent for equal-length names
+ (fix by @pjfanning)
 
 3.3.2 (not yet released)
 

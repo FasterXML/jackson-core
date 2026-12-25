@@ -52,8 +52,14 @@ public final class CharsToNameCanonicalizer
      *<p>
      * Note that JDK uses 31; but it seems that 33 produces fewer collisions,
      * at least with tests we have.
+     *
+     * @deprecated Since 3.4 no longer used: see {@link #hashNext}
      */
+    @Deprecated // since 3.4
     public final static int HASH_MULT = 33;
+
+    // Multiplier for hashNext(): odd, with bits spread evenly
+    private final static int HASH_MIX_MULT = 0x9E3779B1;
 
     /**
      * Default initial table size. Shouldn't be miniscule (as there's
@@ -635,7 +641,7 @@ public final class CharsToNameCanonicalizer
     public int calcHash(char[] buffer, int start, int len) {
         int hash = _seed;
         for (int i = start, end = start+len; i < end; ++i) {
-            hash = (hash * HASH_MULT) + buffer[i];
+            hash = hashNext(hash, buffer[i]);
         }
         // NOTE: shuffling, if any, is done in 'findSymbol()', not here:
         return (hash == 0) ? 1 : hash;
@@ -647,10 +653,30 @@ public final class CharsToNameCanonicalizer
 
         int hash = _seed;
         for (int i = 0; i < len; ++i) {
-            hash = (hash * HASH_MULT) + key.charAt(i);
+            hash = hashNext(hash, key.charAt(i));
         }
         // NOTE: shuffling, if any, is done in 'findSymbol()', not here:
         return (hash == 0) ? 1 : hash;
+    }
+
+    /**
+     * Single step of hash calculation: callers that calculate hash while decoding
+     * a name start with {@link #hashSeed()} and call this method for each character.
+     *<p>
+     * Running hash (and with it, seed) is combined with the character non-linearly,
+     * so that names that hash the same for one seed do not do so for others.
+     *
+     * @param hash Hash calculated so far (seed for the first character)
+     * @param ch Character to add
+     *
+     * @return Updated hash
+     *
+     * @since 3.4
+     */
+    public static int hashNext(int hash, int ch) {
+        // 25-Dec-2026, pjfanning: [core#1937] used to be `hash * 33 + ch`, where seed
+        //   only added a term that depends on length of the name
+        return (Integer.rotateLeft(hash, 15) ^ ch) * HASH_MIX_MULT;
     }
 
     /*

@@ -841,6 +841,20 @@ public abstract class ParserBase extends ParserMinimalBase
                 _reportOverflowLong();
             }
         }
+        // Same at the lower bound: `Long.MIN_VALUE` is exact as `double`, but values just
+        //   below it round to it as well. Only text of a textual FP value is reliable here:
+        //   a native `double` is the exact value itself
+        if ((value == MIN_LONG_D) && (fpText != null)) {
+            try {
+                return _checkedLong(((_numTypesValid & NR_BIGDECIMAL) != 0)
+                        ? _getBigDecimal()
+                        : NumberInput.parseBigDecimal(fpText,
+                                isEnabled(StreamReadFeature.USE_FAST_BIG_NUMBER_PARSER)));
+            } catch (NumberFormatException e) {
+                // No exact value available from text: `double` itself fits
+                return Long.MIN_VALUE;
+            }
+        }
         if (value < MIN_LONG_D || value > MAX_LONG_D) {
             _reportOverflowLong();
         }

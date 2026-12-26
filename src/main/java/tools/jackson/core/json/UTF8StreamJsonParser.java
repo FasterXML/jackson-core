@@ -4,7 +4,6 @@ import java.io.*;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 
 import tools.jackson.core.*;
 import tools.jackson.core.exc.JacksonIOException;
@@ -2939,7 +2938,7 @@ public class UTF8StreamJsonParser
 
     protected String _finishAndReturnString() throws JacksonException
     {
-        // First, single tight loop for ASCII content, not split across input buffer boundary:
+        // First, scan ASCII content that is not split across input buffer boundary:
         int ptr = _inputPtr;
         if (ptr >= _inputEnd) {
             _loadMoreGuaranteed();
@@ -2954,7 +2953,8 @@ public class UTF8StreamJsonParser
 
         // 25-Dec-2026, tatu: [core#1943] Scan 8 bytes at a time, for as long as none of them is
         //   quote, backslash, control character or non-ASCII. Any borrow from
-        //   subtractions only affects bytes after the first match, so its position is exact.
+        //   subtractions only affects bytes after the first match, so position of
+        //   the first match is exact.
         for (final int max8 = max - 8; ptr <= max8; ptr += 8) {
             final long w = (long) LONG_LE.get(inputBuffer, ptr);
             final long quotes = w ^ 0x2222222222222222L;
@@ -2975,11 +2975,7 @@ public class UTF8StreamJsonParser
                 if (c == INT_QUOTE) {
                     _inputPtr = ptr+1;
                     // All ASCII: construct directly from input, without copying via `char[]`
-                    final int len = ptr - start;
-                    String str = (len == 0) ? ""
-                            : new String(inputBuffer, start, len, StandardCharsets.ISO_8859_1);
-                    _textBuffer.resetWithString(str);
-                    return str;
+                    return _textBuffer.resetWithASCII(inputBuffer, start, ptr - start);
                 }
                 break;
             }

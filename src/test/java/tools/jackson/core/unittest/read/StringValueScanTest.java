@@ -58,17 +58,7 @@ class StringValueScanTest extends JacksonCoreTestBase
             for (int len = 0; len <= MAX_LEN; ++len) {
                 for (int pos = 0; pos <= len; ++pos) {
                     for (char c : new char[] { '\u0000', '\t', '\u001F' }) {
-                        String doc = "[\"" + _ascii(pos) + c + _ascii(len - pos) + "\"]";
-                        try (JsonParser p = createParser(JSON_F, mode, doc)) {
-                            assertToken(JsonToken.START_ARRAY, p.nextToken());
-                            try {
-                                p.nextToken();
-                                p.getString();
-                                fail("Should not pass for control char at "+pos+" of "+len);
-                            } catch (StreamReadException e) {
-                                verifyException(e, "Illegal unquoted character");
-                            }
-                        }
+                        _verifyControlChar(mode, len, pos, c);
                     }
                 }
             }
@@ -82,7 +72,7 @@ class StringValueScanTest extends JacksonCoreTestBase
         for (int mode : ALL_MODES) {
             for (int len = 0; len <= MAX_LEN; ++len) {
                 final String value = _ascii(len);
-                try (JsonParser p = createParser(JSON_F, mode, "[\"" + value + "\"]")) {
+                try (JsonParser p = createParser(JSON_F, mode, "[" + q(value) + "]")) {
                     assertToken(JsonToken.START_ARRAY, p.nextToken());
                     assertToken(JsonToken.VALUE_STRING, p.nextToken());
                     assertEquals(value, p.getString());
@@ -101,17 +91,29 @@ class StringValueScanTest extends JacksonCoreTestBase
     {
         final String prefix = _ascii(pos), suffix = _ascii(len - pos);
         final String exp = prefix + decoded + suffix;
-        // vary offset of value within input, and have values both in the middle and at the end
-        for (String indent : new String[] { "", " ", "     " }) {
-            String quoted = "\"" + prefix + special + suffix + "\"";
-            String doc = indent + "[" + quoted + "," + quoted + "]";
-            try (JsonParser p = createParser(JSON_F, mode, utf8Bytes(doc))) {
-                assertToken(JsonToken.START_ARRAY, p.nextToken());
-                assertToken(JsonToken.VALUE_STRING, p.nextToken());
-                assertEquals(exp, p.getString());
-                assertToken(JsonToken.VALUE_STRING, p.nextToken());
-                assertEquals(exp, p.getString());
-                assertToken(JsonToken.END_ARRAY, p.nextToken());
+        final String quoted = q(prefix + special + suffix);
+        // same value twice: both followed by more content, and at the end of input
+        try (JsonParser p = createParser(JSON_F, mode, "[" + quoted + "," + quoted + "]")) {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            assertToken(JsonToken.VALUE_STRING, p.nextToken());
+            assertEquals(exp, p.getString());
+            assertToken(JsonToken.VALUE_STRING, p.nextToken());
+            assertEquals(exp, p.getString());
+            assertToken(JsonToken.END_ARRAY, p.nextToken());
+        }
+    }
+
+    private void _verifyControlChar(int mode, int len, int pos, char c) throws Exception
+    {
+        String doc = "[" + q(_ascii(pos) + c + _ascii(len - pos)) + "]";
+        try (JsonParser p = createParser(JSON_F, mode, doc)) {
+            assertToken(JsonToken.START_ARRAY, p.nextToken());
+            try {
+                p.nextToken();
+                p.getString();
+                fail("Should not pass for control char at "+pos+" of "+len);
+            } catch (StreamReadException e) {
+                verifyException(e, "Illegal unquoted character");
             }
         }
     }

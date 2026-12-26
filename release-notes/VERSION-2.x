@@ -40,6 +40,9 @@ a pure JSON library.
 #1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
   into root table
  (fix by @pjfanning)
+#1944: Include first character in hash of unquoted property names
+  (`ReaderBasedJsonParser`)
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.23.1 (12-Dec-2026)
 
@@ -177,6 +180,9 @@ No changes since 2.21
 #1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
   into root table
  (fix by @pjfanning)
+#1944: Include first character in hash of unquoted property names
+  (`ReaderBasedJsonParser`)
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.21.10 (12-Dec-2026)
 

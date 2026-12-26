@@ -11,6 +11,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.json.JsonFactoryBuilder;
+import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.sym.ByteQuadsCanonicalizer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -72,6 +74,38 @@ public class SymbolsViaParserTest
                 }
             }
         }
+    }
+
+    // [core#1944]: hash for unquoted names must cover the first character too,
+    // otherwise symbols are not found after table gets rehashed
+    @Test
+    void unquotedNamesAcrossRehash() throws Exception
+    {
+        final int COUNT = 500;
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < COUNT; ++i) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append("name").append(i).append(":true");
+        }
+        final String obj = sb.append('}').toString();
+
+        SymbolCountingFactory f = new SymbolCountingFactory(streamFactoryBuilder()
+                .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES));
+        try (JsonParser p = f.createParser(testObjectReadContext(), "[" + obj + "," + obj + "]")) {
+            _streamThrough(p);
+        }
+        // Second object must have found symbols added by the first
+        assertEquals(COUNT, f.charSymbolCount());
+    }
+
+    @SuppressWarnings("serial")
+    static class SymbolCountingFactory extends JsonFactory
+    {
+        SymbolCountingFactory(JsonFactoryBuilder b) { super(b); }
+
+        int charSymbolCount() { return _rootCharSymbols.size(); }
     }
 
     // [JACKSON-5]: symbol table corruption should result in odd problems

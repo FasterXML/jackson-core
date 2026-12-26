@@ -918,6 +918,35 @@ public abstract class ParserMinimalBase extends JsonParser
 
     /*
     /**********************************************************************
+    /* Helper methods: numeric value validation
+    /**********************************************************************
+     */
+
+    /**
+     * Helper method to call on {@link BigDecimal} values about to be exposed to
+     * caller, to verify that scale is within limit set by
+     * {@link StreamReadConstraints#getMaxBigDecimalScale()} (if any).
+     *<p>
+     * NOTE: not to be used for values only decoded for internal conversions (to
+     * {@code long}, {@code double}): those are cheap regardless of scale, so
+     * should not fail.
+     *
+     * @param value Value to check
+     *
+     * @return {@code value} as passed, if valid
+     *
+     * @throws StreamConstraintsException If magnitude of scale exceeds the limit
+     *
+     * @since 3.4
+     */
+    // [core#1929]
+    protected BigDecimal _validateBigDecimalScale(BigDecimal value) throws StreamConstraintsException {
+        _streamReadConstraints.validateBigDecimalScale(value.scale());
+        return value;
+    }
+
+    /*
+    /**********************************************************************
     /* Error reporting, numeric conversion/parsing issues
     /**********************************************************************
      */

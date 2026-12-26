@@ -185,7 +185,8 @@ Three per-factory config objects, with quite different scopes — don't conflate
 
 - **`StreamReadConstraints`** does the heavy lifting. `validateNestingDepth`, `validateDocumentLength`,
   `validateTokenCount`, `validateFPLength`, `validateIntegerLength`, `validateStringLength`
-  (plus `validateStringLengthLong`), `validateNameLength`, `validateBigIntegerScale`.
+  (plus `validateStringLengthLong`), `validateNameLength`, `validateBigIntegerScale`,
+  `validateBigDecimalScale`.
 - **`StreamWriteConstraints`** bounds exactly one thing: output nesting depth.
 - **`ErrorReportConfiguration`** is *not* an input limit — it caps how much content
   (`maxErrorTokenLength`, `maxRawContentLength`) gets embedded in exception messages.

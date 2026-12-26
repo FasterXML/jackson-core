@@ -22,12 +22,14 @@ class StreamConstraintsDefaultsTest
         final int strLen = 12345;
         final int depth = 123;
         final int nameLen = 2000;
+        final int bigDecimalScale = 500;
         StreamReadConstraints constraints = StreamReadConstraints.builder()
                 .maxDocumentLength(maxDocLen)
                 .maxNumberLength(numLen)
                 .maxStringLength(strLen)
                 .maxNameLength(nameLen)
                 .maxNestingDepth(depth)
+                .maxBigDecimalScale(bigDecimalScale)
                 .build();
         try {
             StreamReadConstraints.overrideDefaultStreamReadConstraints(constraints);
@@ -36,6 +38,7 @@ class StreamConstraintsDefaultsTest
             assertEquals(strLen, StreamReadConstraints.defaults().getMaxStringLength());
             assertEquals(nameLen, StreamReadConstraints.defaults().getMaxNameLength());
             assertEquals(numLen, StreamReadConstraints.defaults().getMaxNumberLength());
+            assertEquals(bigDecimalScale, StreamReadConstraints.defaults().getMaxBigDecimalScale());
         } finally {
             StreamReadConstraints.overrideDefaultStreamReadConstraints(null);
             assertEquals(StreamReadConstraints.DEFAULT_MAX_DOC_LEN,
@@ -48,6 +51,8 @@ class StreamConstraintsDefaultsTest
                     StreamReadConstraints.defaults().getMaxNameLength());
             assertEquals(StreamReadConstraints.DEFAULT_MAX_NUM_LEN,
                     StreamReadConstraints.defaults().getMaxNumberLength());
+            assertEquals(StreamReadConstraints.DEFAULT_MAX_BIG_DECIMAL_SCALE,
+                    StreamReadConstraints.defaults().getMaxBigDecimalScale());
         }
     }
 

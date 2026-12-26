@@ -2973,9 +2973,13 @@ public class UTF8StreamJsonParser
             int c = inputBuffer[ptr] & 0xFF;
             if (codes[c] != 0) {
                 if (c == INT_QUOTE) {
-                    _inputPtr = ptr+1;
-                    // All ASCII: construct directly from input, without copying via `char[]`
-                    return _textBuffer.resetWithASCII(inputBuffer, start, ptr - start);
+                    // All ASCII: construct directly from input, without copying via `char[]`.
+                    // But not if too long: content must be buffered for later access to fail too
+                    final int len = ptr - start;
+                    if (len <= _streamReadConstraints.getMaxStringLength()) {
+                        _inputPtr = ptr+1;
+                        return _textBuffer.resetWithASCII(inputBuffer, start, len);
+                    }
                 }
                 break;
             }

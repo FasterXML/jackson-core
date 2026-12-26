@@ -3,6 +3,7 @@ package tools.jackson.core.unittest.read;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.*;
+import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.unittest.JacksonCoreTestBase;
@@ -81,6 +82,47 @@ class StringValueScanTest extends JacksonCoreTestBase
                             p.getStringOffset(), p.getStringLength()));
                     assertEquals(value, p.getString());
                     assertToken(JsonToken.END_ARRAY, p.nextToken());
+                }
+            }
+        }
+    }
+
+    // Failure for too long value must not be lost: later access needs to fail too
+    @Test
+    void tooLongValueFailsOnRepeatedAccess() throws Exception
+    {
+        final int maxLen = 100;
+        final JsonFactory f = JsonFactory.builder()
+                .streamReadConstraints(StreamReadConstraints.builder()
+                        .maxStringLength(maxLen).build())
+                .build();
+        for (int mode : ALL_MODES) {
+            // longest allowed value is fine
+            try (JsonParser p = createParser(f, mode, "[" + q(_ascii(maxLen)) + "]")) {
+                assertToken(JsonToken.START_ARRAY, p.nextToken());
+                assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                assertEquals(_ascii(maxLen), p.getString());
+                assertEquals(_ascii(maxLen), p.getString());
+            }
+            for (int len : new int[] { maxLen + 1, maxLen + 50, 250, 5000 }) {
+                try (JsonParser p = createParser(f, mode, "[" + q(_ascii(len)) + "]")) {
+                    assertToken(JsonToken.START_ARRAY, p.nextToken());
+                    assertToken(JsonToken.VALUE_STRING, p.nextToken());
+                    for (int i = 0; i < 2; ++i) {
+                        try {
+                            String str = p.getString();
+                            fail("Should not pass, got String of length "+str.length()
+                                    +" (value length "+len+", access #"+i+")");
+                        } catch (StreamConstraintsException e) {
+                            verifyException(e, "String value length");
+                        }
+                    }
+                    try {
+                        p.getStringCharacters();
+                        fail("Should not pass (value length "+len+")");
+                    } catch (StreamConstraintsException e) {
+                        verifyException(e, "String value length");
+                    }
                 }
             }
         }

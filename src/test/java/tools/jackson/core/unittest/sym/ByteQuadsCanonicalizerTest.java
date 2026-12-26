@@ -12,6 +12,7 @@ import tools.jackson.core.sym.ByteQuadsCanonicalizer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -199,6 +200,28 @@ class ByteQuadsCanonicalizerTest
             q[qlen - 1] = i;
             assertEquals("name"+i, symbols.findName(q, qlen));
         }
+    }
+
+    // Table must remain usable after being cleared due to reaching maximum size.
+    // NOTE: 2.x version also verifies size of long name area; not accessible here
+    @Test
+    void usableAfterClear() throws Exception
+    {
+        ByteQuadsCanonicalizer symbols = TestByteQuadsCanonicalizer.createRoot(137)
+                .makeChild(JsonFactory.Feature.CANONICALIZE_PROPERTY_NAMES.getMask());
+        final int[] q = calcQuads("customerFieldName123");
+        int count = 0;
+        do {
+            assertTrue(count < 100_000, "Table should have been cleared");
+            q[q.length - 1] = ++count;
+            symbols.addName("name"+count, q, q.length);
+        } while (symbols.size() == count);
+
+        // only has the last name added
+        assertEquals(1, symbols.size());
+        assertEquals("name"+count, symbols.findName(q, q.length));
+        q[q.length - 1] = 1;
+        assertNull(symbols.findName(q, q.length));
     }
 
     @Test

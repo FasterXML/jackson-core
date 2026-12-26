@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest.sym;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 
@@ -102,6 +103,33 @@ class SymbolTableMergingTest
         _testStaleSymbolsWithClose(false);
     }
 
+    // Root table must be limited by size too, not just by number of names
+    @Test
+    void byteSymbolsWithHugeNames() throws Exception
+    {
+        _testWithHugeNames(true);
+    }
+
+    @Test
+    void charSymbolsWithHugeNames() throws Exception
+    {
+        _testWithHugeNames(false);
+    }
+
+    // ... but limit should not affect documents with names of reasonable length
+    // (number of names just below `MAX_ENTRIES_FOR_REUSE`)
+    @Test
+    void byteSymbolsWithManyNames() throws Exception
+    {
+        _testWithManyNames(true, 59, 100);
+    }
+
+    @Test
+    void charSymbolsWithManyNames() throws Exception
+    {
+        _testWithManyNames(false, 119, 80);
+    }
+
     /*
     /**********************************************************
     /* Helper methods
@@ -119,10 +147,72 @@ class SymbolTableMergingTest
         assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
 
         // shouldn't update before close or EOF:
-        assertEquals(0, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
+        assertEquals(0, _symbolCount(f, useBytes));
         p.close();
         // but should after close
-        assertEquals(2, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
+        assertEquals(2, _symbolCount(f, useBytes));
+    }
+
+    private void _testWithHugeNames(boolean useBytes) throws IOException
+    {
+        final int nameLen = 40_000;
+        // Same for `ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE` (in ints, so 1 MB) and
+        // `CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE`; neither accessible from here
+        final int maxTotalLen = 0x100000;
+        final int maxCount = maxTotalLen / nameLen;
+        MyJsonFactory f = new MyJsonFactory();
+
+        // Names from other documents retained when a document exceeds the limit
+        _parseUniqueNames(f, useBytes, 0, 200, 20);
+        assertEquals(200, _symbolCount(f, useBytes));
+        _parseUniqueNames(f, useBytes, 1, maxCount + 1, nameLen);
+        assertEquals(200, _symbolCount(f, useBytes));
+
+        // Below limit, gets shared
+        final int okCount = maxCount * 3 / 4;
+        _parseUniqueNames(f, useBytes, 2, okCount, nameLen);
+        assertEquals(200 + okCount, _symbolCount(f, useBytes));
+
+        // But if limit exceeded with root table already large, it is cleared
+        _parseUniqueNames(f, useBytes, 3, maxCount / 2, nameLen);
+        assertEquals(0, _symbolCount(f, useBytes));
+
+        // and short names are still shared afterwards
+        _parseUniqueNames(f, useBytes, 4, 200, 20);
+        assertEquals(200, _symbolCount(f, useBytes));
+    }
+
+    private void _testWithManyNames(boolean useBytes, int docCount, int nameLen) throws IOException
+    {
+        MyJsonFactory f = new MyJsonFactory();
+        for (int i = 1; i <= docCount; ++i) {
+            _parseUniqueNames(f, useBytes, i, 100, nameLen);
+            assertEquals(100 * i, _symbolCount(f, useBytes));
+        }
+    }
+
+    private int _symbolCount(MyJsonFactory f, boolean useBytes) {
+        return useBytes ? f.byteSymbolCount() : f.charSymbolCount();
+    }
+
+    private void _parseUniqueNames(MyJsonFactory f, boolean useBytes,
+            int docId, int nameCount, int nameLen) throws IOException
+    {
+        char[] pad = new char[nameLen - 8];
+        Arrays.fill(pad, 'x');
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < nameCount; ++i) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('"').append(String.format("%04d%04d", docId, i)).append(pad).append("\":0");
+        }
+        String doc = sb.append('}').toString();
+        try (JsonParser p = useBytes
+                ? f.createParser(ObjectReadContext.empty(), utf8Bytes(doc))
+                : f.createParser(ObjectReadContext.empty(), doc)) {
+            while (p.nextToken() != null) { }
+        }
     }
 
     private void _testStaleSymbolsWithClose(boolean useBytes) throws IOException
@@ -136,10 +226,10 @@ class SymbolTableMergingTest
         JsonParser larger = _getParser(f, STALE_LARGE_DOC, useBytes);
         while (larger.nextToken() != null) { }
         larger.close();
-        assertEquals(3, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
+        assertEquals(3, _symbolCount(f, useBytes));
 
         smaller.close();
-        assertEquals(3, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
+        assertEquals(3, _symbolCount(f, useBytes));
     }
 
     private JsonParser _getParser(MyJsonFactory f, String doc, boolean useBytes) throws IOException

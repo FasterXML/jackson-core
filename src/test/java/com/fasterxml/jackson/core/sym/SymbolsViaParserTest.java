@@ -40,7 +40,7 @@ public class SymbolsViaParserTest
         _testSymbolTableExpansion(true);
     }
 
-    // Hash for unquoted names must cover the first character too,
+    // [core#1944]: hash for unquoted names must cover the first character too,
     // otherwise symbols are not found after table gets rehashed
     @Test
     void unquotedNamesAcrossRehash() throws Exception

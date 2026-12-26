@@ -25,6 +25,8 @@ JSON library.
  (reported, fix contributed by @franz1981)
 #1936: Improve `ByteQuadsCanonicalizer`, `BinaryNameMatcher` hash mixing for 2-quad property names
  (fix by @pjfanning)
+#1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
+ (fix by @cowtowncoder, w/ Claude code)
 
 3.1.10 (13-Dec-2026)
 

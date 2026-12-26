@@ -10,7 +10,6 @@ import com.fasterxml.jackson.core.json.ReaderBasedJsonParser;
 import com.fasterxml.jackson.core.json.UTF8StreamJsonParser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit tests for verifying that {@link JsonParser} instances properly
@@ -99,6 +98,7 @@ class SymbolTableMergingTest
     }
 
     // ... but limit should not affect documents with names of reasonable length
+    // (number of names just below `MAX_ENTRIES_FOR_REUSE`)
     @Test
     void byteSymbolsWithManyNames() throws Exception
     {
@@ -128,27 +128,31 @@ class SymbolTableMergingTest
         assertToken(JsonToken.FIELD_NAME, jp.nextToken());
 
         // shouldn't update before close or EOF:
-        assertEquals(0, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
+        assertEquals(0, _symbolCount(f, useBytes));
         jp.close();
         // but should after close
-        assertEquals(2, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
+        assertEquals(2, _symbolCount(f, useBytes));
     }
 
     private void _testWithHugeNames(boolean useBytes) throws IOException
     {
         final int nameLen = 40_000;
+        final int maxTotalLen = useBytes ? (ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE << 2)
+                : CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE;
+        final int okCount = maxTotalLen / (2 * nameLen);
         MyJsonFactory f = new MyJsonFactory();
-        for (int i = 0; i < 20; ++i) {
-            _parseUniqueNames(f, useBytes, i, 5, nameLen);
-            int count = _symbolCount(f, useBytes);
-            // maximum size of 1 MB (bytes) / 1M characters
-            assertTrue(count * nameLen <= (1 << 20), "Too many huge names retained: "+count);
-        }
-        // but should recover: smaller names retained
-        _parseUniqueNames(f, useBytes, 100, 200, 20);
-        _parseUniqueNames(f, useBytes, 101, 200, 20);
-        int count = _symbolCount(f, useBytes);
-        assertTrue(count >= 200, "Too few names retained: "+count);
+
+        // First: below limit, gets shared
+        _parseUniqueNames(f, useBytes, 0, okCount, nameLen);
+        assertEquals(okCount, _symbolCount(f, useBytes));
+
+        // Then: past limit (with few names), root table is cleared instead
+        _parseUniqueNames(f, useBytes, 1, okCount + 1, nameLen);
+        assertEquals(0, _symbolCount(f, useBytes));
+
+        // and short names are still shared afterwards
+        _parseUniqueNames(f, useBytes, 2, 200, 20);
+        assertEquals(200, _symbolCount(f, useBytes));
     }
 
     private void _testWithManyNames(boolean useBytes, int docCount, int nameLen) throws IOException

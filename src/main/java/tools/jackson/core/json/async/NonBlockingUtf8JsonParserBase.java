@@ -1479,9 +1479,11 @@ public abstract class NonBlockingUtf8JsonParserBase
     // 09-Oct-2026, tatu: As with blocking parsers, root-level number must be
     //    followed by white space (or end-of-input). Called on number completion,
     //    with the byte that ended number pushed back (at `_inputPtr`)
-    private final void _verifyRootSpaceAfterNumber() throws JacksonException
+    // [core#1640]: in non-root context (Array/Object) must be followed by white space,
+    //    separator, closing bracket/brace or (if enabled) comment; left unconsumed
+    private final void _verifySeparatorAfterNumber() throws JacksonException
     {
-        if ((_inputPtr >= _inputEnd) || !_streamReadContext.inRoot()) {
+        if (_inputPtr >= _inputEnd) {
             return;
         }
         int ch = getUnsignedByteFromBuffer(_inputPtr);
@@ -1496,8 +1498,34 @@ public abstract class NonBlockingUtf8JsonParserBase
         if (_isAllowedCtrlCharRS(ch)) {
             return;
         }
+        final boolean inRoot = _streamReadContext.inRoot();
+        if (!inRoot) {
+            // [core#1640]: separators, and (if enabled) start of a comment, allowed too
+            switch (ch) {
+            case INT_COMMA:
+            case INT_RBRACKET:
+            case INT_RCURLY:
+                return;
+            case INT_SLASH:
+                if (isEnabled(JsonReadFeature.ALLOW_JAVA_COMMENTS)) {
+                    return;
+                }
+                break;
+            case INT_HASH:
+                if (isEnabled(JsonReadFeature.ALLOW_YAML_COMMENTS)) {
+                    return;
+                }
+                break;
+            }
+        }
         // as with blocking parsers, consume offending byte for error location
         ++_inputPtr;
+        if (!inRoot) {
+            if (ch == INT_SLASH) {
+                _reportUnexpectedChar(ch, "maybe a (non-standard) comment? (not recognized as one since Feature 'ALLOW_COMMENTS' not enabled for parser)");
+            }
+            _reportUnexpectedChar(ch, "Expected space, comma or closing bracket/brace after numeric value");
+        }
         if (ch > 0x7F) {
             ch = _decodeCharForError(ch);
         }
@@ -1560,13 +1588,13 @@ public abstract class NonBlockingUtf8JsonParserBase
     // completions (except hex numbers) go via these two methods. Numbers ended by
     // end-of-input are instead completed in `_finishTokenWithEOF()` (no separator check needed)
     private JsonToken _numberComplete(JsonToken t) throws JacksonException {
-        _verifyRootSpaceAfterNumber();
+        _verifySeparatorAfterNumber();
         return _valueCompleteNumber(t);
     }
 
     // 09-Oct-2026, tatu: "-0" retains sign in text, but not in integer-part length
     private JsonToken _numberCompleteZero(String text) throws JacksonException {
-        _verifyRootSpaceAfterNumber();
+        _verifySeparatorAfterNumber();
         JsonToken t = _valueCompleteInt(0, text);
         _intLength = 1;
         return t;
@@ -2024,7 +2052,7 @@ public abstract class NonBlockingUtf8JsonParserBase
         // Validate length (in `resetIntHex()`) before separator; as per #105, need
         // separating space between root values (`_inputPtr` points AT the terminator)
         resetIntHex(_numberNegative, outPtr - prefixLen);
-        _verifyRootSpaceAfterNumber();
+        _verifySeparatorAfterNumber();
         return _valueComplete(JsonToken.VALUE_NUMBER_INT);
     }
 

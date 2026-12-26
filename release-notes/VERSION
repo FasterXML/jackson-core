@@ -66,6 +66,8 @@ JSON library.
 #1934: `JsonParser.getDecimalValue()` fails for hex integer after `getDoubleValue()`/
   `getFloatValue()`
  (reported, fix by @ubeddulla)
+#1943: Speed up decoding of ASCII String values by `UTF8StreamJsonParser`
+ (fix by @cowtowncoder, w/ Claude code)
 
 3.3.2 (not yet released)
 

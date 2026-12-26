@@ -1,6 +1,10 @@
 package tools.jackson.core.json;
 
 import java.io.*;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 
 import tools.jackson.core.*;
 import tools.jackson.core.exc.JacksonIOException;
@@ -28,6 +32,10 @@ public class UTF8StreamJsonParser
 
     // This is the main input-code lookup table, fetched eagerly
     private final static int[] _icUTF8 = CharTypes.getInputCodeUtf8();
+
+    // For reading 8 input bytes at a time, as (little-endian) `long`
+    private final static VarHandle LONG_LE = MethodHandles.byteArrayViewVarHandle(
+            long[].class, ByteOrder.LITTLE_ENDIAN);
 
     // Latin1 encoding is not supported, but we do use 8-bit subset for
     // pre-processing task, to simplify first pass, keep it fast.
@@ -2937,23 +2945,50 @@ public class UTF8StreamJsonParser
             _loadMoreGuaranteed();
             ptr = _inputPtr;
         }
-        int outPtr = 0;
         char[] outBuf = _textBuffer.emptyAndGetCurrentSegment();
         final int[] codes = _icUTF8;
 
+        final int start = ptr;
         final int max = Math.min(_inputEnd, (ptr + outBuf.length));
         final byte[] inputBuffer = _inputBuffer;
+
+        // 25-Dec-2026, tatu: Scan 8 bytes at a time, for as long as none of them is
+        //   quote, backslash, control character or non-ASCII. Any borrow from
+        //   subtractions only affects bytes after the first match, so its position is exact.
+        for (final int max8 = max - 8; ptr <= max8; ptr += 8) {
+            final long w = (long) LONG_LE.get(inputBuffer, ptr);
+            final long quotes = w ^ 0x2222222222222222L;
+            final long backslashes = w ^ 0x5C5C5C5C5C5C5C5CL;
+            final long m = (w // non-ASCII (high bit set)
+                    | (w - 0x2020202020202020L) // control characters
+                    | (quotes - 0x0101010101010101L)
+                    | (backslashes - 0x0101010101010101L))
+                    & 0x8080808080808080L;
+            if (m != 0L) {
+                ptr += (Long.numberOfTrailingZeros(m) >>> 3);
+                break;
+            }
+        }
         while (ptr < max) {
             int c = inputBuffer[ptr] & 0xFF;
             if (codes[c] != 0) {
                 if (c == INT_QUOTE) {
                     _inputPtr = ptr+1;
-                    return _textBuffer.setCurrentAndReturn(outPtr);
+                    // All ASCII: construct directly from input, without copying via `char[]`
+                    final int len = ptr - start;
+                    String str = (len == 0) ? ""
+                            : new String(inputBuffer, start, len, StandardCharsets.ISO_8859_1);
+                    _textBuffer.resetWithString(str);
+                    return str;
                 }
                 break;
             }
             ++ptr;
-            outBuf[outPtr++] = (char) c;
+        }
+        // Not simple: copy what we have so far, continue with general decoding
+        int outPtr = 0;
+        for (int i = start; i < ptr; ++i) {
+            outBuf[outPtr++] = (char) inputBuffer[i];
         }
         _inputPtr = ptr;
         _finishString2(outBuf, outPtr);

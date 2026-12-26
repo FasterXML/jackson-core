@@ -1,9 +1,7 @@
 package tools.jackson.core.unittest.sym;
 
 import java.lang.reflect.Field;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -276,49 +274,41 @@ public class SymbolsViaParserTest
         return ((ByteQuadsCanonicalizer) syms.get(p));
     }
 
-    // Hash collisions for char-backed parsers: 6 fragments that collide for
-    // `CharsToNameCanonicalizer.HASH_MULT` (33), combined to 6^4 colliding names.
+    // Hash collisions for char-backed parsers: names that collide for the seed
+    // of each factory.
     // NOTE: problem does not necessarily affect byte-backed parsers since hash
     // calculation was completely changed in 2.6
     @Test
     void readerCollisions() throws Exception
     {
-        final String[] fragments = { "9fa", "9g@", ":Ea", ":F@", ";$a", ";%@" };
-        List<String> names = new ArrayList<>();
-        for (String str1 : fragments) {
-            for (String str2 : fragments) {
-                for (String str3 : fragments) {
-                    for (String str4 : fragments) {
-                        names.add(str1+str2+str3+str4);
-                    }
-                }
-            }
-        }
-        StringBuilder sb = new StringBuilder();
-        for (String field : names) {
-            sb.append((sb.length() == 0) ? "{" : ",\n");
-            sb.append('"').append(field).append("\":3");
-        }
-        final String doc = sb.append("}").toString();
-
         // First: attempt with exceptions turned on; should catch an exception
-        JsonFactory failing = streamFactoryBuilder()
-                .enable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW)
-                .build();
+        SymbolTableMergingTest.MyJsonFactory failing = new SymbolTableMergingTest.MyJsonFactory(
+                streamFactoryBuilder()
+                    .enable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW));
         // but then without feature, should pass
-        JsonFactory passing = streamFactoryBuilder()
-                .disable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW)
-                .build();
+        SymbolTableMergingTest.MyJsonFactory passing = new SymbolTableMergingTest.MyJsonFactory(
+                streamFactoryBuilder()
+                    .disable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW));
+        // 25-Dec-2026, pjfanning: [core#1937] colliding names now differ by seed
+        final byte[] failingDoc = _collidingDoc(failing.charSymbolSeed());
+        final byte[] passingDoc = _collidingDoc(passing.charSymbolSeed());
         for (int mode : ALL_TEXT_MODES) {
-            try (JsonParser p = createParser(failing, mode, doc)) {
+            try (JsonParser p = createParser(failing, mode, failingDoc)) {
                 JacksonException e = assertThrows(JacksonException.class,
                         () -> _streamThrough(p));
                 verifyException(e, "Longest collision chain in symbol table");
                 verifyException(e, "suspect a DoS attack");
             }
-            try (JsonParser p = createParser(passing, mode, doc)) {
+            try (JsonParser p = createParser(passing, mode, passingDoc)) {
                 _streamThrough(p);
             }
         }
+    }
+
+    private byte[] _collidingDoc(int seed)
+    {
+        // enough to overflow the collision chain
+        return SymbolTableMergingTest._doc(
+                SymbolTableMergingTest.charCollidingNames(seed, "x", 1296));
     }
 }

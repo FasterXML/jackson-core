@@ -32,6 +32,8 @@ class SymbolTableMergingTest
 
     final static String JSON = "{ \"a\" : 3, \"aaa\" : 4, \"_a\" : 0 }";
 
+    private final static int HUGE_NAME_LEN = 40_000;
+
     @Test
     void byteSymbolsWithClose() throws Exception
     {
@@ -84,17 +86,19 @@ class SymbolTableMergingTest
         assertEquals(3, f.charSymbolCount());
     }
 
-    // Root table must be limited by size too, not just by number of names
+    // Root table must be limited by both number and total length of names
     @Test
     void byteSymbolsWithHugeNames() throws Exception
     {
-        _testWithHugeNames(true);
+        _testWithTooBigTable(true,
+                (ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE << 2) / HUGE_NAME_LEN, HUGE_NAME_LEN);
     }
 
     @Test
     void charSymbolsWithHugeNames() throws Exception
     {
-        _testWithHugeNames(false);
+        _testWithTooBigTable(false,
+                CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE / HUGE_NAME_LEN, HUGE_NAME_LEN);
     }
 
     @Test
@@ -144,14 +148,6 @@ class SymbolTableMergingTest
         jp.close();
         // but should after close
         assertEquals(2, _symbolCount(f, useBytes));
-    }
-
-    private void _testWithHugeNames(boolean useBytes) throws IOException
-    {
-        final int nameLen = 40_000;
-        final int maxTotalLen = useBytes ? (ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE << 2)
-                : CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE;
-        _testWithTooBigTable(useBytes, maxTotalLen / nameLen, nameLen);
     }
 
     private void _testWithTooBigTable(boolean useBytes, int maxCount, int nameLen) throws IOException

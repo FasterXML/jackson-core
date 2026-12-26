@@ -179,12 +179,12 @@ class SymbolTableSpilloverMergeTest
     }
 
     // CharsToNameCanonicalizer: nor table with long collision chain that has
-    // not overflowed; one with chain of up to half the maximum is
+    // not overflowed; one with chain of up to MAX_COLL_CHAIN_FOR_REUSE is
     @Test
     void longChainCharSymbolTableNotMerged() throws Exception
     {
         final int maxChain = CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH;
-        final int maxShared = maxChain >> 1;
+        final int maxShared = CharsToNameCanonicalizer.MAX_COLL_CHAIN_FOR_REUSE;
         for (int mode : ALL_TEXT_MODES) {
             final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
             // first name goes in primary slot, the rest in collision chain:
@@ -205,7 +205,7 @@ class SymbolTableSpilloverMergeTest
     @Test
     void longChainInCharRootPurged() throws Exception
     {
-        final int maxShared = CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH >> 1;
+        final int maxShared = CharsToNameCanonicalizer.MAX_COLL_CHAIN_FOR_REUSE;
         final List<String> colliding = _charCollidingNames(PREFIXES[0], maxShared + 2);
         // last name extends the chain past what is shared
         final byte[] doc = _doc(Arrays.asList("a", "b", "c", colliding.get(maxShared + 1)));

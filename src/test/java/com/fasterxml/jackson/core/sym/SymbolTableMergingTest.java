@@ -1,6 +1,7 @@
 package com.fasterxml.jackson.core.sym;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 
@@ -9,6 +10,7 @@ import com.fasterxml.jackson.core.json.ReaderBasedJsonParser;
 import com.fasterxml.jackson.core.json.UTF8StreamJsonParser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit tests for verifying that {@link JsonParser} instances properly
@@ -83,6 +85,32 @@ class SymbolTableMergingTest
         assertEquals(3, f.charSymbolCount());
     }
 
+    // Root table must be limited by size too, not just by number of names
+    @Test
+    void byteSymbolsWithHugeNames() throws Exception
+    {
+        _testWithHugeNames(true);
+    }
+
+    @Test
+    void charSymbolsWithHugeNames() throws Exception
+    {
+        _testWithHugeNames(false);
+    }
+
+    // ... but limit should not affect documents with names of reasonable length
+    @Test
+    void byteSymbolsWithManyNames() throws Exception
+    {
+        _testWithManyNames(true, 59, 100);
+    }
+
+    @Test
+    void charSymbolsWithManyNames() throws Exception
+    {
+        _testWithManyNames(false, 119, 80);
+    }
+
     /*
     /**********************************************************
     /* Helper methods
@@ -104,6 +132,54 @@ class SymbolTableMergingTest
         jp.close();
         // but should after close
         assertEquals(2, useBytes ? f.byteSymbolCount() : f.charSymbolCount());
+    }
+
+    private void _testWithHugeNames(boolean useBytes) throws IOException
+    {
+        final int nameLen = 40_000;
+        MyJsonFactory f = new MyJsonFactory();
+        for (int i = 0; i < 20; ++i) {
+            _parseUniqueNames(f, useBytes, i, 5, nameLen);
+            int count = _symbolCount(f, useBytes);
+            // maximum size of 1 MB (bytes) / 1M characters
+            assertTrue(count * nameLen <= (1 << 20), "Too many huge names retained: "+count);
+        }
+        // but should recover: smaller names retained
+        _parseUniqueNames(f, useBytes, 100, 200, 20);
+        _parseUniqueNames(f, useBytes, 101, 200, 20);
+        int count = _symbolCount(f, useBytes);
+        assertTrue(count >= 200, "Too few names retained: "+count);
+    }
+
+    private void _testWithManyNames(boolean useBytes, int docCount, int nameLen) throws IOException
+    {
+        MyJsonFactory f = new MyJsonFactory();
+        for (int i = 1; i <= docCount; ++i) {
+            _parseUniqueNames(f, useBytes, i, 100, nameLen);
+            assertEquals(100 * i, _symbolCount(f, useBytes));
+        }
+    }
+
+    private int _symbolCount(MyJsonFactory f, boolean useBytes) {
+        return useBytes ? f.byteSymbolCount() : f.charSymbolCount();
+    }
+
+    private void _parseUniqueNames(MyJsonFactory f, boolean useBytes,
+            int docId, int nameCount, int nameLen) throws IOException
+    {
+        char[] pad = new char[nameLen - 8];
+        Arrays.fill(pad, 'x');
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < nameCount; ++i) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('"').append(String.format("%04d%04d", docId, i)).append(pad).append("\":0");
+        }
+        String doc = sb.append('}').toString();
+        try (JsonParser p = useBytes ? f.createParser(utf8Bytes(doc)) : f.createParser(doc)) {
+            while (p.nextToken() != null) { }
+        }
     }
 
     private JsonParser _getParser(MyJsonFactory f, String doc, boolean useBytes) throws IOException

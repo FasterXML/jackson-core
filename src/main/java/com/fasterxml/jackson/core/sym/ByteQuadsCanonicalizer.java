@@ -58,6 +58,16 @@ public final class ByteQuadsCanonicalizer
      */
     protected final static int MAX_ENTRIES_FOR_REUSE = 6000;
 
+    /**
+     * Also limit size (in {@code int}s) of hash area to share, as it is retained by the
+     * root table and copied by every child table that adds a name: number of entries
+     * does not limit length of names. Max size of 1 MB is enough for
+     * {@link #MAX_ENTRIES_FOR_REUSE} names with average length of 100 bytes.
+     *
+     * @since 2.21.11
+     */
+    protected final static int MAX_HASH_AREA_FOR_REUSE = 0x40000;
+
     /*
     /**********************************************************
     /* Linkage, needed for merging symbol tables
@@ -425,7 +435,8 @@ public final class ByteQuadsCanonicalizer
         // generated "random" names: for these, symbol tables would bloat indefinitely.
         // One way to do this is to just purge tables if they grow
         // too large, and that's what we'll do here.
-        if (childCount > MAX_ENTRIES_FOR_REUSE) {
+        if (childCount > MAX_ENTRIES_FOR_REUSE
+                || childState.mainHash.length > MAX_HASH_AREA_FOR_REUSE) {
             // At any rate, need to clean up the tables
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);
         }
@@ -1341,7 +1352,8 @@ public final class ByteQuadsCanonicalizer
         // and long name area to empty, starting immediately after hash area
         _longNameOffset = _hashSize << 3;
         if (fill) {
-            Arrays.fill(_hashArea, 0);
+            // 26-Dec-2026, tatu: Reallocate to avoid retaining (possibly huge) long name area
+            _hashArea = new int[_longNameOffset];
             Arrays.fill(_names, null);
         }
     }

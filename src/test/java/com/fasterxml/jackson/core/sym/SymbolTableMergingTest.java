@@ -32,6 +32,8 @@ class SymbolTableMergingTest
 
     final static String JSON = "{ \"a\" : 3, \"aaa\" : 4, \"_a\" : 0 }";
 
+    private final static int HUGE_NAME_LEN = 40_000;
+
     @Test
     void byteSymbolsWithClose() throws Exception
     {
@@ -84,20 +86,34 @@ class SymbolTableMergingTest
         assertEquals(3, f.charSymbolCount());
     }
 
-    // Root table must be limited by size too, not just by number of names
+    // Root table must be limited by both number and total length of names
     @Test
     void byteSymbolsWithHugeNames() throws Exception
     {
-        _testWithHugeNames(true);
+        _testWithTooBigTable(true,
+                (ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE << 2) / HUGE_NAME_LEN, HUGE_NAME_LEN);
     }
 
     @Test
     void charSymbolsWithHugeNames() throws Exception
     {
-        _testWithHugeNames(false);
+        _testWithTooBigTable(false,
+                CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE / HUGE_NAME_LEN, HUGE_NAME_LEN);
     }
 
-    // ... but limit should not affect documents with names of reasonable length
+    @Test
+    void byteSymbolsWithTooManyNames() throws Exception
+    {
+        _testWithTooBigTable(true, ByteQuadsCanonicalizer.MAX_ENTRIES_FOR_REUSE, 20);
+    }
+
+    @Test
+    void charSymbolsWithTooManyNames() throws Exception
+    {
+        _testWithTooBigTable(false, CharsToNameCanonicalizer.MAX_ENTRIES_FOR_REUSE, 20);
+    }
+
+    // ... but limits should not affect documents with names of reasonable length
     // (number of names just below `MAX_ENTRIES_FOR_REUSE`)
     @Test
     void byteSymbolsWithManyNames() throws Exception
@@ -134,12 +150,8 @@ class SymbolTableMergingTest
         assertEquals(2, _symbolCount(f, useBytes));
     }
 
-    private void _testWithHugeNames(boolean useBytes) throws IOException
+    private void _testWithTooBigTable(boolean useBytes, int maxCount, int nameLen) throws IOException
     {
-        final int nameLen = 40_000;
-        final int maxTotalLen = useBytes ? (ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE << 2)
-                : CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE;
-        final int maxCount = maxTotalLen / nameLen;
         MyJsonFactory f = new MyJsonFactory();
 
         // Names from other documents retained when a document exceeds the limit
@@ -160,6 +172,17 @@ class SymbolTableMergingTest
         // and short names are still shared afterwards
         _parseUniqueNames(f, useBytes, 4, 200, 20);
         assertEquals(200, _symbolCount(f, useBytes));
+
+        // Document that only exceeds limit with names from others: shared when repeated
+        f = new MyJsonFactory();
+        _parseUniqueNames(f, useBytes, 0, maxCount * 2 / 5, nameLen);
+        final int docCount = maxCount * 7 / 10;
+        _parseUniqueNames(f, useBytes, 1, docCount, nameLen);
+        assertEquals(0, _symbolCount(f, useBytes));
+        for (int i = 0; i < 2; ++i) {
+            _parseUniqueNames(f, useBytes, 1, docCount, nameLen);
+            assertEquals(docCount, _symbolCount(f, useBytes));
+        }
     }
 
     private void _testWithManyNames(boolean useBytes, int docCount, int nameLen) throws IOException

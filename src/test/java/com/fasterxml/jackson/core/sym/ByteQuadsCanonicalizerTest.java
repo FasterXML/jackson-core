@@ -177,6 +177,39 @@ class ByteQuadsCanonicalizerTest
         }
     }
 
+    // Long name area must grow geometrically (no copy per name added), but with limited slack
+    @Test
+    void longNameAreaGrowth() throws Exception
+    {
+        final int nameCount = 500;
+        final int qlen = 5_000; // more than fixed minimum increment (4096)
+        ByteQuadsCanonicalizer symbols = ByteQuadsCanonicalizer.createRoot(137)
+                .makeChild(JsonFactory.Feature.collectDefaults());
+        final int[] q = new int[qlen];
+        Arrays.fill(q, 0x61616161);
+
+        int resizes = 0;
+        for (int i = 0; i < nameCount; ++i) {
+            final int[] before = symbols._hashArea;
+            q[qlen - 1] = i;
+            symbols.addName("name"+i, q, qlen);
+            if (symbols._hashArea != before) {
+                ++resizes;
+            }
+            int longNames = (i + 1) * qlen;
+            int unused = symbols._hashArea.length - symbols._longNameOffset;
+            assertTrue(unused <= Math.max(4096, longNames / 4),
+                    "Too much unused space: "+unused+" with "+longNames+" used");
+        }
+        assertTrue(resizes < 50, "Too many resizes: "+resizes);
+
+        assertEquals(nameCount, symbols.size());
+        for (int i = 0; i < nameCount; ++i) {
+            q[qlen - 1] = i;
+            assertEquals("name"+i, symbols.findName(q, qlen));
+        }
+    }
+
     @Test
     void multiplyByFourFifths()
     {

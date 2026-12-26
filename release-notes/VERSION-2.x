@@ -167,6 +167,8 @@ No changes since 2.21
 #1944: Include first character in hash of unquoted property names
   (`ReaderBasedJsonParser`)
  (fix by @cowtowncoder, w/ Claude code)
+#1946: Improve growth of long name area in `ByteQuadsCanonicalizer`
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.21.10 (12-Dec-2026)
 

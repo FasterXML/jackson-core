@@ -58,6 +58,16 @@ public final class ByteQuadsCanonicalizer
      */
     protected final static int MAX_ENTRIES_FOR_REUSE = 6000;
 
+    /**
+     * Also limit size (in {@code int}s) of hash area to share, as it is retained by the
+     * root table and copied by every child table that adds a name: number of entries
+     * does not limit length of names. Max size of 1 MB is enough for
+     * {@link #MAX_ENTRIES_FOR_REUSE} names with average length of 100 bytes.
+     *
+     * @since 2.21.11
+     */
+    protected final static int MAX_HASH_AREA_FOR_REUSE = 0x40000;
+
     /*
     /**********************************************************
     /* Linkage, needed for merging symbol tables
@@ -423,10 +433,15 @@ public final class ByteQuadsCanonicalizer
 
         // One caveat: let's try to avoid problems with degenerate cases of documents with
         // generated "random" names: for these, symbol tables would bloat indefinitely.
-        // One way to do this is to just purge tables if they grow
-        // too large, and that's what we'll do here.
-        if (childCount > MAX_ENTRIES_FOR_REUSE) {
-            // At any rate, need to clean up the tables
+        // So tables that grow too large are not shared; and root is usually purged.
+        final boolean tooManyNames = childCount > MAX_ENTRIES_FOR_REUSE;
+        if (tooManyNames || childState.mainHash.length > MAX_HASH_AREA_FOR_REUSE) {
+            // 26-Dec-2026, tatu: If only size limit exceeded, keep names learned from other
+            //   documents; unless root is itself large, as it could then get most later
+            //   children rejected
+            if (!tooManyNames && currState.mainHash.length <= (MAX_HASH_AREA_FOR_REUSE >> 1)) {
+                return;
+            }
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);
         }
         _tableInfo.compareAndSet(currState, childState);
@@ -1267,7 +1282,10 @@ public final class ByteQuadsCanonicalizer
         // 13-Mar-2010, tatu: Let's guard against OOME that could be caused by
         //    large documents with unique (or mostly so) names
         if (newSize > MAX_T_SIZE) {
-            nukeSymbols(true);
+            nukeSymbols();
+            // 26-Dec-2026, tatu: Reallocate to avoid retaining (possibly huge) long name area
+            _hashArea = new int[_longNameOffset];
+            Arrays.fill(_names, null);
             return;
         }
         // double up main hash area, but do not expand long-name area:
@@ -1279,7 +1297,7 @@ public final class ByteQuadsCanonicalizer
 
         // and simply double up name array
         _names = new String[oldNames.length << 1];
-        nukeSymbols(false);
+        nukeSymbols();
 
         // Plus we can scan only through the primary hash area, looking for non-empty
         // slots, without worrying about ordering. This should never reduce priority
@@ -1331,19 +1349,15 @@ public final class ByteQuadsCanonicalizer
     }
 
     /**
-     * Helper method called to empty all shared symbols, but to leave
-     * arrays allocated
+     * Helper method called to reset counts and offsets to those of an empty table
+     * of current size; does not touch arrays.
      */
-    private void nukeSymbols(boolean fill) {
+    private void nukeSymbols() {
         _count = 0;
         // reset spill-over to empty (starting at 7/8 of hash area)
         _spilloverEnd = _spilloverStart();
         // and long name area to empty, starting immediately after hash area
         _longNameOffset = _hashSize << 3;
-        if (fill) {
-            Arrays.fill(_hashArea, 0);
-            Arrays.fill(_names, null);
-        }
     }
 
     /*

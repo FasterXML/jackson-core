@@ -80,6 +80,14 @@ public final class CharsToNameCanonicalizer
     static final int MAX_ENTRIES_FOR_REUSE = 12000;
 
     /**
+     * Let's also limit total length (in chars) of names of shared symbol tables,
+     * as entry count alone does not bound memory they retain.
+     *
+     * @since 2.21.11
+     */
+    static final int MAX_TOTAL_LENGTH_FOR_REUSE = 0x200000;
+
+    /**
      * Also: to thwart attacks based on hash collisions (which may or may not
      * be cheap to calculate), we will need to detect "too long"
      * collision chains.
@@ -217,6 +225,14 @@ public final class CharsToNameCanonicalizer
      */
     protected int _longestCollisionList;
 
+    /**
+     * Total length (in chars) of names added; not decreased when collision
+     * chains are dropped (such tables are not shared).
+     *
+     * @since 2.21.11
+     */
+    protected long _totalLength;
+
     /*
     /**********************************************************
     /* State regarding shared arrays
@@ -306,6 +322,7 @@ public final class CharsToNameCanonicalizer
 
         _size = parentState.size;
         _longestCollisionList = parentState.longestCollisionList;
+        _totalLength = parentState.totalLength;
 
         // Hard-coded fill factor, 75%
         int arrayLen = (_symbols.length);
@@ -476,7 +493,10 @@ public final class CharsToNameCanonicalizer
         // generated "random" names: for these, symbol tables would bloat indefinitely.
         // One way to do this is to just purge tables if they grow
         // too large, and that's what we'll do here.
-        if (childCount > MAX_ENTRIES_FOR_REUSE) {
+        // 26-Dec-2026, pjfanning: [core#1948] same if names are too long in total, as
+        //   they are retained by root table
+        if ((childCount > MAX_ENTRIES_FOR_REUSE)
+                || (childState.totalLength > MAX_TOTAL_LENGTH_FOR_REUSE)) {
             // At any rate, need to clean up the tables
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);
         }
@@ -639,6 +659,7 @@ public final class CharsToNameCanonicalizer
         // 23-Nov-2026, tatu: [core#1835] Increment only after possible failure
         //   in `_handleSpillOverflow()`, to keep `_size` consistent
         ++_size;
+        _totalLength += len;
         return newSymbol;
     }
 
@@ -967,14 +988,16 @@ public final class CharsToNameCanonicalizer
     {
         final int size;
         final int longestCollisionList;
+        final long totalLength;
         final String[] symbols;
         final Bucket[] buckets;
 
-        public TableInfo(int size, int longestCollisionList,
+        public TableInfo(int size, int longestCollisionList, long totalLength,
                 String[] symbols, Bucket[] buckets)
         {
             this.size = size;
             this.longestCollisionList = longestCollisionList;
+            this.totalLength = totalLength;
             this.symbols = symbols;
             this.buckets = buckets;
         }
@@ -983,6 +1006,7 @@ public final class CharsToNameCanonicalizer
         {
             this.size = src._size;
             this.longestCollisionList = src._longestCollisionList;
+            this.totalLength = src._totalLength;
             this.symbols = src._symbols;
             this.buckets = src._buckets;
         }
@@ -990,6 +1014,7 @@ public final class CharsToNameCanonicalizer
         public static TableInfo createInitial(int sz) {
             return new TableInfo(0,
                     0, // longestCollisionList
+                    0L, // totalLength
                     new String[sz], new Bucket[sz >> 1]);
         }
     }

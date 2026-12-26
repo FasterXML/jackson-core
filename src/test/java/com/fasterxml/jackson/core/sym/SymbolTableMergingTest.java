@@ -52,6 +52,49 @@ class SymbolTableMergingTest
         assertEquals(3, f.byteSymbolCount());
     }
 
+    // [core#1948]: names too long in total must not be retained by root table
+    @Test
+    void charSymbolsTotalLengthLimit() throws Exception
+    {
+        final int nameLen = 40_000;
+        final int okCount = CharsToNameCanonicalizer.MAX_TOTAL_LENGTH_FOR_REUSE / (2 * nameLen);
+        MyJsonFactory f = new MyJsonFactory();
+
+        // First: below limit, gets shared
+        _parseAll(f, _docWithLongNames(0, okCount, nameLen));
+        assertEquals(okCount, f.charSymbolCount());
+
+        // Then: past limit (with few names), root table is cleared instead
+        _parseAll(f, _docWithLongNames(okCount, 2 * okCount + 1, nameLen));
+        assertEquals(0, f.charSymbolCount());
+
+        // and short names are still shared afterwards
+        _parseAll(f, JSON);
+        assertEquals(3, f.charSymbolCount());
+    }
+
+    private void _parseAll(JsonFactory f, String doc) throws IOException
+    {
+        try (JsonParser p = f.createParser(doc)) {
+            while (p.nextToken() != null) { }
+        }
+    }
+
+    private String _docWithLongNames(int from, int to, int nameLen)
+    {
+        final char[] fill = new char[nameLen];
+        java.util.Arrays.fill(fill, 'a');
+        StringBuilder sb = new StringBuilder((to - from) * (nameLen + 16));
+        sb.append('{');
+        for (int i = from; i < to; ++i) {
+            if (i > from) {
+                sb.append(',');
+            }
+            sb.append('"').append(i).append(fill).append("\":0");
+        }
+        return sb.append('}').toString();
+    }
+
     @Test
     void hashCalc() throws Exception
     {

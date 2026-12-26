@@ -294,6 +294,12 @@ public class StreamReadConstraints
          * {@link java.math.BigDecimal} (but not if {@link JsonParser#getNumberValueDeferred()}
          * returns a {@code String}: caller that decodes it needs to call
          * {@link StreamReadConstraints#validateBigDecimalScale(int)}).
+         * Note that {@code getNumberValue()} may return {@link java.math.BigDecimal} (and so
+         * fail) for value otherwise returned as {@code Double}, if an earlier call like
+         * {@link JsonParser#getBigIntegerValue()} required decoding as such.
+         *<p>
+         * Limit needs to be supported by the parser implementation: format backends that
+         * override these accessors may not (yet) enforce it.
          *<p>
          * Decoding a value like {@code 1e10000000} is cheap, but operations like
          * {@link java.math.BigDecimal#add}, {@link java.math.BigDecimal#setScale(int)}

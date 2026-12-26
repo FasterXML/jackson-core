@@ -119,6 +119,22 @@ class BigDecimalScale1929Test extends AsyncTestBase
         }
     }
 
+    // `getNumberValue()` returns `BigDecimal` if value already decoded as such
+    @Test
+    void numberValueAfterBigInteger() throws Exception
+    {
+        for (int mode : ALL_MODES) {
+            try (JsonParser p = createParser(LIMITED_F, mode, "1e101 ")) {
+                assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
+                assertEquals(1e101, p.getNumberValue());
+                assertEquals(BigInteger.TEN.pow(101), p.getBigIntegerValue());
+                assertFails(p::getNumberValue, -101);
+                assertFails(p::getNumberValueDeferred, -101);
+                assertEquals(1e101, p.getDoubleValue());
+            }
+        }
+    }
+
     // Scale of integral numbers is always 0
     @Test
     void integersNotLimited() throws Exception

@@ -133,6 +133,7 @@ Implemented limits are:
     * Default: Unlimited (-1)
 * Maximum `BigDecimal` scale magnitude (3.4+): (see https://github.com/FasterXML/jackson-core/issues/1929)
     * Default: Unlimited (-1)
+    * NOTE: needs to be supported by format backend; not all enforce it
 
 ### Output generation limits
 

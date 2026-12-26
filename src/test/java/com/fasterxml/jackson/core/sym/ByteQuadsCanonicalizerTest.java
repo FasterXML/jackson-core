@@ -210,6 +210,47 @@ class ByteQuadsCanonicalizerTest
         }
     }
 
+    // [core#1947]: table with oversized long name area must not be shared via root
+    @Test
+    void largeLongNameAreaNotReused() throws Exception
+    {
+        final int flags = JsonFactory.Feature.collectDefaults();
+        final int qlen = 10_000;
+        final int[] q = new int[qlen];
+        Arrays.fill(q, 0x61616161);
+        final ByteQuadsCanonicalizer root = ByteQuadsCanonicalizer.createRoot(137);
+        final int initialSize = root.makeChild(flags)._hashArea.length;
+
+        // First: below limit, gets shared
+        ByteQuadsCanonicalizer symbols = root.makeChild(flags);
+        final int okCount = ByteQuadsCanonicalizer.MAX_LONG_NAME_AREA_FOR_REUSE / (2 * qlen);
+        for (int i = 0; i < okCount; ++i) {
+            q[qlen - 1] = i;
+            symbols.addName("name"+i, q, qlen);
+        }
+        symbols.release();
+        assertEquals(okCount, root.size());
+
+        // Then: past limit (with few names), root table is cleared instead
+        symbols = root.makeChild(flags);
+        final int tooMany = 2 * okCount + 1;
+        for (int i = okCount; i < tooMany; ++i) {
+            q[qlen - 1] = i;
+            symbols.addName("name"+i, q, qlen);
+        }
+        assertEquals(tooMany, symbols.size());
+        assertTrue(tooMany < ByteQuadsCanonicalizer.MAX_ENTRIES_FOR_REUSE);
+        symbols.release();
+        assertEquals(0, root.size());
+        assertEquals(initialSize, root.makeChild(flags)._hashArea.length);
+
+        // and short names are still shared afterwards
+        symbols = root.makeChild(flags);
+        symbols.addName("abc", new int[] { 0x616263 }, 1);
+        symbols.release();
+        assertEquals(1, root.size());
+    }
+
     @Test
     void multiplyByFourFifths()
     {

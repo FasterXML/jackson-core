@@ -32,6 +32,9 @@ a pure JSON library.
  (fix by @cowtowncoder, w/ Claude code)
 #1946: Improve growth of long name area in `ByteQuadsCanonicalizer`
  (fix by @cowtowncoder, w/ Claude code)
+#1947: Don't merge `ByteQuadsCanonicalizer` with large long name area
+  into root table
+ (fix by @pjfanning)
 
 2.21.10 (12-Dec-2026)
 

@@ -58,6 +58,15 @@ public final class ByteQuadsCanonicalizer
      */
     protected final static int MAX_ENTRIES_FOR_REUSE = 6000;
 
+    /**
+     * Let's also limit size of the long name area (names of 13+ bytes) of shared
+     * symbol tables, as entry count alone does not bound it: 256k ints == 1M mem.
+     * Size is in ints (quads).
+     *
+     * @since 2.21.11
+     */
+    protected final static int MAX_LONG_NAME_AREA_FOR_REUSE = 0x40000;
+
     /*
     /**********************************************************
     /* Linkage, needed for merging symbol tables
@@ -425,7 +434,11 @@ public final class ByteQuadsCanonicalizer
         // generated "random" names: for these, symbol tables would bloat indefinitely.
         // One way to do this is to just purge tables if they grow
         // too large, and that's what we'll do here.
-        if (childCount > MAX_ENTRIES_FOR_REUSE) {
+        // 26-Dec-2026, pjfanning: [core#1947] same if long name area is too large: it is
+        //   retained by root table and copied by each child table that adds a name.
+        //   Check allocated size as it is not shrunk when symbols are cleared.
+        if ((childCount > MAX_ENTRIES_FOR_REUSE)
+                || (childState.longNameAreaSize() > MAX_LONG_NAME_AREA_FOR_REUSE)) {
             // At any rate, need to clean up the tables
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);
         }
@@ -1464,6 +1477,11 @@ public final class ByteQuadsCanonicalizer
             names = src._names;
             spilloverEnd = src._spilloverEnd;
             longNameOffset = src._longNameOffset;
+        }
+
+        // Allocated size of long name area (in ints), including unused part
+        public int longNameAreaSize() {
+            return mainHash.length - (size << 3);
         }
 
         public static TableInfo createInitial(int sz) {

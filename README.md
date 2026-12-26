@@ -131,6 +131,8 @@ Implemented limits are:
     * Default: 50,000
 * Maximum Document length (2.16+): (see https://github.com/FasterXML/jackson-core/issues/1046)
     * Default: Unlimited (-1)
+* Maximum `BigDecimal` scale magnitude (3.4+): (see https://github.com/FasterXML/jackson-core/issues/1929)
+    * Default: Unlimited (-1)
 
 ### Output generation limits
 

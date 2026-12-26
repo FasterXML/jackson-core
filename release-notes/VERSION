@@ -63,6 +63,9 @@ JSON library.
 #1925: `JsonParser.getLongValue()` returns `Long.MAX_VALUE` for floating-point 2^63
   instead of failing
  (fix by @cowtowncoder, w/ Claude code)
+#1929: Add opt-in `StreamReadConstraints.maxBigDecimalScale` to limit scale of
+  decoded `BigDecimal`s
+ (contributed by @namespaceMarcello, w/ Claude code)
 #1934: `JsonParser.getDecimalValue()` fails for hex integer after `getDoubleValue()`/
   `getFloatValue()`
  (reported, fix by @ubeddulla)

@@ -488,7 +488,7 @@ public abstract class ParserBase extends ParserMinimalBase
         // And then floating point types. But here optimal type
         // needs to be big decimal, to avoid losing any data?
         if ((_numTypesValid & NR_BIGDECIMAL) != 0) {
-            return _getBigDecimal();
+            return _validateScale(_getBigDecimal());
         }
         if ((_numTypesValid & NR_FLOAT) != 0) {
             return _getNumberFloat();
@@ -523,7 +523,7 @@ public abstract class ParserBase extends ParserMinimalBase
             _parseNumericValue(NR_BIGDECIMAL);
         }
         if ((_numTypesValid & NR_BIGDECIMAL) != 0) {
-            return _getBigDecimal();
+            return _validateScale(_getBigDecimal());
         }
         if ((_numTypesValid & NR_FLOAT) != 0) {
             return _getNumberFloat();
@@ -563,7 +563,7 @@ public abstract class ParserBase extends ParserMinimalBase
             // Ok this gets tricky since flags are not set quite as with
             // integers
             if ((_numTypesValid & NR_BIGDECIMAL) != 0) {
-                return _getBigDecimal();
+                return _validateScale(_getBigDecimal());
             }
             if ((_numTypesValid & NR_DOUBLE) != 0) { // sanity check
                 return _getNumberDouble();
@@ -704,10 +704,17 @@ public abstract class ParserBase extends ParserMinimalBase
             }
             if ((_numTypesValid & NR_BIGDECIMAL) == 0) {
                 convertNumberToBigDecimal();
-                return _numberBigDecimal;
+                return _validateScale(_numberBigDecimal);
             }
         }
-        return _getBigDecimal();
+        return _validateScale(_getBigDecimal());
+    }
+
+    // 24-Dec-2026, namespaceMarcello: [core#1929] Only for values exposed to caller: internal conversions (to
+    //   `long`, `double`) are cheap regardless of scale, so should not fail
+    private BigDecimal _validateScale(BigDecimal value) throws StreamConstraintsException {
+        _streamReadConstraints.validateBigDecimalScale(value.scale());
+        return value;
     }
 
     /*

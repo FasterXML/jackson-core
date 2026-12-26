@@ -1278,7 +1278,10 @@ public final class ByteQuadsCanonicalizer
         // 13-Mar-2010, tatu: Let's guard against OOME that could be caused by
         //    large documents with unique (or mostly so) names
         if (newSize > MAX_T_SIZE) {
-            nukeSymbols(true);
+            nukeSymbols();
+            // 26-Dec-2026, tatu: Reallocate to avoid retaining (possibly huge) long name area
+            _hashArea = new int[_longNameOffset];
+            Arrays.fill(_names, null);
             return;
         }
         // double up main hash area, but do not expand long-name area:
@@ -1290,7 +1293,7 @@ public final class ByteQuadsCanonicalizer
 
         // and simply double up name array
         _names = new String[oldNames.length << 1];
-        nukeSymbols(false);
+        nukeSymbols();
 
         // Plus we can scan only through the primary hash area, looking for non-empty
         // slots, without worrying about ordering. This should never reduce priority
@@ -1342,20 +1345,15 @@ public final class ByteQuadsCanonicalizer
     }
 
     /**
-     * Helper method called to empty all shared symbols, but to leave
-     * arrays allocated
+     * Helper method called to reset counts and offsets to those of an empty table
+     * of current size; does not touch arrays.
      */
-    private void nukeSymbols(boolean fill) {
+    private void nukeSymbols() {
         _count = 0;
         // reset spill-over to empty (starting at 7/8 of hash area)
         _spilloverEnd = _spilloverStart();
         // and long name area to empty, starting immediately after hash area
         _longNameOffset = _hashSize << 3;
-        if (fill) {
-            // 26-Dec-2026, tatu: Reallocate to avoid retaining (possibly huge) long name area
-            _hashArea = new int[_longNameOffset];
-            Arrays.fill(_names, null);
-        }
     }
 
     /*

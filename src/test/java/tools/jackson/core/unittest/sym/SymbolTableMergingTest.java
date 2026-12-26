@@ -129,6 +129,75 @@ class SymbolTableMergingTest
         assertEquals(sym.calcHash(str1, 0, 3), sym.calcHash(str2, 1, 3));
     }
 
+    // [core#1949]: Root table must be limited by size too, not just by number of names
+    @Test
+    void hugeNamesNotRetained() throws Exception
+    {
+        final int nameLen = 40_000;
+        // Same for `ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE` (in ints, so 1 MB) and
+        // `CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE`; neither accessible from here
+        final int maxTotalLen = 0x100000;
+        final int maxCount = maxTotalLen / nameLen;
+
+        for (boolean useBytes : BYTES_AND_CHARS) {
+            MyJsonFactory f = new MyJsonFactory();
+
+            // Names from other documents retained when a document exceeds the limit
+            _parseUniqueNames(f, useBytes, 0, 200, 20);
+            assertEquals(200, f.symbolCount(useBytes));
+            _parseUniqueNames(f, useBytes, 1, maxCount + 1, nameLen);
+            assertEquals(200, f.symbolCount(useBytes));
+
+            // Below limit, gets shared
+            final int okCount = maxCount * 3 / 4;
+            _parseUniqueNames(f, useBytes, 2, okCount, nameLen);
+            assertEquals(200 + okCount, f.symbolCount(useBytes));
+
+            // But if limit exceeded with root table already large, it is cleared
+            _parseUniqueNames(f, useBytes, 3, maxCount / 2, nameLen);
+            assertEquals(0, f.symbolCount(useBytes));
+
+            // and short names are still shared afterwards
+            _parseUniqueNames(f, useBytes, 4, 200, 20);
+            assertEquals(200, f.symbolCount(useBytes));
+        }
+    }
+
+    // [core#1949]: ... but limit should not affect documents with names of reasonable
+    // length (number of names just below `MAX_ENTRIES_FOR_REUSE`)
+    @Test
+    void manyNamesRetained() throws Exception
+    {
+        for (boolean useBytes : BYTES_AND_CHARS) {
+            final int docCount = useBytes ? 59 : 119;
+            final int nameLen = useBytes ? 100 : 80;
+            MyJsonFactory f = new MyJsonFactory();
+            for (int i = 1; i <= docCount; ++i) {
+                _parseUniqueNames(f, useBytes, i, 100, nameLen);
+                assertEquals(100 * i, f.symbolCount(useBytes));
+            }
+        }
+    }
+
+    private void _parseUniqueNames(MyJsonFactory f, boolean useBytes,
+            int docId, int nameCount, int nameLen)
+    {
+        final String pad = "x".repeat(nameLen - 8);
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < nameCount; ++i) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('"').append(String.format("%04d%04d", docId, i)).append(pad).append("\":0");
+        }
+        String doc = sb.append('}').toString();
+        try (JsonParser p = useBytes
+                ? f.createParser(ObjectReadContext.empty(), utf8Bytes(doc))
+                : f.createParser(ObjectReadContext.empty(), doc)) {
+            while (p.nextToken() != null) { }
+        }
+    }
+
     private JsonParser _getParser(MyJsonFactory f, String doc, boolean useBytes)
     {
         JsonParser p;

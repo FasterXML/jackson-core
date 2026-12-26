@@ -29,7 +29,11 @@ class SymbolTableSpilloverMergeTest
     @SuppressWarnings("serial")
     static class SymbolCountingJsonFactory extends JsonFactory
     {
+        SymbolCountingJsonFactory() { }
+        SymbolCountingJsonFactory(JsonFactoryBuilder b) { super(b); }
+
         int charSymbolCount() { return _rootCharSymbols.size(); }
+        int charSymbolSeed() { return _rootCharSymbols.hashSeed(); }
         int byteSymbolSeed() { return _byteSymbolCanonicalizer.hashSeed(); }
         int byteSymbolCount() { return _byteSymbolCanonicalizer.size(); }
 
@@ -151,9 +155,9 @@ class SymbolTableSpilloverMergeTest
     void failedCharSymbolTableNotMerged() throws Exception
     {
         for (int mode : ALL_TEXT_MODES) {
-            final JsonFactory f = new JsonFactory();
+            final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
             for (String prefix : PREFIXES) {
-                byte[] doc = _doc(_charCollidingNames(prefix, 512));
+                byte[] doc = _doc(charCollidingNames(f.charSymbolSeed(), prefix, 512));
                 assertThrows(StreamConstraintsException.class, () -> _parseAll(f, mode, doc));
             }
             _parseAll(f, mode, _validDoc());
@@ -168,7 +172,7 @@ class SymbolTableSpilloverMergeTest
         for (int mode : ALL_TEXT_MODES) {
             final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
             // enough names to overflow collision chain once, but not twice
-            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0],
+            _parseAll(f, mode, _doc(charCollidingNames(f.charSymbolSeed(), PREFIXES[0],
                     CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH + 50)));
             assertEquals(0, f.charSymbolCount());
 
@@ -189,13 +193,16 @@ class SymbolTableSpilloverMergeTest
             final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
             // first name goes in primary slot, the rest in collision chain:
             // longest chain that does not overflow
-            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxChain + 1)));
+            _parseAll(f, mode, _doc(charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], maxChain + 1)));
             assertEquals(0, f.charSymbolCount());
             // one over what is shared
-            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxShared + 2)));
+            _parseAll(f, mode, _doc(charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], maxShared + 2)));
             assertEquals(0, f.charSymbolCount());
 
-            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxShared + 1)));
+            _parseAll(f, mode, _doc(charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], maxShared + 1)));
             assertEquals(maxShared + 1, f.charSymbolCount());
         }
     }
@@ -206,11 +213,12 @@ class SymbolTableSpilloverMergeTest
     void longChainInCharRootPurged() throws Exception
     {
         final int maxShared = CharsToNameCanonicalizer.MAX_COLL_CHAIN_FOR_REUSE;
-        final List<String> colliding = _charCollidingNames(PREFIXES[0], maxShared + 2);
-        // last name extends the chain past what is shared
-        final byte[] doc = _doc(Arrays.asList("a", "b", "c", colliding.get(maxShared + 1)));
         for (int mode : ALL_TEXT_MODES) {
             final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
+            final List<String> colliding = charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], maxShared + 2);
+            // last name extends the chain past what is shared
+            final byte[] doc = _doc(Arrays.asList("a", "b", "c", colliding.get(maxShared + 1)));
             _parseAll(f, mode, _doc(colliding.subList(0, maxShared + 1)));
             assertEquals(maxShared + 1, f.charSymbolCount());
 
@@ -283,17 +291,26 @@ class SymbolTableSpilloverMergeTest
         return result;
     }
 
-    // "Ab" and "BA" hash the same (65*33+98 == 66*33+65), so all equal-length
-    // sequences of them collide, regardless of seed
-    private List<String> _charCollidingNames(String prefix, int count)
+    // Names that end up in the same slot of char-based symbol table for given
+    // seed, and so in the same collision chain
+    // 25-Dec-2026, pjfanning: [core#1937] used to be sequences of "Ab" and "BA", which
+    //   hashed the same regardless of seed
+    static List<String> charCollidingNames(int seed, String prefix, int count)
     {
+        final CharsToNameCanonicalizer hasher =
+                CharsToNameCanonicalizer.createRoot(new JsonFactory(), seed);
+        final int mask = 0xFFF; // same slot for tables of up to 4096 slots
         List<String> result = new ArrayList<>();
-        for (int i = 0; i < count; ++i) {
-            StringBuilder sb = new StringBuilder(prefix);
-            for (int bit = 0; bit < 9; ++bit) {
-                sb.append(((i >> bit) & 1) == 0 ? "Ab" : "BA");
+        for (int i = 0; result.size() < count; ++i) {
+            String name = prefix + Integer.toString(i, 36);
+            // same shuffling as `CharsToNameCanonicalizer._hashToIndex()`
+            int hash = hasher.calcHash(name);
+            hash += (hash >>> 15);
+            hash ^= (hash << 7);
+            hash += (hash >>> 3);
+            if ((hash & mask) == 0) {
+                result.add(name);
             }
-            result.add(sb.toString());
         }
         return result;
     }
@@ -307,7 +324,7 @@ class SymbolTableSpilloverMergeTest
         return _doc(names);
     }
 
-    private byte[] _doc(List<String> names)
+    static byte[] _doc(List<String> names)
     {
         StringBuilder sb = new StringBuilder("{");
         for (int i = 0; i < names.size(); ++i) {

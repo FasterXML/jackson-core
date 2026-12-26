@@ -94,7 +94,7 @@ class TestSymbolsWithMediaItem extends com.fasterxml.jackson.core.JUnit5TestBase
 
         // usually get 1 collision, but sometimes get lucky with 0; other times less so with 2
         // (with differing shifting for hash etc)
-        assertEquals(0, symbols.collisionCount());
-        assertEquals(0, symbols.maxCollisionLength());
+        assertEquals(1, symbols.collisionCount());
+        assertEquals(1, symbols.maxCollisionLength());
     }
 }

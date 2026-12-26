@@ -1,11 +1,12 @@
 package com.fasterxml.jackson.core.sym;
 
 import java.io.IOException;
-import java.util.*;
+import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.core.*;
+import com.fasterxml.jackson.core.sym.SymbolTableSpilloverMergeTest.SymbolCountingJsonFactory;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -21,49 +22,15 @@ import static org.junit.jupiter.api.Assertions.fail;
 public class TestHashCollisionChars
     extends JUnit5TestBase
 {
-    // // // And then a nastier variant; collisions generated using
-    // // // CollisionGenerator
-
-    // for 33
-    final static String[] MULT_COLLISION_FRAGMENTS = new String[] {
-        // Ones generated for 33/65536...
-        "9fa", "9g@", ":Ea", ":F@", ";$a", ";%@"
-    };
-
-    // for 31
-    /*
-    final static String[] MULT_COLLISION_FRAGMENTS = new String[] {
-        // Ones generated for 31/65536...
-        "@~~", "A_~", "A`_", "Aa@", "Ab!", "B@~", // "BA_", "BB@", "BC!", "C!~"
-    };
-    */
-
     @Test
     void readerCollisions() throws Exception
     {
-        StringBuilder sb = new StringBuilder();
-        List<String> coll = collisions();
-
-        for (String field : coll) {
-            if (sb.length() == 0) {
-                sb.append("{");
-            } else {
-                sb.append(",\n");
-            }
-            sb.append('"');
-            sb.append(field);
-            sb.append("\":3");
-        }
-        sb.append("}");
-
         // First: attempt with exceptions turned on; should catch an exception
-
-        JsonFactory f = JsonFactory.builder()
-                .enable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW)
-                .build();
-        JsonParser p = f.createParser(sb.toString());
-
-        try {
+        SymbolCountingJsonFactory f = new SymbolCountingJsonFactory(
+                (JsonFactoryBuilder) JsonFactory.builder()
+                    .enable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW));
+        // 25-Dec-2026, pjfanning: [core#1937] colliding names now differ by seed
+        try (JsonParser p = f.createParser(_collidingDoc(f.charSymbolSeed()))) {
             while (p.nextToken() != null) {
                 ;
             }
@@ -71,100 +38,22 @@ public class TestHashCollisionChars
         } catch (IOException e) {
             verifyException(e, "hash collision");
         }
-        p.close();
 
         // but then without feature, should pass
-        f = JsonFactory.builder()
-                .disable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW)
-                .build();
-        p = f.createParser(sb.toString());
-        while (p.nextToken() != null) {
-            ;
-        }
-        p.close();
-    }
-
-    /*
-    /**********************************************************
-    /* Helper methods
-    /**********************************************************
-     */
-
-    static List<String> collisions() {
-        // we'll get 6^4, which is bit over 1k
-        ArrayList<String> result = new ArrayList<>(36 * 36);
-
-        final String[] FRAGMENTS = MULT_COLLISION_FRAGMENTS;
-
-        for (String str1 : FRAGMENTS) {
-            for (String str2 : FRAGMENTS) {
-                for (String str3 : FRAGMENTS) {
-                    for (String str4 : FRAGMENTS) {
-                        result.add(str1+str2+str3+str4);
-                    }
-                }
+        f = new SymbolCountingJsonFactory(
+                (JsonFactoryBuilder) JsonFactory.builder()
+                    .disable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW));
+        try (JsonParser p = f.createParser(_collidingDoc(f.charSymbolSeed()))) {
+            while (p.nextToken() != null) {
+                ;
             }
         }
-        return result;
     }
 
-    /*
-    /**********************************************************
-    /* Helper class(es)
-    /**********************************************************
-     */
-
-    /**
-     * Helper class to use for generating substrings to use for substring
-     * substitution collisions.
-     */
-    static class CollisionGenerator
+    private String _collidingDoc(int seed)
     {
-        /* JDK uses 31, but Jackson `CharsToNameCanonicalizer.HASH_MULT`,
-         * which for 2.3 is 33.
-         */
-        final static int MULT = CharsToNameCanonicalizer.HASH_MULT;
-
-        public void generate3(int h0) {
-          int p1 = MULT;
-          int p0 = MULT * MULT;
-
-          // Generate chars in printable ASCII range
-
-          final char minChar = (char) 32;
-//        final char maxChar = (char) 127;
-        final char maxChar = (char) 127;
-
-        for (char c0 = minChar; c0 <= maxChar && c0 <= h0 / p0; c0++) {
-          int h1 = h0 - c0 * p0;
-          for (char c1 = minChar; c1 <= maxChar && c1 <= h1 / p1; c1++) {
-            int h2 = h1 - c1 * p1;
-
-            if (h2 < minChar || h2 > maxChar) {
-                continue;
-            }
-            char c2 = (char) h2;
-            if (h2 != c2) {
-                continue;
-            }
-            printString(new String(new char[] { c0, c1, c2 } ));
-          }
-        }
-      }
-
-      void printString(String s) {
-          //System.out.println(s.length() + " " + s.hashCode() + " " + asIntArray(s));
-          System.out.println(s.length() + " " + s.hashCode() + " \"" + s + "\"");
-      }
-
-    }
-
-    public static void main(String[] args) {
-        System.out.println("<stuff>");
-//        new CollisionGenerator().generate3(1 << 20);
-        new CollisionGenerator().generate3(1 << 16);
-
-        System.out.println();
-        System.out.println("</stuff>");
+        return new String(SymbolTableSpilloverMergeTest._doc(
+                SymbolTableSpilloverMergeTest.charCollidingNames(seed, "x", 1296)),
+                StandardCharsets.UTF_8);
     }
 }

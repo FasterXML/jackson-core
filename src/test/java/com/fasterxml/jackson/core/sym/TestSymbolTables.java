@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 
@@ -42,7 +45,7 @@ class TestSymbolTables extends com.fasterxml.jackson.core.JUnit5TestBase
         // holy guacamoley... there are way too many. 31 gives 3567 (!), 33 gives 2747
         // ... at least before shuffling. Shuffling helps quite a lot, so:
 
-        assertEquals(3417, symbols.collisionCount());
+        assertEquals(3507, symbols.collisionCount());
 
         assertEquals(6, symbols.maxCollisionLength());
 
@@ -212,9 +215,9 @@ class TestSymbolTables extends com.fasterxml.jackson.core.JUnit5TestBase
         assertEquals(65536, symbols.bucketCount());
 
         // collision count rather high, but has to do
-        assertEquals(7194, symbols.collisionCount());
+        assertEquals(6001, symbols.collisionCount());
         // as well as max collision chain length
-        assertEquals(5, symbols.maxCollisionLength());
+        assertEquals(4, symbols.maxCollisionLength());
     }
 
     // [core#187]: unexpectedly high number of collisions for straight numbers
@@ -327,7 +330,7 @@ class TestSymbolTables extends com.fasterxml.jackson.core.JUnit5TestBase
         assertEquals(COUNT, symbols.size());
         assertEquals(1024, symbols.bucketCount());
 
-        assertEquals(54, symbols.collisionCount());
+        assertEquals(67, symbols.collisionCount());
         assertEquals(2, symbols.maxCollisionLength());
     }
 
@@ -368,9 +371,44 @@ class TestSymbolTables extends com.fasterxml.jackson.core.JUnit5TestBase
             assertEquals(COUNT, symbols.size());
             assertEquals(1024, symbols.bucketCount());
 
-            assertEquals(24, symbols.collisionCount());
-            assertEquals(1, symbols.maxCollisionLength());
+            assertEquals(146, symbols.collisionCount());
+            assertEquals(3, symbols.maxCollisionLength());
         }
+    }
+
+    // [core#1937]: seed must not contribute to hash independently of characters:
+    // names found to collide with one seed should not collide with another
+    @Test
+    void charCollisionsAreSeedDependent()
+    {
+        final CharsToNameCanonicalizer symbolsA = CharsToNameCanonicalizer.createRoot(JSON_F, 33333);
+        final CharsToNameCanonicalizer symbolsB = CharsToNameCanonicalizer.createRoot(JSON_F, 987654321);
+
+        // Pair that collided for every seed with `hash * 33 + ch` (65*33+98 == 66*33+65)
+        assertNotEquals(symbolsA.calcHash("xAbAb"), symbolsA.calcHash("xBABA"));
+        assertNotEquals(symbolsB.calcHash("xAbAb"), symbolsB.calcHash("xBABA"));
+
+        // And then general case: find collisions for seed A among names that
+        // only differ by last 4 characters (any `char` value: ones from small
+        // range do not collide), verify they do not collide for seed B.
+        final int COUNT = 400_000;
+        final char[] name = "x0__________aaaa".toCharArray();
+        final Map<Integer, String> seen = new HashMap<>();
+        final Random rnd = new Random(7);
+        int collisions = 0;
+        for (int i = 0; i < COUNT; ++i) {
+            for (int j = name.length - 4; j < name.length; ++j) {
+                name[j] = (char) rnd.nextInt(0x10000);
+            }
+            final String str = new String(name);
+            final String prev = seen.put(symbolsA.calcHash(str), str);
+            if (prev != null && !prev.equals(str)) {
+                ++collisions;
+                assertNotEquals(symbolsB.calcHash(prev), symbolsB.calcHash(str));
+            }
+        }
+        // some expected, for 32-bit hash
+        assertTrue(collisions > 0, "Should find collisions for seed A");
     }
 
     @Test

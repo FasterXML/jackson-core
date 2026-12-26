@@ -495,10 +495,10 @@ public final class CharsToNameCanonicalizer
         // So tables that grow too large are not shared.
         if (childCount > MAX_ENTRIES_FOR_REUSE
                 || childState.nameChars > MAX_NAME_CHARS_FOR_REUSE) {
-            // 26-Dec-2026, tatu: Keep names learned from other documents; unless root is
-            //   itself large, as it could then get most later children rejected
-            if (currState.size <= (MAX_ENTRIES_FOR_REUSE >> 1)
-                    && currState.nameChars <= (MAX_NAME_CHARS_FOR_REUSE >> 1)) {
+            // 26-Dec-2026, tatu: If names added by child are too much even without ones from
+            //   root, keep root. Otherwise clear it, so that they can be shared next time
+            if ((childCount - currState.size) > MAX_ENTRIES_FOR_REUSE
+                    || (childState.nameChars - currState.nameChars) > MAX_NAME_CHARS_FOR_REUSE) {
                 return;
             }
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);

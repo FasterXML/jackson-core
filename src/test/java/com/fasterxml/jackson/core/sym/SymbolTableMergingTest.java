@@ -172,6 +172,17 @@ class SymbolTableMergingTest
         // and short names are still shared afterwards
         _parseUniqueNames(f, useBytes, 4, 200, 20);
         assertEquals(200, _symbolCount(f, useBytes));
+
+        // Document that only exceeds limit with names from others: shared when repeated
+        f = new MyJsonFactory();
+        _parseUniqueNames(f, useBytes, 0, maxCount * 2 / 5, nameLen);
+        final int docCount = maxCount * 7 / 10;
+        _parseUniqueNames(f, useBytes, 1, docCount, nameLen);
+        assertEquals(0, _symbolCount(f, useBytes));
+        for (int i = 0; i < 2; ++i) {
+            _parseUniqueNames(f, useBytes, 1, docCount, nameLen);
+            assertEquals(docCount, _symbolCount(f, useBytes));
+        }
     }
 
     private void _testWithManyNames(boolean useBytes, int docCount, int nameLen) throws IOException

@@ -2952,7 +2952,7 @@ public class UTF8StreamJsonParser
         final int max = Math.min(_inputEnd, (ptr + outBuf.length));
         final byte[] inputBuffer = _inputBuffer;
 
-        // 25-Dec-2026, tatu: Scan 8 bytes at a time, for as long as none of them is
+        // 25-Dec-2026, tatu: [core#1943] Scan 8 bytes at a time, for as long as none of them is
         //   quote, backslash, control character or non-ASCII. Any borrow from
         //   subtractions only affects bytes after the first match, so its position is exact.
         for (final int max8 = max - 8; ptr <= max8; ptr += 8) {

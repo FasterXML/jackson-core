@@ -42,8 +42,7 @@ class TestSymbolTables extends com.fasterxml.jackson.core.JUnit5TestBase
 
 //System.out.printf("Char stuff: collisions %d, max-coll %d\n", symbols.collisionCount(), symbols.maxCollisionLength());
 
-        // holy guacamoley... there are way too many. 31 gives 3567 (!), 33 gives 2747
-        // ... at least before shuffling. Shuffling helps quite a lot, so:
+        // many collisions, even with shuffling
 
         assertEquals(3507, symbols.collisionCount());
 

@@ -48,11 +48,8 @@ import com.fasterxml.jackson.core.util.InternCache;
  */
 public final class CharsToNameCanonicalizer
 {
-    /* If we use "multiply-add" based hash algorithm, this is the multiplier
-     * we use.
-     *<p>
-     * Note that JDK uses 31; but it seems that 33 produces fewer collisions,
-     * at least with tests we have.
+    /**
+     * Multiplier of "multiply-add" hash calculation used before 2.24.
      *
      * @deprecated Since 2.24 no longer used: see {@link #hashNext}
      */
@@ -368,8 +365,6 @@ public final class CharsToNameCanonicalizer
 
     public static CharsToNameCanonicalizer createRoot(TokenStreamFactory owner, int seed) {
         // Need to use a variable seed, to thwart hash-collision based attacks.
-        // 14-Feb-2017, tatu: not sure it actually helps, at all, since it won't
-        //   change mixing or any of the steps. Should likely just remove in future.
         if (seed == 0) {
             // 23-Aug-2023, tatu: Changed to use identity hash code instead of current time
             seed = System.identityHashCode(owner);

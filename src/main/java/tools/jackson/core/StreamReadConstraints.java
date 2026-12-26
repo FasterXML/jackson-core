@@ -106,11 +106,7 @@ public class StreamReadConstraints
      */
     protected final int _maxBigDecimalScale;
 
-    private static StreamReadConstraints DEFAULT =
-        new StreamReadConstraints(DEFAULT_MAX_DEPTH,
-                DEFAULT_MAX_DOC_LEN, DEFAULT_MAX_TOKEN_COUNT,
-                DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN,
-                DEFAULT_MAX_BIG_DECIMAL_SCALE);
+    private static StreamReadConstraints DEFAULT = new Builder().build();
 
     /**
      * Override the default StreamReadConstraints. These defaults are only used when {@link TokenStreamFactory}
@@ -131,10 +127,7 @@ public class StreamReadConstraints
      */
     public static void overrideDefaultStreamReadConstraints(final StreamReadConstraints streamReadConstraints) {
         if (streamReadConstraints == null) {
-            DEFAULT = new StreamReadConstraints(DEFAULT_MAX_DEPTH,
-                    DEFAULT_MAX_DOC_LEN, DEFAULT_MAX_TOKEN_COUNT,
-                    DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN,
-                    DEFAULT_MAX_BIG_DECIMAL_SCALE);
+            DEFAULT = new Builder().build();
         } else {
             DEFAULT = streamReadConstraints;
         }
@@ -298,7 +291,9 @@ public class StreamReadConstraints
          *<p>
          * Limit applies to {@link JsonParser#getDecimalValue()}, and to
          * {@link JsonParser#getNumberValue()} and its variants if result is a
-         * {@link java.math.BigDecimal}.
+         * {@link java.math.BigDecimal} (but not if {@link JsonParser#getNumberValueDeferred()}
+         * returns a {@code String}: caller that decodes it needs to call
+         * {@link StreamReadConstraints#validateBigDecimalScale(int)}).
          *<p>
          * Decoding a value like {@code 1e10000000} is cheap, but operations like
          * {@link java.math.BigDecimal#add}, {@link java.math.BigDecimal#setScale(int)}

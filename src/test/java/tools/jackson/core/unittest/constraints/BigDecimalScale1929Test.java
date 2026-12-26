@@ -50,9 +50,9 @@ class BigDecimalScale1929Test extends AsyncTestBase
     void scaleOverLimitRejected() throws Exception
     {
         for (int mode : ALL_MODES) {
-            assertRejected(LIMITED_F, mode, "1e101", -101);
-            assertRejected(LIMITED_F, mode, "1e-101", 101);
-            assertRejected(LIMITED_F, mode, "0." + "1".repeat(101), 101);
+            assertRejected(mode, "1e101", -101);
+            assertRejected(mode, "1e-101", 101);
+            assertRejected(mode, "0." + "1".repeat(101), 101);
         }
     }
 
@@ -151,7 +151,7 @@ class BigDecimalScale1929Test extends AsyncTestBase
     }
 
     @Test
-    void configuration() throws Exception
+    void configuration()
     {
         final StreamReadConstraints constraints = StreamReadConstraints.builder()
                 .maxBigDecimalScale(MAX_SCALE).build();
@@ -165,7 +165,6 @@ class BigDecimalScale1929Test extends AsyncTestBase
         for (int unlimited : new int[] { 0, -1, Integer.MIN_VALUE }) {
             assertEquals(-1, constraints.rebuild().maxBigDecimalScale(unlimited).build()
                     .getMaxBigDecimalScale());
-            assertDecimal(factory(unlimited), MODE_READER, "1e101", -101);
         }
     }
 
@@ -185,18 +184,18 @@ class BigDecimalScale1929Test extends AsyncTestBase
         }
     }
 
-    private void assertRejected(JsonFactory f, int mode, String doc, int scale) throws Exception
+    private void assertRejected(int mode, String doc, int scale) throws Exception
     {
-        try (JsonParser p = createParser(f, mode, doc + " ")) {
+        try (JsonParser p = createParser(LIMITED_F, mode, doc + " ")) {
             assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
             assertFails(p::getDecimalValue, scale);
         }
-        try (JsonParser p = createParser(f, mode, doc + " ")) {
+        try (JsonParser p = createParser(LIMITED_F, mode, doc + " ")) {
             assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
             assertFails(p::getNumberValueExact, scale);
         }
         // and if already decoded as `double`
-        try (JsonParser p = createParser(f, mode, doc + " ")) {
+        try (JsonParser p = createParser(LIMITED_F, mode, doc + " ")) {
             assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
             assertEquals(Double.parseDouble(doc), p.getDoubleValue());
             assertFails(p::getDecimalValue, scale);

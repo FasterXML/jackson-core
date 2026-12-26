@@ -107,6 +107,8 @@ No changes since 2.21
  (fix by @cowtowncoder, w/ Claude code)
 #1946: Improve growth of long name area in `ByteQuadsCanonicalizer`
  (fix by @cowtowncoder, w/ Claude code)
+#1949: Limit size of symbol tables shared via root symbol table
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.21.10 (12-Dec-2026)
 

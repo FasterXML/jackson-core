@@ -443,13 +443,13 @@ public final class CharsToNameCanonicalizer
     {
         // One caveat: let's try to avoid problems with  degenerate cases of documents with
         // generated "random" names: for these, symbol tables would bloat indefinitely.
-        // So tables that grow too large are not shared; and root is usually purged.
-        final boolean tooManyNames = childState.size > MAX_ENTRIES_FOR_REUSE;
-        if (tooManyNames || childState.nameChars > MAX_NAME_CHARS_FOR_REUSE) {
-            // 26-Dec-2026, tatu: If only size limit exceeded, keep names learned from other
-            //   documents; unless root is itself large, as it could then get most later
-            //   children rejected
-            if (!tooManyNames && parentState.nameChars <= (MAX_NAME_CHARS_FOR_REUSE >> 1)) {
+        // So tables that grow too large are not shared.
+        if (childState.size > MAX_ENTRIES_FOR_REUSE
+                || childState.nameChars > MAX_NAME_CHARS_FOR_REUSE) {
+            // 26-Dec-2026, tatu: If names added by child are too much even without ones from
+            //   root, keep root. Otherwise clear it, so that they can be shared next time
+            if ((childState.size - parentState.size) > MAX_ENTRIES_FOR_REUSE
+                    || (childState.nameChars - parentState.nameChars) > MAX_NAME_CHARS_FOR_REUSE) {
                 return;
             }
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);

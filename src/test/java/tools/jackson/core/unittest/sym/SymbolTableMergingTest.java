@@ -129,7 +129,7 @@ class SymbolTableMergingTest
         assertEquals(sym.calcHash(str1, 0, 3), sym.calcHash(str2, 1, 3));
     }
 
-    // [core#1949]: Root table must be limited by size too, not just by number of names
+    // [core#1949]: Root table must be limited by both number and total length of names
     @Test
     void hugeNamesNotRetained() throws Exception
     {
@@ -137,33 +137,55 @@ class SymbolTableMergingTest
         // Same for `ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE` (in ints, so 1 MB) and
         // `CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE`; neither accessible from here
         final int maxTotalLen = 0x100000;
-        final int maxCount = maxTotalLen / nameLen;
-
         for (boolean useBytes : BYTES_AND_CHARS) {
-            MyJsonFactory f = new MyJsonFactory();
-
-            // Names from other documents retained when a document exceeds the limit
-            _parseUniqueNames(f, useBytes, 0, 200, 20);
-            assertEquals(200, f.symbolCount(useBytes));
-            _parseUniqueNames(f, useBytes, 1, maxCount + 1, nameLen);
-            assertEquals(200, f.symbolCount(useBytes));
-
-            // Below limit, gets shared
-            final int okCount = maxCount * 3 / 4;
-            _parseUniqueNames(f, useBytes, 2, okCount, nameLen);
-            assertEquals(200 + okCount, f.symbolCount(useBytes));
-
-            // But if limit exceeded with root table already large, it is cleared
-            _parseUniqueNames(f, useBytes, 3, maxCount / 2, nameLen);
-            assertEquals(0, f.symbolCount(useBytes));
-
-            // and short names are still shared afterwards
-            _parseUniqueNames(f, useBytes, 4, 200, 20);
-            assertEquals(200, f.symbolCount(useBytes));
+            _testWithTooBigTable(useBytes, maxTotalLen / nameLen, nameLen);
         }
     }
 
-    // [core#1949]: ... but limit should not affect documents with names of reasonable
+    @Test
+    void tooManyNamesNotRetained() throws Exception
+    {
+        _testWithTooBigTable(true,
+                ByteQuadsCanonicalizerTest.SeededCanonicalizer.MAX_ENTRIES_FOR_REUSE, 20);
+        _testWithTooBigTable(false, CharsToNameCanonicalizer.MAX_ENTRIES_FOR_REUSE, 20);
+    }
+
+    private void _testWithTooBigTable(boolean useBytes, int maxCount, int nameLen)
+    {
+        MyJsonFactory f = new MyJsonFactory();
+
+        // Names from other documents retained when a document exceeds the limit
+        _parseUniqueNames(f, useBytes, 0, 200, 20);
+        assertEquals(200, f.symbolCount(useBytes));
+        _parseUniqueNames(f, useBytes, 1, maxCount + 1, nameLen);
+        assertEquals(200, f.symbolCount(useBytes));
+
+        // Below limit, gets shared
+        final int okCount = maxCount * 3 / 4;
+        _parseUniqueNames(f, useBytes, 2, okCount, nameLen);
+        assertEquals(200 + okCount, f.symbolCount(useBytes));
+
+        // But if limit exceeded with root table already large, it is cleared
+        _parseUniqueNames(f, useBytes, 3, maxCount / 2, nameLen);
+        assertEquals(0, f.symbolCount(useBytes));
+
+        // and short names are still shared afterwards
+        _parseUniqueNames(f, useBytes, 4, 200, 20);
+        assertEquals(200, f.symbolCount(useBytes));
+
+        // Document that only exceeds limit with names from others: shared when repeated
+        f = new MyJsonFactory();
+        _parseUniqueNames(f, useBytes, 0, maxCount * 2 / 5, nameLen);
+        final int docCount = maxCount * 7 / 10;
+        _parseUniqueNames(f, useBytes, 1, docCount, nameLen);
+        assertEquals(0, f.symbolCount(useBytes));
+        for (int i = 0; i < 2; ++i) {
+            _parseUniqueNames(f, useBytes, 1, docCount, nameLen);
+            assertEquals(docCount, f.symbolCount(useBytes));
+        }
+    }
+
+    // [core#1949]: ... but limits should not affect documents with names of reasonable
     // length (number of names just below `MAX_ENTRIES_FOR_REUSE`)
     @Test
     void manyNamesRetained() throws Exception

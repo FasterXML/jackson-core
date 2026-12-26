@@ -30,6 +30,7 @@ a pure JSON library.
   trimming trailing spaces
  (reported, fix contributed by @franz1981)
 #1937: Make `CharsToNameCanonicalizer` hash seed-dependent for equal-length names
+ [CVE-2026-160388]
  (fix by @pjfanning)
 
 2.23.2 (not yet released)

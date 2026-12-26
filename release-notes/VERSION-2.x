@@ -33,7 +33,10 @@ a pure JSON library.
 2.23.2 (not yet released)
 
 #1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
+ [CVE-2026-160080]
  (fix by @pjfanning)
+#1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.23.1 (12-Dec-2026)
 
@@ -161,7 +164,10 @@ No changes since 2.21
 2.21.11 (not yet released)
 
 #1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
+ [CVE-2026-160080]
  (fix by @pjfanning)
+#1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
+ (fix by @cowtowncoder, w/ Claude code)
 #1932: Remove obsolete Boost license attribution for shaded FastDoubleParser
  (reported by @beckersascha1106)
  (fix by @pjfanning)

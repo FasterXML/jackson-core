@@ -29,6 +29,25 @@ a pure JSON library.
 #1914: `TextBuffer` gives a smaller segment back to the `BufferRecycler` after
   trimming trailing spaces
  (reported, fix contributed by @franz1981)
+#1937: Make `CharsToNameCanonicalizer` hash seed-dependent for equal-length names
+ [CVE-2026-160388]
+ (fix by @pjfanning)
+
+2.23.2 (not yet released)
+
+#1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
+ [CVE-2026-160080]
+ (fix by @pjfanning)
+#1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
+ (fix by @cowtowncoder, w/ Claude code)
+#1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
+  into root table [CVE-2026-160388]
+ (fix by @pjfanning)
+#1944: Include first character in hash of unquoted property names
+  (`ReaderBasedJsonParser`)
+ (fix by @cowtowncoder, w/ Claude code)
+#1946: Improve growth of long name area in `ByteQuadsCanonicalizer`
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.23.1 (12-Dec-2026)
 
@@ -158,6 +177,19 @@ No changes since 2.21
 #1932: Remove obsolete Boost license attribution for shaded FastDoubleParser
  (reported by @beckersascha1106)
  (fix by @pjfanning)
+#1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
+ [CVE-2026-160080]
+ (fix by @pjfanning)
+#1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
+ (fix by @cowtowncoder, w/ Claude code)
+#1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
+  into root table [CVE-2026-160388]
+ (fix by @pjfanning)
+#1944: Include first character in hash of unquoted property names
+  (`ReaderBasedJsonParser`)
+ (fix by @cowtowncoder, w/ Claude code)
+#1946: Improve growth of long name area in `ByteQuadsCanonicalizer`
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.21.10 (12-Dec-2026)
 

@@ -1,5 +1,9 @@
 package tools.jackson.core.unittest.sym;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
@@ -29,9 +33,8 @@ class TestSymbolTables extends JacksonCoreTestBase
             _add(symbols, fieldNameFor(i));
         }
 
-        // holy guacamoley... there are way too many. 31 gives 3567 (!), 33 gives 2747
-        // ... at least before shuffling. Shuffling helps quite a lot, so:
-        _assertCounts(symbols, COUNT, 16384, 3417, 6);
+        // many collisions, even with shuffling
+        _assertCounts(symbols, COUNT, 16384, 3507, 6);
 
         // and final validation
         symbols.verifyInternalConsistency();
@@ -53,7 +56,7 @@ class TestSymbolTables extends JacksonCoreTestBase
         // fragile, but essential to verify low collision counts;
         // anywhere between 70-80% primary matches, secondary between 10-20%,
         // most of remaining in tertiary, so that spill-over is empty or close to
-        _assertCounts(symbols, COUNT, 8503, 2477, 1020, 0);
+        _assertCounts(symbols, COUNT, 8518, 2534, 948, 0);
     }
 
     // [Issue#145]
@@ -109,8 +112,8 @@ class TestSymbolTables extends JacksonCoreTestBase
 
         // 05-Feb-2015, tatu: Fragile, but it is important to ensure that collision
         //   rates are not accidentally increased...
-        // 80% primary hit rate, 13% secondary, 7% tertiary, and couple of leftovers
-        _assertCounts(symbolsB, 6250, 4761, 1190, 299, 0);
+        // 70% primary hit rate, 21% secondary, 9% tertiary
+        _assertCounts(symbolsB, 6250, 4378, 1322, 550, 0);
     }
 
     // [core#187]: unexpectedly high number of collisions for straight numbers
@@ -123,7 +126,7 @@ class TestSymbolTables extends JacksonCoreTestBase
             _add(symbols, String.valueOf(10000 + i));
         }
         // collision count rather high, but has to do; as well as max collision chain length
-        _assertCounts(symbols, COUNT, 65536, 7194, 5);
+        _assertCounts(symbols, COUNT, 65536, 6001, 4);
     }
 
     // [core#187]: unexpectedly high number of collisions for straight numbers
@@ -141,7 +144,7 @@ class TestSymbolTables extends JacksonCoreTestBase
         // 29-Mar-2015, tatu: To get collision counts down for this
         //    test took quite a bit of tweaking...
         // finally managed to get spillover to 0; other variants produced thousands
-        _assertCounts(symbols, COUNT, 32342, 8863, 1795, 0);
+        _assertCounts(symbols, COUNT, 31709, 8635, 2656, 0);
     }
 
     // Another variant, but with 1-quad names
@@ -172,7 +175,7 @@ class TestSymbolTables extends JacksonCoreTestBase
         for (int i = 0; i < COUNT; ++i) {
             _add(symbols, String.format("\\u%04x", i));
         }
-        _assertCounts(symbols, COUNT, 1024, 54, 2);
+        _assertCounts(symbols, COUNT, 1024, 67, 2);
     }
 
     @Test
@@ -184,7 +187,7 @@ class TestSymbolTables extends JacksonCoreTestBase
             _add(symbols, String.format("\\u%04x", i));
         }
         assertEquals(512, symbols.bucketCount());
-        _assertCounts(symbols, COUNT, 285, 90, 25, 0);
+        _assertCounts(symbols, COUNT, 292, 78, 30, 0);
     }
 
     // [core#191]
@@ -197,7 +200,7 @@ class TestSymbolTables extends JacksonCoreTestBase
         for (int i = 0; i < COUNT; ++i) {
             _add(symbols, String.valueOf((char) i));
         }
-        _assertCounts(symbols, COUNT, 1024, 24, 1);
+        _assertCounts(symbols, COUNT, 1024, 146, 3);
     }
 
     @Test
@@ -230,6 +233,41 @@ class TestSymbolTables extends JacksonCoreTestBase
         assertEquals(50, symbolsC.size());
     }
 
+    // [core#1937]: seed must not contribute to hash independently of characters:
+    // names found to collide with one seed should not collide with another
+    @Test
+    void charCollisionsAreSeedDependent()
+    {
+        final CharsToNameCanonicalizer symbolsA = _charSymbols(33333);
+        final CharsToNameCanonicalizer symbolsB = _charSymbols(987654321);
+
+        // Pair that collided for every seed with `hash * 33 + ch` (65*33+98 == 66*33+65)
+        assertNotEquals(symbolsA.calcHash("xAbAb"), symbolsA.calcHash("xBABA"));
+        assertNotEquals(symbolsB.calcHash("xAbAb"), symbolsB.calcHash("xBABA"));
+
+        // And then general case: find collisions for seed A among names that
+        // only differ by last 4 characters (any `char` value: ones from small
+        // range do not collide), verify they do not collide for seed B.
+        final int COUNT = 400_000;
+        final char[] name = "x0__________aaaa".toCharArray();
+        final Map<Integer, String> seen = new HashMap<>();
+        final Random rnd = new Random(7);
+        int collisions = 0;
+        for (int i = 0; i < COUNT; ++i) {
+            for (int j = name.length - 4; j < name.length; ++j) {
+                name[j] = (char) rnd.nextInt(0x10000);
+            }
+            final String str = new String(name);
+            final String prev = seen.put(symbolsA.calcHash(str), str);
+            if (prev != null && !prev.equals(str)) {
+                ++collisions;
+                assertNotEquals(symbolsB.calcHash(prev), symbolsB.calcHash(str));
+            }
+        }
+        // some expected, for 32-bit hash
+        assertTrue(collisions > 0, "Should find collisions for seed A");
+    }
+
     // Small set of names of "media item" document
     @Test
     void smallSymbolSet()
@@ -251,12 +289,12 @@ class TestSymbolTables extends JacksonCoreTestBase
                 _add(symbolsC, name);
             }
         }
-        // 80% primary hit rate, 13% secondary, 7% tertiary, and couple of leftovers
-        _assertCounts(symbolsB, 13, 12, 1, 0, 0);
+        // 77% primary hit rate, 23% secondary
+        _assertCounts(symbolsB, 13, 10, 3, 0, 0);
 
         // usually get 1 collision, but sometimes get lucky with 0; other times less so with 2
         // (with differing shifting for hash etc)
-        _assertCounts(symbolsC, 13, 64, 0, 0);
+        _assertCounts(symbolsC, 13, 64, 1, 1);
     }
 
     private final static String MEDIA_ITEM_DOC = """

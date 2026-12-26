@@ -82,6 +82,15 @@ public final class CharsToNameCanonicalizer
     public static final int MAX_ENTRIES_FOR_REUSE = 12000;
 
     /**
+     * Also limit total length of names to share, as they are retained by the root table:
+     * number of entries does not limit length of names. Enough for
+     * {@link #MAX_ENTRIES_FOR_REUSE} names with average length of over 80 characters.
+     *
+     * @since 2.21.11
+     */
+    static final int MAX_NAME_CHARS_FOR_REUSE = 0x100000;
+
+    /**
      * Also: to thwart attacks based on hash collisions (which may or may not
      * be cheap to calculate), we will need to detect "too long"
      * collision chains.
@@ -193,6 +202,14 @@ public final class CharsToNameCanonicalizer
     protected int _size;
 
     /**
+     * Total length of names added. Not reduced when names are dropped, since
+     * tables that have dropped names are not merged into the root.
+     *
+     * @since 2.21.11
+     */
+    private long _nameChars;
+
+    /**
      * Limit that indicates maximum size this instance can hold before
      * it needs to be expanded and rehashed. Calculated using fill
      * factor passed in to constructor.
@@ -301,6 +318,7 @@ public final class CharsToNameCanonicalizer
         _buckets = parentState.buckets;
 
         _size = parentState.size;
+        _nameChars = parentState.nameChars;
         _longestCollisionList = parentState.longestCollisionList;
 
         // Hard-coded fill factor, 75%
@@ -425,9 +443,15 @@ public final class CharsToNameCanonicalizer
     {
         // One caveat: let's try to avoid problems with  degenerate cases of documents with
         // generated "random" names: for these, symbol tables would bloat indefinitely.
-        // One way to do this is to just purge tables if they grow
-        // too large, and that's what we'll do here.
-        if (childState.size > MAX_ENTRIES_FOR_REUSE) {
+        // So tables that grow too large are not shared; and root is usually purged.
+        final boolean tooManyNames = childState.size > MAX_ENTRIES_FOR_REUSE;
+        if (tooManyNames || childState.nameChars > MAX_NAME_CHARS_FOR_REUSE) {
+            // 26-Dec-2026, tatu: If only size limit exceeded, keep names learned from other
+            //   documents; unless root is itself large, as it could then get most later
+            //   children rejected
+            if (!tooManyNames && parentState.nameChars <= (MAX_NAME_CHARS_FOR_REUSE >> 1)) {
+                return;
+            }
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);
         }
         // Only replace the exact state this child was forked from: if another child has
@@ -604,6 +628,7 @@ public final class CharsToNameCanonicalizer
         // 23-Nov-2026, tatu: [core#1835] Increment only after possible failure
         //   in `_handleSpillOverflow()`, to keep `_size` consistent
         ++_size;
+        _nameChars += len;
         return newSymbol;
     }
 
@@ -940,14 +965,16 @@ public final class CharsToNameCanonicalizer
     private final static class TableInfo
     {
         final int size;
+        final long nameChars;
         final int longestCollisionList;
         final String[] symbols;
         final Bucket[] buckets;
 
-        public TableInfo(int size, int longestCollisionList,
+        public TableInfo(int size, long nameChars, int longestCollisionList,
                 String[] symbols, Bucket[] buckets)
         {
             this.size = size;
+            this.nameChars = nameChars;
             this.longestCollisionList = longestCollisionList;
             this.symbols = symbols;
             this.buckets = buckets;
@@ -956,6 +983,7 @@ public final class CharsToNameCanonicalizer
         public TableInfo(CharsToNameCanonicalizer src)
         {
             this.size = src._size;
+            this.nameChars = src._nameChars;
             this.longestCollisionList = src._longestCollisionList;
             this.symbols = src._symbols;
             this.buckets = src._buckets;
@@ -963,6 +991,7 @@ public final class CharsToNameCanonicalizer
 
         public static TableInfo createInitial(int sz) {
             return new TableInfo(0,
+                    0L, // nameChars
                     0, // longestCollisionList
                     new String[sz], new Bucket[sz >> 1]);
         }

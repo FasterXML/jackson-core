@@ -494,9 +494,15 @@ public final class CharsToNameCanonicalizer
         // generated "random" names: for these, symbol tables would bloat indefinitely.
         // One way to do this is to just purge tables if they grow
         // too large, and that's what we'll do here.
-        if (childCount > MAX_ENTRIES_FOR_REUSE
-                || childState.nameChars > MAX_NAME_CHARS_FOR_REUSE) {
+        if (childCount > MAX_ENTRIES_FOR_REUSE) {
             // At any rate, need to clean up the tables
+            childState = TableInfo.createInitial(DEFAULT_T_SIZE);
+        } else if (childState.nameChars > MAX_NAME_CHARS_FOR_REUSE) {
+            // 26-Dec-2026, tatu: Keep names learned from other documents; unless root is
+            //   itself large, as it could then get most later children rejected
+            if (currState.nameChars <= (MAX_NAME_CHARS_FOR_REUSE >> 1)) {
+                return;
+            }
             childState = TableInfo.createInitial(DEFAULT_T_SIZE);
         }
         _tableInfo.compareAndSet(currState, childState);

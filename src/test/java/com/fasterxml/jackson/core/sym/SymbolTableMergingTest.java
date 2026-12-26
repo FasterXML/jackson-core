@@ -139,19 +139,26 @@ class SymbolTableMergingTest
         final int nameLen = 40_000;
         final int maxTotalLen = useBytes ? (ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE << 2)
                 : CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE;
-        final int okCount = maxTotalLen / (2 * nameLen);
+        final int maxCount = maxTotalLen / nameLen;
         MyJsonFactory f = new MyJsonFactory();
 
-        // First: below limit, gets shared
-        _parseUniqueNames(f, useBytes, 0, okCount, nameLen);
-        assertEquals(okCount, _symbolCount(f, useBytes));
+        // Names from other documents retained when a document exceeds the limit
+        _parseUniqueNames(f, useBytes, 0, 200, 20);
+        assertEquals(200, _symbolCount(f, useBytes));
+        _parseUniqueNames(f, useBytes, 1, maxCount + 1, nameLen);
+        assertEquals(200, _symbolCount(f, useBytes));
 
-        // Then: past limit (with few names), root table is cleared instead
-        _parseUniqueNames(f, useBytes, 1, okCount + 1, nameLen);
+        // Below limit, gets shared
+        final int okCount = maxCount * 3 / 4;
+        _parseUniqueNames(f, useBytes, 2, okCount, nameLen);
+        assertEquals(200 + okCount, _symbolCount(f, useBytes));
+
+        // But if limit exceeded with root table already large, it is cleared
+        _parseUniqueNames(f, useBytes, 3, maxCount / 2, nameLen);
         assertEquals(0, _symbolCount(f, useBytes));
 
         // and short names are still shared afterwards
-        _parseUniqueNames(f, useBytes, 2, 200, 20);
+        _parseUniqueNames(f, useBytes, 4, 200, 20);
         assertEquals(200, _symbolCount(f, useBytes));
     }
 

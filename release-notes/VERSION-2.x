@@ -29,6 +29,8 @@ a pure JSON library.
 #1914: `TextBuffer` gives a smaller segment back to the `BufferRecycler` after
   trimming trailing spaces
  (reported, fix contributed by @franz1981)
+#1937: Make `CharsToNameCanonicalizer` hash seed-dependent for equal-length names
+ (fix by @pjfanning)
 
 2.23.2 (not yet released)
 

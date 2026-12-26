@@ -6,6 +6,7 @@ import java.util.HashSet;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.core.*;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -37,6 +38,48 @@ public class SymbolsViaParserTest
     @Test
     void symbolTableExpansionBytes() throws Exception {
         _testSymbolTableExpansion(true);
+    }
+
+    // Hash for unquoted names must cover the first character too,
+    // otherwise symbols are not found after table gets rehashed
+    @Test
+    void unquotedNamesAcrossRehash() throws Exception
+    {
+        final int COUNT = 500;
+        StringBuilder sb = new StringBuilder("[");
+        for (int rep = 0; rep < 2; ++rep) {
+            sb.append(rep == 0 ? "{" : ",{");
+            for (int i = 0; i < COUNT; ++i) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                sb.append("name").append(i).append(":true");
+            }
+            sb.append('}');
+        }
+        sb.append(']');
+
+        SymbolCountingFactory f = new SymbolCountingFactory((JsonFactoryBuilder)
+                JsonFactory.builder().enable(JsonReadFeature.ALLOW_UNQUOTED_FIELD_NAMES));
+        try (JsonParser p = f.createParser(sb.toString())) {
+            HashSet<String> syms = new HashSet<>();
+            while (p.nextToken() != null) {
+                if (p.currentToken() == JsonToken.FIELD_NAME) {
+                    syms.add(p.currentName());
+                }
+            }
+            assertEquals(COUNT, syms.size());
+        }
+        // Second round must have found symbols added by the first
+        assertEquals(COUNT, f.charSymbolCount());
+    }
+
+    @SuppressWarnings("serial")
+    static class SymbolCountingFactory extends JsonFactory
+    {
+        SymbolCountingFactory(JsonFactoryBuilder b) { super(b); }
+
+        int charSymbolCount() { return _rootCharSymbols.size(); }
     }
 
     /*

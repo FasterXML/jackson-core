@@ -322,21 +322,13 @@ public class StreamReadConstraints
         }
 
         Builder() {
-            this(DEFAULT_MAX_DEPTH, DEFAULT_MAX_DOC_LEN, DEFAULT_MAX_TOKEN_COUNT,
-                    DEFAULT_MAX_NUM_LEN, DEFAULT_MAX_STRING_LEN, DEFAULT_MAX_NAME_LEN,
-                    DEFAULT_MAX_BIG_DECIMAL_SCALE);
-        }
-
-        Builder(final int maxNestingDepth, final long maxDocLen, final long maxTokenCount,
-                final int maxNumLen, final int maxStringLen, final int maxNameLen,
-                final int maxBigDecimalScale) {
-            this.maxNestingDepth = maxNestingDepth;
-            this.maxDocLen = maxDocLen;
-            this.maxTokenCount = maxTokenCount;
-            this.maxNumLen = maxNumLen;
-            this.maxStringLen = maxStringLen;
-            this.maxNameLen = maxNameLen;
-            this.maxBigDecimalScale = maxBigDecimalScale;
+            maxNestingDepth = DEFAULT_MAX_DEPTH;
+            maxDocLen = DEFAULT_MAX_DOC_LEN;
+            maxTokenCount = DEFAULT_MAX_TOKEN_COUNT;
+            maxNumLen = DEFAULT_MAX_NUM_LEN;
+            maxStringLen = DEFAULT_MAX_STRING_LEN;
+            maxNameLen = DEFAULT_MAX_NAME_LEN;
+            maxBigDecimalScale = DEFAULT_MAX_BIG_DECIMAL_SCALE;
         }
 
         Builder(StreamReadConstraints src) {
@@ -350,8 +342,7 @@ public class StreamReadConstraints
         }
 
         public StreamReadConstraints build() {
-            return new StreamReadConstraints(maxNestingDepth, maxDocLen, maxTokenCount,
-                    maxNumLen, maxStringLen, maxNameLen, maxBigDecimalScale);
+            return new StreamReadConstraints(this);
         }
     }
 
@@ -369,29 +360,11 @@ public class StreamReadConstraints
      * @param maxNameLen Maximum Object property name length to allow
      * @param maxTokenCount Maximum number of tokens to allow
      *
-     * @deprecated Since 3.4 use variant that takes longer argument list
+     * @deprecated Since 3.4 use {@link #StreamReadConstraints(Builder)} instead
      */
     @Deprecated // since 3.4
     protected StreamReadConstraints(int maxNestingDepth, long maxDocLen, long maxTokenCount,
             int maxNumLen, int maxStringLen, int maxNameLen)
-    {
-        this(maxNestingDepth, maxDocLen, maxTokenCount,
-                maxNumLen, maxStringLen, maxNameLen, DEFAULT_MAX_BIG_DECIMAL_SCALE);
-    }
-
-    /**
-     * @param maxNestingDepth Maximum input document nesting to allow
-     * @param maxDocLen Maximum input document length to allow
-     * @param maxNumLen Maximum number representation length to allow
-     * @param maxStringLen Maximum String value length to allow
-     * @param maxNameLen Maximum Object property name length to allow
-     * @param maxTokenCount Maximum number of tokens to allow
-     * @param maxBigDecimalScale Maximum magnitude of {@link java.math.BigDecimal} scale to allow
-     *
-     * @since 3.4
-     */
-    protected StreamReadConstraints(int maxNestingDepth, long maxDocLen, long maxTokenCount,
-            int maxNumLen, int maxStringLen, int maxNameLen, int maxBigDecimalScale)
     {
         _maxNestingDepth = maxNestingDepth;
         _maxDocLen = maxDocLen;
@@ -399,7 +372,23 @@ public class StreamReadConstraints
         _maxNumLen = maxNumLen;
         _maxStringLen = maxStringLen;
         _maxNameLen = maxNameLen;
-        _maxBigDecimalScale = maxBigDecimalScale;
+        _maxBigDecimalScale = DEFAULT_MAX_BIG_DECIMAL_SCALE;
+    }
+
+    /**
+     * @param b Builder that has configured settings to use
+     *
+     * @since 3.4
+     */
+    protected StreamReadConstraints(Builder b)
+    {
+        _maxNestingDepth = b.maxNestingDepth;
+        _maxDocLen = b.maxDocLen;
+        _maxTokenCount = b.maxTokenCount;
+        _maxNumLen = b.maxNumLen;
+        _maxStringLen = b.maxStringLen;
+        _maxNameLen = b.maxNameLen;
+        _maxBigDecimalScale = b.maxBigDecimalScale;
     }
 
     public static Builder builder() {

@@ -178,6 +178,55 @@ class SymbolTableSpilloverMergeTest
         }
     }
 
+    // CharsToNameCanonicalizer: nor table with long collision chain that has
+    // not overflowed; one with chain of up to half the maximum is
+    @Test
+    void longChainCharSymbolTableNotMerged() throws Exception
+    {
+        final int maxChain = CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH;
+        final int maxShared = maxChain >> 1;
+        for (int mode : ALL_TEXT_MODES) {
+            final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
+            // first name goes in primary slot, the rest in collision chain:
+            // longest chain that does not overflow
+            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxChain + 1)));
+            assertEquals(0, f.charSymbolCount());
+            // one over what is shared
+            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxShared + 2)));
+            assertEquals(0, f.charSymbolCount());
+
+            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxShared + 1)));
+            assertEquals(maxShared + 1, f.charSymbolCount());
+        }
+    }
+
+    // CharsToNameCanonicalizer: long (but shared) chain in root must not prevent
+    // names of later documents from being shared
+    @Test
+    void longChainInCharRootPurged() throws Exception
+    {
+        final int maxShared = CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH >> 1;
+        final List<String> colliding = _charCollidingNames(PREFIXES[0], maxShared + 2);
+        // last name extends the chain past what is shared
+        final byte[] doc = _doc(Arrays.asList("a", "b", "c", colliding.get(maxShared + 1)));
+        for (int mode : ALL_TEXT_MODES) {
+            final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
+            _parseAll(f, mode, _doc(colliding.subList(0, maxShared + 1)));
+            assertEquals(maxShared + 1, f.charSymbolCount());
+
+            // not merged, but root is cleared
+            _parseAll(f, mode, doc);
+            assertEquals(0, f.charSymbolCount());
+            // so that names are shared again
+            _parseAll(f, mode, doc);
+            assertEquals(4, f.charSymbolCount());
+
+            // but root without long chain is retained
+            _parseAll(f, mode, _doc(colliding));
+            assertEquals(4, f.charSymbolCount());
+        }
+    }
+
     private void _addAll(ByteQuadsCanonicalizer symbols, List<String> names) throws Exception
     {
         for (String name : names) {

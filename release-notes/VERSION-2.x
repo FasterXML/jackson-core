@@ -23,6 +23,9 @@ a pure JSON library.
 #1932: Remove obsolete Boost license attribution for shaded FastDoubleParser
  (reported by @beckersascha1106)
  (fix by @pjfanning)
+#1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
+  into root table
+ (fix by @pjfanning)
 
 2.21.10 (12-Dec-2026)
 

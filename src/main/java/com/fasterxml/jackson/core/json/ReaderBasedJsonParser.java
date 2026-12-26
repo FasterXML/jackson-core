@@ -1960,7 +1960,9 @@ public class ReaderBasedJsonParser
             _reportUnexpectedChar(i, "was expecting either valid name character (for unquoted name) or double-quote (for quoted) to start field name");
         }
         int ptr = _inputPtr;
-        int hash = _hashSeed;
+        // 26-Dec-2026, tatu: [core#1944] must include first char (already consumed)
+        //   to match `calcHash()`
+        int hash = (_hashSeed * CharsToNameCanonicalizer.HASH_MULT) + i;
         final int inputLen = _inputEnd;
 
         if (ptr < inputLen) {

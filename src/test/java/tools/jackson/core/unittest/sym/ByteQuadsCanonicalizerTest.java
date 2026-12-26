@@ -178,6 +178,29 @@ class ByteQuadsCanonicalizerTest
         }
     }
 
+    // Names must be retained when long name area grows (multiple times).
+    // NOTE: 2.x version also verifies number of resizes, unused space; not accessible here
+    @Test
+    void longNameAreaGrowth() throws Exception
+    {
+        final int nameCount = 500;
+        final int qlen = 5_000; // more than fixed minimum increment (4096)
+        ByteQuadsCanonicalizer symbols = TestByteQuadsCanonicalizer.createRoot(137)
+                .makeChild(JsonFactory.Feature.collectDefaults());
+        final int[] q = new int[qlen];
+        Arrays.fill(q, 0x61616161);
+
+        for (int i = 0; i < nameCount; ++i) {
+            q[qlen - 1] = i;
+            symbols.addName("name"+i, q, qlen);
+        }
+        assertEquals(nameCount, symbols.size());
+        for (int i = 0; i < nameCount; ++i) {
+            q[qlen - 1] = i;
+            assertEquals("name"+i, symbols.findName(q, qlen));
+        }
+    }
+
     @Test
     void multiplyByFourFifths()
     {

@@ -410,12 +410,30 @@ public final class CharsToNameCanonicalizer
         //   long collision chain in root, inherited by all later tables
         // 25-Dec-2026, pjfanning: [core#1937] same for long chain that has not (yet)
         //   overflowed: well-distributed names do not get anywhere near the limit
-        if (_parent != null && _canonicalize && !_hadOverflow
-                && _longestCollisionList <= (MAX_COLL_CHAIN_LENGTH >> 1)) {
-            _parent.mergeChild(new TableInfo(this));
-            // Let's also mark this instance as dirty, so that just in
-            // case release was too early, there's no corruption of possibly shared data.
-            _hashShared = true;
+        if (_parent != null && _canonicalize) {
+            if (!_hadOverflow && _longestCollisionList <= (MAX_COLL_CHAIN_LENGTH >> 1)) {
+                _parent.mergeChild(new TableInfo(this));
+                // Let's also mark this instance as dirty, so that just in
+                // case release was too early, there's no corruption of possibly shared data.
+                _hashShared = true;
+            } else {
+                _parent.purgeIfLongChain();
+            }
+        }
+    }
+
+    /**
+     * Method called on root table when a child is not merged due to a long collision
+     * chain: if much of that chain may have been inherited from the root, root is
+     * cleared, as otherwise later children could keep on being rejected too.
+     *
+     * @since 2.21.11
+     */
+    private void purgeIfLongChain()
+    {
+        final TableInfo currState = _tableInfo.get();
+        if (currState.longestCollisionList > (MAX_COLL_CHAIN_LENGTH >> 2)) {
+            _tableInfo.compareAndSet(currState, TableInfo.createInitial(DEFAULT_T_SIZE));
         }
     }
 

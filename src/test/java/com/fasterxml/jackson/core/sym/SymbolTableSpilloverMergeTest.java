@@ -200,6 +200,33 @@ class SymbolTableSpilloverMergeTest
         }
     }
 
+    // CharsToNameCanonicalizer: long (but shared) chain in root must not prevent
+    // names of later documents from being shared
+    @Test
+    void longChainInCharRootPurged() throws Exception
+    {
+        final int maxShared = CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH >> 1;
+        final List<String> colliding = _charCollidingNames(PREFIXES[0], maxShared + 2);
+        // last name extends the chain past what is shared
+        final byte[] doc = _doc(Arrays.asList("a", "b", "c", colliding.get(maxShared + 1)));
+        for (int mode : ALL_TEXT_MODES) {
+            final SymbolCountingJsonFactory f = new SymbolCountingJsonFactory();
+            _parseAll(f, mode, _doc(colliding.subList(0, maxShared + 1)));
+            assertEquals(maxShared + 1, f.charSymbolCount());
+
+            // not merged, but root is cleared
+            _parseAll(f, mode, doc);
+            assertEquals(0, f.charSymbolCount());
+            // so that names are shared again
+            _parseAll(f, mode, doc);
+            assertEquals(4, f.charSymbolCount());
+
+            // but root without long chain is retained
+            _parseAll(f, mode, _doc(colliding));
+            assertEquals(4, f.charSymbolCount());
+        }
+    }
+
     private void _addAll(ByteQuadsCanonicalizer symbols, List<String> names) throws Exception
     {
         for (String name : names) {

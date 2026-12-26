@@ -1,6 +1,7 @@
 package tools.jackson.core.unittest.sym;
 
-import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
@@ -248,35 +249,21 @@ class TestSymbolTables extends JacksonCoreTestBase
         // And then general case: find collisions for seed A among names that
         // only differ by last 4 characters (any `char` value: ones from small
         // range do not collide), verify they do not collide for seed B.
-        // Sorting (hash, index) pairs finds same pairs as tracking last name seen per hash
         final int COUNT = 400_000;
         final char[] name = "x0__________aaaa".toCharArray();
-        final int suffixStart = name.length - 4;
-        final char[] suffixes = new char[4 * COUNT];
-        final long[] hashAndIndex = new long[COUNT];
+        final Map<Integer, String> seen = new HashMap<>();
         final Random rnd = new Random(7);
-        for (int i = 0; i < COUNT; ++i) {
-            for (int j = 0; j < 4; ++j) {
-                suffixes[4 * i + j] = (char) rnd.nextInt(0x10000);
-            }
-            System.arraycopy(suffixes, 4 * i, name, suffixStart, 4);
-            hashAndIndex[i] = ((long) symbolsA.calcHash(name, 0, name.length) << 32) | i;
-        }
-        Arrays.sort(hashAndIndex);
-        final char[] other = name.clone();
         int collisions = 0;
-        for (int i = 1; i < COUNT; ++i) {
-            if ((hashAndIndex[i] >> 32) != (hashAndIndex[i-1] >> 32)) {
-                continue;
+        for (int i = 0; i < COUNT; ++i) {
+            for (int j = name.length - 4; j < name.length; ++j) {
+                name[j] = (char) rnd.nextInt(0x10000);
             }
-            System.arraycopy(suffixes, 4 * (int) hashAndIndex[i-1], other, suffixStart, 4);
-            System.arraycopy(suffixes, 4 * (int) hashAndIndex[i], name, suffixStart, 4);
-            if (Arrays.equals(other, name)) {
-                continue;
+            final String str = new String(name);
+            final String prev = seen.put(symbolsA.calcHash(str), str);
+            if (prev != null && !prev.equals(str)) {
+                ++collisions;
+                assertNotEquals(symbolsB.calcHash(prev), symbolsB.calcHash(str));
             }
-            ++collisions;
-            assertNotEquals(symbolsB.calcHash(other, 0, other.length),
-                    symbolsB.calcHash(name, 0, name.length));
         }
         // some expected, for 32-bit hash
         assertTrue(collisions > 0, "Should find collisions for seed A");

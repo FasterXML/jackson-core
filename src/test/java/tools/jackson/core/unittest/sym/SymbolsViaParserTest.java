@@ -274,8 +274,8 @@ public class SymbolsViaParserTest
         return ((ByteQuadsCanonicalizer) syms.get(p));
     }
 
-    // Hash collisions for char-backed parsers: 6 fragments that collide for
-    // `CharsToNameCanonicalizer.HASH_MULT` (33), combined to 6^4 colliding names.
+    // Hash collisions for char-backed parsers: names that collide for the seed
+    // of each factory.
     // NOTE: problem does not necessarily affect byte-backed parsers since hash
     // calculation was completely changed in 2.6
     @Test
@@ -290,8 +290,8 @@ public class SymbolsViaParserTest
                 streamFactoryBuilder()
                     .disable(JsonFactory.Feature.FAIL_ON_SYMBOL_HASH_OVERFLOW));
         // 25-Dec-2026, pjfanning: [core#1937] colliding names now differ by seed
-        final String failingDoc = _collidingDoc(failing.charSymbolSeed());
-        final String passingDoc = _collidingDoc(passing.charSymbolSeed());
+        final byte[] failingDoc = _collidingDoc(failing.charSymbolSeed());
+        final byte[] passingDoc = _collidingDoc(passing.charSymbolSeed());
         for (int mode : ALL_TEXT_MODES) {
             try (JsonParser p = createParser(failing, mode, failingDoc)) {
                 JacksonException e = assertThrows(JacksonException.class,
@@ -305,13 +305,10 @@ public class SymbolsViaParserTest
         }
     }
 
-    private String _collidingDoc(int seed)
+    private byte[] _collidingDoc(int seed)
     {
-        StringBuilder sb = new StringBuilder();
-        for (String field : SymbolTableMergingTest.charCollidingNames(seed, "x", 1296)) {
-            sb.append((sb.length() == 0) ? "{" : ",\n");
-            sb.append('"').append(field).append("\":3");
-        }
-        return sb.append("}").toString();
+        // enough to overflow the collision chain
+        return SymbolTableMergingTest._doc(
+                SymbolTableMergingTest.charCollidingNames(seed, "x", 1296));
     }
 }

@@ -315,13 +315,16 @@ class SymbolTableMergingTest
             final MyJsonFactory f = new MyJsonFactory();
             // first name goes in primary slot, the rest in collision chain:
             // longest chain that does not overflow
-            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxChain + 1)));
+            _parseAll(f, mode, _doc(charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], maxChain + 1)));
             assertEquals(0, f.charSymbolCount());
             // one over what is shared
-            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxShared + 2)));
+            _parseAll(f, mode, _doc(charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], maxShared + 2)));
             assertEquals(0, f.charSymbolCount());
 
-            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxShared + 1)));
+            _parseAll(f, mode, _doc(charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], maxShared + 1)));
             assertEquals(maxShared + 1, f.charSymbolCount());
         }
     }
@@ -332,11 +335,12 @@ class SymbolTableMergingTest
     void longChainInCharRootPurged() throws Exception
     {
         final int maxShared = MAX_COLL_CHAIN_FOR_REUSE;
-        final List<String> colliding = _charCollidingNames(PREFIXES[0], maxShared + 2);
-        // last name extends the chain past what is shared
-        final byte[] doc = _doc(Arrays.asList("a", "b", "c", colliding.get(maxShared + 1)));
         for (int mode : ALL_TEXT_MODES) {
             final MyJsonFactory f = new MyJsonFactory();
+            final List<String> colliding = charCollidingNames(f.charSymbolSeed(),
+                    PREFIXES[0], maxShared + 2);
+            // last name extends the chain past what is shared
+            final byte[] doc = _doc(Arrays.asList("a", "b", "c", colliding.get(maxShared + 1)));
             _parseAll(f, mode, _doc(colliding.subList(0, maxShared + 1)));
             assertEquals(maxShared + 1, f.charSymbolCount());
 
@@ -444,7 +448,7 @@ class SymbolTableMergingTest
         return _doc(names);
     }
 
-    private byte[] _doc(List<String> names)
+    static byte[] _doc(List<String> names)
     {
         StringBuilder sb = new StringBuilder("{");
         for (int i = 0; i < names.size(); ++i) {

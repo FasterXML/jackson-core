@@ -2107,7 +2107,7 @@ public class ReaderBasedJsonParser
         int ptr = _inputPtr;
         // 26-Dec-2026, tatu: [core#1944] must include first char (already consumed)
         //   to match `calcHash()`
-        int hash = (_hashSeed * CharsToNameCanonicalizer.HASH_MULT) + i;
+        int hash = CharsToNameCanonicalizer.hashNext(_hashSeed, i);
         final int inputLen = _inputEnd;
 
         if (ptr < inputLen) {

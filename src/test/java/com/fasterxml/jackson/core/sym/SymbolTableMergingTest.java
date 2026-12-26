@@ -97,7 +97,19 @@ class SymbolTableMergingTest
         _testWithHugeNames(false);
     }
 
-    // ... but limit should not affect documents with names of reasonable length
+    @Test
+    void byteSymbolsWithTooManyNames() throws Exception
+    {
+        _testWithTooBigTable(true, ByteQuadsCanonicalizer.MAX_ENTRIES_FOR_REUSE, 20);
+    }
+
+    @Test
+    void charSymbolsWithTooManyNames() throws Exception
+    {
+        _testWithTooBigTable(false, CharsToNameCanonicalizer.MAX_ENTRIES_FOR_REUSE, 20);
+    }
+
+    // ... but limits should not affect documents with names of reasonable length
     // (number of names just below `MAX_ENTRIES_FOR_REUSE`)
     @Test
     void byteSymbolsWithManyNames() throws Exception
@@ -139,7 +151,11 @@ class SymbolTableMergingTest
         final int nameLen = 40_000;
         final int maxTotalLen = useBytes ? (ByteQuadsCanonicalizer.MAX_HASH_AREA_FOR_REUSE << 2)
                 : CharsToNameCanonicalizer.MAX_NAME_CHARS_FOR_REUSE;
-        final int maxCount = maxTotalLen / nameLen;
+        _testWithTooBigTable(useBytes, maxTotalLen / nameLen, nameLen);
+    }
+
+    private void _testWithTooBigTable(boolean useBytes, int maxCount, int nameLen) throws IOException
+    {
         MyJsonFactory f = new MyJsonFactory();
 
         // Names from other documents retained when a document exceeds the limit

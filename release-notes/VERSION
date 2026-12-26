@@ -29,6 +29,8 @@ JSON library.
 #1936: Improve `ByteQuadsCanonicalizer` hash mixing for 2-quad property names
  [CVE-2026-160080]
  (fix by @pjfanning)
+#1937: Make `CharsToNameCanonicalizer` hash seed-dependent for equal-length names
+ (fix by @pjfanning)
 #1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
  (fix by @cowtowncoder, w/ Claude code)
 #1940: Don't merge `CharsToNameCanonicalizer` with long collision chain

@@ -1127,12 +1127,13 @@ public final class ByteQuadsCanonicalizer
 
         // note: at this point we must already be unshared. But may not have enough space
         if (newStart > _hashArea.length) {
-            // try to increment in reasonable chunks; at least space that we need
-            int toAdd = newStart - _hashArea.length;
-            // but at least 1/8 of regular hash area size or 16kB (whichever smaller)
-            int minAdd = Math.min(4096, _hashSize);
-
-            int newSize = _hashArea.length + Math.max(toAdd, minAdd);
+            // 26-Dec-2026, tatu: Grow by 25% of long name area in use, to avoid quadratic
+            //   copying while limiting unused space; but at least by 1/8 of regular hash
+            //   area or 16kB (whichever smaller)
+            final int longNamesLen = start - (_hashSize << 3);
+            final int minAdd = Math.max(longNamesLen >> 2, Math.min(4096, _hashSize));
+            // `newStart` if increment not enough (or overflows `int`)
+            final int newSize = Math.max(newStart, _hashArea.length + minAdd);
             _hashArea = Arrays.copyOf(_hashArea, newSize);
         }
         System.arraycopy(quads, 0, _hashArea, start, qlen);

@@ -40,7 +40,7 @@ a pure JSON library.
 #1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
  (fix by @cowtowncoder, w/ Claude code)
 #1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
-  into root table
+  into root table [CVE-2026-160388]
  (fix by @pjfanning)
 #1944: Include first character in hash of unquoted property names
   (`ReaderBasedJsonParser`)
@@ -182,7 +182,7 @@ No changes since 2.21
 #1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
  (fix by @cowtowncoder, w/ Claude code)
 #1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
-  into root table
+  into root table [CVE-2026-160388]
  (fix by @pjfanning)
 #1944: Include first character in hash of unquoted property names
   (`ReaderBasedJsonParser`)

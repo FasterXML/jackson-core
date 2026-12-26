@@ -1956,7 +1956,7 @@ public class ReaderBasedJsonParser
                 }
                 break;
             }
-            hash = (hash * CharsToNameCanonicalizer.HASH_MULT) + ch;
+            hash = CharsToNameCanonicalizer.hashNext(hash, ch);
             ++ptr;
         }
         int start = _inputPtr;
@@ -2018,7 +2018,7 @@ public class ReaderBasedJsonParser
                             }
                             // Store as two UTF-16 code units. Hash includes the low
                             // surrogate below; add high surrogate here.
-                            hash = (hash * CharsToNameCanonicalizer.HASH_MULT) + hi;
+                            hash = CharsToNameCanonicalizer.hashNext(hash, hi);
                             // Room for one char is guaranteed at loop start.
                             outBuf[outPtr++] = hi;
                             if (outPtr >= outBuf.length) {
@@ -2041,7 +2041,7 @@ public class ReaderBasedJsonParser
                     }
                 }
             }
-            hash = (hash * CharsToNameCanonicalizer.HASH_MULT) + c;
+            hash = CharsToNameCanonicalizer.hashNext(hash, c);
             // Ok, let's add char to output:
             outBuf[outPtr++] = c;
 
@@ -2102,7 +2102,7 @@ public class ReaderBasedJsonParser
         int ptr = _inputPtr;
         // 26-Dec-2026, tatu: [core#1944] must include first char (already consumed)
         //   to match `calcHash()`
-        int hash = (_hashSeed * CharsToNameCanonicalizer.HASH_MULT) + i;
+        int hash = CharsToNameCanonicalizer.hashNext(_hashSeed, i);
         final int inputLen = _inputEnd;
 
         if (ptr < inputLen) {
@@ -2119,7 +2119,7 @@ public class ReaderBasedJsonParser
                     _inputPtr = ptr;
                     return _symbols.findSymbol(_inputBuffer, start, ptr - start, hash);
                 }
-                hash = (hash * CharsToNameCanonicalizer.HASH_MULT) + ch;
+                hash = CharsToNameCanonicalizer.hashNext(hash, ch);
                 ++ptr;
             } while (ptr < inputLen);
         }
@@ -2149,7 +2149,7 @@ public class ReaderBasedJsonParser
                 if (ch < maxCode && codes[ch] != 0) {
                     break;
                 }
-                hash = (hash * CharsToNameCanonicalizer.HASH_MULT) + ch;
+                hash = CharsToNameCanonicalizer.hashNext(hash, ch);
                 ++ptr;
             } while (ptr < inputLen);
         }
@@ -2300,7 +2300,7 @@ public class ReaderBasedJsonParser
                 break;
             }
             ++_inputPtr;
-            hash = (hash * CharsToNameCanonicalizer.HASH_MULT) + i;
+            hash = CharsToNameCanonicalizer.hashNext(hash, i);
             // Ok, let's add char to output:
             outBuf[outPtr++] = c;
 

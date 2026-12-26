@@ -37,6 +37,12 @@ a pure JSON library.
  (fix by @pjfanning)
 #1938: Improve `ByteQuadsCanonicalizer` hash mixing for names of 3 or more quads
  (fix by @cowtowncoder, w/ Claude code)
+#1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
+  into root table
+ (fix by @pjfanning)
+#1944: Include first character in hash of unquoted property names
+  (`ReaderBasedJsonParser`)
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.23.1 (12-Dec-2026)
 
@@ -171,6 +177,12 @@ No changes since 2.21
 #1932: Remove obsolete Boost license attribution for shaded FastDoubleParser
  (reported by @beckersascha1106)
  (fix by @pjfanning)
+#1940: Don't merge `CharsToNameCanonicalizer` with long collision chain
+  into root table
+ (fix by @pjfanning)
+#1944: Include first character in hash of unquoted property names
+  (`ReaderBasedJsonParser`)
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.21.10 (12-Dec-2026)
 

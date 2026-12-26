@@ -156,6 +156,10 @@ class SymbolTableMergingTest
     // for 2-quad names
     private final static String SHORT_PREFIX = "x0__";
 
+    // Same as (non-public) constants of `CharsToNameCanonicalizer`
+    private final static int MAX_COLL_CHAIN_LENGTH = 150;
+    private final static int MAX_COLL_CHAIN_FOR_REUSE = 75;
+
     // `CharsToNameCanonicalizer.MAX_COLL_CHAIN_LENGTH` (150) + 50: enough names to
     // overflow collision chain once, but not twice
     private final static int ONE_OVERFLOW_NAME_COUNT = 200;
@@ -297,6 +301,55 @@ class SymbolTableMergingTest
             // but other tables still are
             _parseAll(f, mode, _doc(Arrays.asList("a", "b", "c")));
             assertEquals(3, f.charSymbolCount());
+        }
+    }
+
+    // CharsToNameCanonicalizer: nor table with long collision chain that has
+    // not overflowed; one with chain of up to MAX_COLL_CHAIN_FOR_REUSE is
+    @Test
+    void longChainCharSymbolTableNotMerged() throws Exception
+    {
+        final int maxChain = MAX_COLL_CHAIN_LENGTH;
+        final int maxShared = MAX_COLL_CHAIN_FOR_REUSE;
+        for (int mode : ALL_TEXT_MODES) {
+            final MyJsonFactory f = new MyJsonFactory();
+            // first name goes in primary slot, the rest in collision chain:
+            // longest chain that does not overflow
+            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxChain + 1)));
+            assertEquals(0, f.charSymbolCount());
+            // one over what is shared
+            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxShared + 2)));
+            assertEquals(0, f.charSymbolCount());
+
+            _parseAll(f, mode, _doc(_charCollidingNames(PREFIXES[0], maxShared + 1)));
+            assertEquals(maxShared + 1, f.charSymbolCount());
+        }
+    }
+
+    // CharsToNameCanonicalizer: long (but shared) chain in root must not prevent
+    // names of later documents from being shared
+    @Test
+    void longChainInCharRootPurged() throws Exception
+    {
+        final int maxShared = MAX_COLL_CHAIN_FOR_REUSE;
+        final List<String> colliding = _charCollidingNames(PREFIXES[0], maxShared + 2);
+        // last name extends the chain past what is shared
+        final byte[] doc = _doc(Arrays.asList("a", "b", "c", colliding.get(maxShared + 1)));
+        for (int mode : ALL_TEXT_MODES) {
+            final MyJsonFactory f = new MyJsonFactory();
+            _parseAll(f, mode, _doc(colliding.subList(0, maxShared + 1)));
+            assertEquals(maxShared + 1, f.charSymbolCount());
+
+            // not merged, but root is cleared
+            _parseAll(f, mode, doc);
+            assertEquals(0, f.charSymbolCount());
+            // so that names are shared again
+            _parseAll(f, mode, doc);
+            assertEquals(4, f.charSymbolCount());
+
+            // but root without long chain is retained
+            _parseAll(f, mode, _doc(colliding));
+            assertEquals(4, f.charSymbolCount());
         }
     }
 

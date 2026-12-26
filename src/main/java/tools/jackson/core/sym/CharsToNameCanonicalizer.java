@@ -95,6 +95,24 @@ public final class CharsToNameCanonicalizer
      */
     static final int MAX_COLL_CHAIN_LENGTH = 150;
 
+    /**
+     * Child tables with collision chain longer than this are not merged into root:
+     * well above the longest chain seen without malicious intent
+     * (see {@link #MAX_COLL_CHAIN_LENGTH}).
+     *
+     * @since 3.1.11
+     */
+    static final int MAX_COLL_CHAIN_FOR_REUSE = MAX_COLL_CHAIN_LENGTH >> 1;
+
+    /**
+     * Root table with collision chain longer than this is cleared when a child is
+     * not merged. Lower than {@link #MAX_COLL_CHAIN_FOR_REUSE} as root chain close to
+     * that limit would get most children that extend it rejected.
+     *
+     * @since 3.1.11
+     */
+    private static final int MAX_COLL_CHAIN_TO_RETAIN = MAX_COLL_CHAIN_FOR_REUSE >> 1;
+
     /*
     /**********************************************************
     /* Configuration
@@ -372,11 +390,32 @@ public final class CharsToNameCanonicalizer
         // (canonicalize set to false if max size was reached)
         // 23-Nov-2026, tatu: [core#1835] nor if collision chain overflowed: would leave
         //   long collision chain in root, inherited by all later tables
-        if (_parent != null && _canonicalize && !_hadOverflow) {
-            _parent.mergeChild(_parentTableInfo, new TableInfo(this));
-            // Let's also mark this instance as dirty, so that just in
-            // case release was too early, there's no corruption of possibly shared data.
-            _hashShared = true;
+        // 25-Dec-2026, pjfanning: [core#1937] nor if chain is long but has not (yet)
+        //   overflowed
+        if (_parent != null && _canonicalize) {
+            if (!_hadOverflow && _longestCollisionList <= MAX_COLL_CHAIN_FOR_REUSE) {
+                _parent.mergeChild(_parentTableInfo, new TableInfo(this));
+                // Let's also mark this instance as dirty, so that just in
+                // case release was too early, there's no corruption of possibly shared data.
+                _hashShared = true;
+            } else {
+                _parent.purgeIfLongChain();
+            }
+        }
+    }
+
+    /**
+     * Method called on root table when a child is not merged due to long collision
+     * chain. Clears root if its own chain is long, since later children inheriting
+     * it could keep on being rejected too.
+     *
+     * @since 3.1.11
+     */
+    private void purgeIfLongChain()
+    {
+        final TableInfo currState = _tableInfo.get();
+        if (currState.longestCollisionList > MAX_COLL_CHAIN_TO_RETAIN) {
+            _tableInfo.compareAndSet(currState, TableInfo.createInitial(DEFAULT_T_SIZE));
         }
     }
 

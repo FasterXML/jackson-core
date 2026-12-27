@@ -105,8 +105,7 @@ class GeneratorFiltering1952Test
             Consumer<JsonGenerator> body) throws Exception
     {
         StringWriter w = new StringWriter();
-        SizeRecorder recorder = new SizeRecorder(
-                newStreamFactory().createGenerator(ObjectWriteContext.empty(), w));
+        SizeRecorder recorder = new SizeRecorder(createGenerator(w));
         try (JsonGenerator gen = new FilteringGeneratorDelegate(recorder,
                 new DropSomeFilter(), Inclusion.INCLUDE_NON_NULL, true)) {
             body.accept(gen);

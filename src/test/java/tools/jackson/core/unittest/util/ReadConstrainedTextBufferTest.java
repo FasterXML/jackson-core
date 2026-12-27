@@ -2,6 +2,7 @@ package tools.jackson.core.unittest.util;
 
 import java.util.Arrays;
 
+import org.assertj.core.api.ThrowingConsumer;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.ErrorReportConfiguration;
@@ -14,6 +15,7 @@ import tools.jackson.core.io.IOContext;
 import tools.jackson.core.util.BufferRecycler;
 import tools.jackson.core.util.TextBuffer;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ReadConstrainedTextBufferTest {
@@ -72,5 +74,23 @@ class ReadConstrainedTextBufferTest {
                 new BufferRecycler(),
                 ContentReference.rawReference("N/A"), true,
                 JsonEncoding.UTF8);
+    }
+
+    // [core#1951]: Length must be validated before allocating a buffer for contents to copy
+    @Test
+    void resetWithCopyValidatesBeforeAllocating() throws Exception {
+        final char[] chars = new char[10_000];
+        final String str = new String(chars);
+
+        _testResetWithCopyFails(tb -> tb.resetWithCopy(chars, 0, chars.length));
+        _testResetWithCopyFails(tb -> tb.resetWithCopy(str, 0, str.length()));
+    }
+
+    private void _testResetWithCopyFails(ThrowingConsumer<TextBuffer> op) {
+        try (IOContext ioContext = makeConstrainedContext(100)) {
+            final TextBuffer tb = ioContext.constructReadConstrainedTextBuffer();
+            assertThrows(StreamConstraintsException.class, () -> op.acceptThrows(tb));
+            assertNull(tb.getBufferWithoutReset());
+        }
     }
 }

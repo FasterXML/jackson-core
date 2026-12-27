@@ -249,3 +249,8 @@ Nikita Mandrykin (@b1sted)
  * Reported #1931: `maxDocumentLength` not enforced for `DataInput`-backed parser by
    `nextName()`, `nextXxxValue()`, `getString()` (only by `nextToken()`)
   (3.3.2)
+
+@S1uMaker
+ * Reported #1951: Validate name, String value length before copying already scanned
+   content
+  (3.1.11)

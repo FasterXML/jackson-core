@@ -17,9 +17,12 @@ import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.sym.PropertyNameMatcher;
 import tools.jackson.core.unittest.*;
+import tools.jackson.core.util.BufferRecycler;
 import tools.jackson.core.util.JsonRecyclerPools;
 import tools.jackson.core.util.Named;
+import tools.jackson.core.util.RecyclerPool;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
 // [core#1047]: Add max-name-length constraints
@@ -92,8 +95,6 @@ class LargeNameReadTest extends JacksonCoreTestBase
     // [core#1643]: Reader-backed parser must reject an over-limit name promptly, the
     // same way byte-based input already does -- not only once the entire (possibly
     // huge) name has already been buffered.
-    // (note: `String` / `char[]` input is not affected the same way, since the whole
-    // document is already in memory and gets scanned in-place, without buffering)
     @Test
     void largeNameWithSmallLimitCharsFailsFast() throws Exception {
         // Name much larger than the configured limit: without incremental checking
@@ -135,6 +136,40 @@ class LargeNameReadTest extends JacksonCoreTestBase
                 fail("Should have failed before buffering "+maxExpected
                         +" chars (limit is 100), but reported length was: "+reportedLen);
             }
+        }
+    }
+
+    // [core#1951]: `char[]` input is scanned in-place, but names that need decoding (or are
+    // truncated) get copied: length must be validated before copying
+    @Test
+    void largeNameCharArrayNotBuffered() throws Exception {
+        final String name = generateName(100_000);
+        // Escaped, truncated; then same for "apostrophe" and unquoted names
+        _testLargeNameNotBuffered("{\"" + name + "\\u0041\":1}");
+        _testLargeNameNotBuffered("{\"" + name);
+        _testLargeNameNotBuffered("{'" + name + "\\u0041':1}");
+        _testLargeNameNotBuffered("{'" + name);
+        _testLargeNameNotBuffered("{" + name);
+    }
+
+    private void _testLargeNameNotBuffered(String doc) throws Exception
+    {
+        final RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newConcurrentDequePool();
+        final JsonFactory jf = JSON_F_NAME_100_ODD.rebuild()
+                .recyclerPool(pool)
+                .build();
+        try (JsonParser p = jf.createParser(ObjectReadContext.empty(), doc.toCharArray())) {
+            consumeTokens(p);
+            fail("expected StreamConstraintsException");
+        } catch (StreamConstraintsException e) {
+            verifyException(e, "Name length");
+        }
+        // Over-long name must not have been copied in (and retained by) recycled buffer
+        assertEquals(1, pool.pooledCount());
+        final int retained = pool.acquirePooled()
+                .allocCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER).length;
+        if (retained > 10_000) {
+            fail("Should not retain big text buffer, got one with length: "+retained);
         }
     }
 
@@ -274,10 +309,7 @@ class LargeNameReadTest extends JacksonCoreTestBase
     // @param nameQuote Quote character to use around name; empty String for unquoted name
     private String generateJSON(final int nameLen, final String nameQuote) {
         final StringBuilder sb = new StringBuilder();
-        sb.append("{").append(nameQuote);
-        for (int i = 0; i < nameLen; i++) {
-            sb.append("a");
-        }
+        sb.append("{").append(nameQuote).append(generateName(nameLen));
         sb.append(nameQuote).append(":\"value\"}");
         return sb.toString();
     }
@@ -285,7 +317,7 @@ class LargeNameReadTest extends JacksonCoreTestBase
     private String generateName(final int nameLen) {
         final StringBuilder sb = new StringBuilder(nameLen);
         for (int i = 0; i < nameLen; i++) {
-            sb.append("a");
+            sb.append('a');
         }
         return sb.toString();
     }

@@ -253,4 +253,4 @@ Nikita Mandrykin (@b1sted)
 @S1uMaker
  * Reported #1951: Validate name, String value length before copying already scanned
    content
-  (3.1.11)
+  (3.1.11, 3.3.2)

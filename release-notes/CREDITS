@@ -165,3 +165,8 @@ Francesco Nigro (@franz1981)
  * Reported, contributed fix for #1914: `TextBuffer` gives a smaller segment back
    to the `BufferRecycler` after trimming trailing spaces
   (3.1.11)
+
+@S1uMaker
+ * Reported #1951: Validate name, String value length before copying already scanned
+   content
+  (3.1.11)

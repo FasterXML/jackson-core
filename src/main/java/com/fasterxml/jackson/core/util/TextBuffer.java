@@ -279,6 +279,7 @@ public class TextBuffer
         if (_hasSegments) {
             clearSegments();
         } else if (_currentSegment == null) {
+            validateStringLength(len); // before allocating
             _currentSegment = buf(len);
         }
         _currentSize = _segmentSize = 0;
@@ -304,6 +305,7 @@ public class TextBuffer
         if (_hasSegments) {
             clearSegments();
         } else if (_currentSegment == null) {
+            validateStringLength(len); // before allocating
             _currentSegment = buf(len);
         }
         _currentSize = _segmentSize = 0;

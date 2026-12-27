@@ -1826,7 +1826,7 @@ public class ReaderBasedJsonParser
 
     private String _parseName2(int startPtr, int hash, int endChar) throws IOException
     {
-        // 26-Dec-2026, tatu: Validate already scanned part before it gets copied:
+        // 26-Dec-2026, tatu: [core#1951] Validate already scanned part before it gets copied:
         //   for `char[]` input it may be the whole (over-long) name
         final int prefixLen = _inputPtr - startPtr;
         _streamReadConstraints.validateNameLength(prefixLen);
@@ -2141,8 +2141,7 @@ public class ReaderBasedJsonParser
 
     private String _handleOddName2(int startPtr, int hash, int[] codes) throws IOException
     {
-        // 26-Dec-2026, tatu: Validate already scanned part before it gets copied:
-        //   for `char[]` input it may be the whole (over-long) name
+        // [core#1951] Validate before copying, as in `_parseName2()`
         final int prefixLen = _inputPtr - startPtr;
         _streamReadConstraints.validateNameLength(prefixLen);
         _textBuffer.resetWithShared(_inputBuffer, startPtr, prefixLen);

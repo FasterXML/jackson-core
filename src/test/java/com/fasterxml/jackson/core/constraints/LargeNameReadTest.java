@@ -14,6 +14,7 @@ import com.fasterxml.jackson.core.util.BufferRecycler;
 import com.fasterxml.jackson.core.util.JsonRecyclerPools;
 import com.fasterxml.jackson.core.util.RecyclerPool;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
 // [core#1047]: Add max-name-length constraints
@@ -92,7 +93,6 @@ class LargeNameReadTest extends JUnit5TestBase
     // [core#1643]: Reader-backed parser must reject an over-limit name promptly, the
     // same way byte-based input already does -- not only once the entire (possibly
     // huge) name has already been buffered.
-    // (note: for `char[]` input see `largeNameCharArrayNotBuffered()`)
     @Test
     void largeNameWithSmallLimitCharsFailsFast() throws Exception {
         // Name much larger than the configured limit: without incremental checking
@@ -138,7 +138,7 @@ class LargeNameReadTest extends JUnit5TestBase
         }
     }
 
-    // `char[]` input is scanned in-place, but names that need decoding (or are
+    // [core#1951]: `char[]` input is scanned in-place, but names that need decoding (or are
     // truncated) get copied: length must be validated before copying
     @Test
     void largeNameCharArrayNotBuffered() throws Exception {
@@ -153,9 +153,9 @@ class LargeNameReadTest extends JUnit5TestBase
 
     private void _testLargeNameNotBuffered(String doc) throws Exception
     {
-        final BufferRecycler recycler = new BufferRecycler();
+        final RecyclerPool<BufferRecycler> pool = JsonRecyclerPools.newConcurrentDequePool();
         final JsonFactory jf = JSON_F_NAME_100_ODD.rebuild()
-                .recyclerPool(new SingleRecyclerPool(recycler))
+                .recyclerPool(pool)
                 .build();
         try (JsonParser p = jf.createParser(doc.toCharArray())) {
             consumeTokens(p);
@@ -164,26 +164,12 @@ class LargeNameReadTest extends JUnit5TestBase
             verifyException(e, "Name length");
         }
         // Over-long name must not have been copied in (and retained by) recycled buffer
-        final int retained = recycler.allocCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER).length;
+        assertEquals(1, pool.pooledCount());
+        final int retained = pool.acquirePooled()
+                .allocCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER).length;
         if (retained > 10_000) {
             fail("Should not retain big text buffer, got one with length: "+retained);
         }
-    }
-
-    // Pool that always hands out given recycler, to allow inspecting its buffers
-    private static class SingleRecyclerPool implements RecyclerPool<BufferRecycler>
-    {
-        private static final long serialVersionUID = 1L;
-
-        private final transient BufferRecycler _recycler;
-
-        SingleRecyclerPool(BufferRecycler recycler) { _recycler = recycler; }
-
-        @Override
-        public BufferRecycler acquirePooled() { return _recycler; }
-
-        @Override
-        public void releasePooled(BufferRecycler pooled) { }
     }
 
     private int _reportedNameLength(StreamConstraintsException e) {

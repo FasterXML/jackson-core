@@ -31,6 +31,10 @@ a pure JSON library.
  (fix by @cowtowncoder, w/ Claude code)
 #1949: Limit size of symbol tables shared via root symbol table
  (fix by @cowtowncoder, w/ Claude code)
+#1951: Validate name, String value length before copying already scanned content
+  (`ReaderBasedJsonParser`, `TextBuffer`)
+ (reported by @S1uMaker)
+ (fix by @cowtowncoder, w/ Claude code)
 
 2.23.1 (12-Dec-2026)
 

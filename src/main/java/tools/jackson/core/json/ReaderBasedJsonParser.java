@@ -1852,7 +1852,11 @@ public class ReaderBasedJsonParser
 
     private String _parseName2(int startPtr, int hash, int endChar) throws JacksonException
     {
-        _textBuffer.resetWithShared(_inputBuffer, startPtr, _inputPtr - startPtr);
+        // 26-Dec-2026, tatu: [core#1951] Validate already scanned part before it gets copied:
+        //   for `char[]` input it may be the whole (over-long) name
+        final int prefixLen = _inputPtr - startPtr;
+        _streamReadConstraints.validateNameLength(prefixLen);
+        _textBuffer.resetWithShared(_inputBuffer, startPtr, prefixLen);
 
         /* Output pointers; calls will also ensure that the buffer is
          * not shared and has room for at least one more char.
@@ -2162,7 +2166,10 @@ public class ReaderBasedJsonParser
 
     private String _handleOddName2(int startPtr, int hash, int[] codes) throws JacksonException
     {
-        _textBuffer.resetWithShared(_inputBuffer, startPtr, _inputPtr - startPtr);
+        // [core#1951] Validate before copying, as in `_parseName2()`
+        final int prefixLen = _inputPtr - startPtr;
+        _streamReadConstraints.validateNameLength(prefixLen);
+        _textBuffer.resetWithShared(_inputBuffer, startPtr, prefixLen);
         char[] outBuf = _textBuffer.getCurrentSegment();
         int outPtr = _textBuffer.getCurrentSegmentSize();
         final int maxCode = codes.length;

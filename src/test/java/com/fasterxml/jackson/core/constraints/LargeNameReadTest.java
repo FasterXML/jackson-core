@@ -10,7 +10,9 @@ import com.fasterxml.jackson.core.*;
 import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.core.json.async.NonBlockingJsonParser;
+import com.fasterxml.jackson.core.util.BufferRecycler;
 import com.fasterxml.jackson.core.util.JsonRecyclerPools;
+import com.fasterxml.jackson.core.util.RecyclerPool;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -90,8 +92,7 @@ class LargeNameReadTest extends JUnit5TestBase
     // [core#1643]: Reader-backed parser must reject an over-limit name promptly, the
     // same way byte-based input already does -- not only once the entire (possibly
     // huge) name has already been buffered.
-    // (note: `String` / `char[]` input is not affected the same way, since the whole
-    // document is already in memory and gets scanned in-place, without buffering)
+    // (note: for `char[]` input see `largeNameCharArrayNotBuffered()`)
     @Test
     void largeNameWithSmallLimitCharsFailsFast() throws Exception {
         // Name much larger than the configured limit: without incremental checking
@@ -135,6 +136,54 @@ class LargeNameReadTest extends JUnit5TestBase
                         +" chars (limit is 100), but reported length was: "+reportedLen);
             }
         }
+    }
+
+    // `char[]` input is scanned in-place, but names that need decoding (or are
+    // truncated) get copied: length must be validated before copying
+    @Test
+    void largeNameCharArrayNotBuffered() throws Exception {
+        final String name = generateName(100_000);
+        // Escaped, truncated; then same for "apostrophe" and unquoted names
+        _testLargeNameNotBuffered("{\"" + name + "\\u0041\":1}");
+        _testLargeNameNotBuffered("{\"" + name);
+        _testLargeNameNotBuffered("{'" + name + "\\u0041':1}");
+        _testLargeNameNotBuffered("{'" + name);
+        _testLargeNameNotBuffered("{" + name);
+    }
+
+    private void _testLargeNameNotBuffered(String doc) throws Exception
+    {
+        final BufferRecycler recycler = new BufferRecycler();
+        final JsonFactory jf = JSON_F_NAME_100_ODD.rebuild()
+                .recyclerPool(new SingleRecyclerPool(recycler))
+                .build();
+        try (JsonParser p = jf.createParser(doc.toCharArray())) {
+            consumeTokens(p);
+            fail("expected StreamConstraintsException");
+        } catch (StreamConstraintsException e) {
+            verifyException(e, "Name length");
+        }
+        // Over-long name must not have been copied in (and retained by) recycled buffer
+        final int retained = recycler.allocCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER).length;
+        if (retained > 10_000) {
+            fail("Should not retain big text buffer, got one with length: "+retained);
+        }
+    }
+
+    // Pool that always hands out given recycler, to allow inspecting its buffers
+    private static class SingleRecyclerPool implements RecyclerPool<BufferRecycler>
+    {
+        private static final long serialVersionUID = 1L;
+
+        private final transient BufferRecycler _recycler;
+
+        SingleRecyclerPool(BufferRecycler recycler) { _recycler = recycler; }
+
+        @Override
+        public BufferRecycler acquirePooled() { return _recycler; }
+
+        @Override
+        public void releasePooled(BufferRecycler pooled) { }
     }
 
     private int _reportedNameLength(StreamConstraintsException e) {
@@ -190,11 +239,16 @@ class LargeNameReadTest extends JUnit5TestBase
     // @param nameQuote Quote character to use around name; empty String for unquoted name
     private String generateJSON(final int nameLen, final String nameQuote) {
         final StringBuilder sb = new StringBuilder();
-        sb.append("{").append(nameQuote);
-        for (int i = 0; i < nameLen; i++) {
-            sb.append("a");
-        }
+        sb.append("{").append(nameQuote).append(generateName(nameLen));
         sb.append(nameQuote).append(":\"value\"}");
+        return sb.toString();
+    }
+
+    private String generateName(final int nameLen) {
+        final StringBuilder sb = new StringBuilder(nameLen);
+        for (int i = 0; i < nameLen; i++) {
+            sb.append('a');
+        }
         return sb.toString();
     }
 }

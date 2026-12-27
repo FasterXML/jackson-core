@@ -300,4 +300,24 @@ class TextBufferTest
             }
         }
     }
+
+    // [core#1951]: Length must be validated before allocating a buffer for contents to copy
+    @Test
+    void resetWithCopyValidatesBeforeAllocating() throws Exception {
+        final char[] chars = new char[10_000];
+        final String str = new String(chars);
+
+        _testResetWithCopyFails(tb -> tb.resetWithCopy(chars, 0, chars.length));
+        _testResetWithCopyFails(tb -> tb.resetWithCopy(str, 0, str.length()));
+    }
+
+    private void _testResetWithCopyFails(Consumer<TextBuffer> op) {
+        try (IOContext ioContext = testIOContext(StreamReadConstraints.builder()
+                .maxStringLength(100).build(),
+                StreamWriteConstraints.defaults(), ErrorReportConfiguration.defaults())) {
+            final TextBuffer tb = ioContext.constructReadConstrainedTextBuffer();
+            assertThrows(StreamConstraintsException.class, () -> op.accept(tb));
+            assertNull(tb.getBufferWithoutReset());
+        }
+    }
 }

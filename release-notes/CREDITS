@@ -276,6 +276,11 @@ Nikita Mandrykin (@b1sted)
    `nextName()`, `nextXxxValue()`, `getString()` (only by `nextToken()`)
   (3.3.2)
 
+@S1uMaker
+ * Reported #1951: Validate name, String value length before copying already scanned
+   content
+  (3.1.11, 3.3.2)
+
 @jamesagnew
  * Requested #1158: Allow suppressing the source-redaction note from locations
   (3.4.0)

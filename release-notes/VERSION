@@ -72,6 +72,8 @@ JSON library.
 #1952: `FilteringGeneratorDelegate` with `Inclusion.INCLUDE_NON_NULL` passes declared
   size of filtered Objects, Arrays: fails with "size mismatch" for CBOR
  (fix by @cowtowncoder, w/ Claude code)
+#1954: Use `java.util.Base64` fast path for contiguous UTF-8 Base64 read/write
+ (reported, contributed by @jatinbansal1998)
 
 3.3.2 (not yet released)
 

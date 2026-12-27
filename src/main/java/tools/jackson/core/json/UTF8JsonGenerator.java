@@ -2159,6 +2159,63 @@ public class UTF8JsonGenerator
             byte[] input, int inputPtr, final int inputEnd)
         throws JacksonException
     {
+        final int len = inputEnd - inputPtr;
+        if (len <= 0) {
+            return;
+        }
+        // Fast path for no-linefeed variants (including default MIME_NO_LINEFEEDS and MODIFIED_FOR_URL)
+        if (b64variant.getMaxLineLength() == Integer.MAX_VALUE) {
+            final long encodedLenLong = b64variant.encodedLengthWithoutLinefeeds(len);
+            if ((inputPtr == 0) && (len == input.length) && (len >= 64)
+                    && (encodedLenLong <= _outputEnd)) {
+                final int encodedLen = (int) encodedLenLong;
+                if (_outputTail == 0) {
+                    _outputTail = b64variant.encodeWithoutLinefeeds(input, 0, len, _outputBuffer, 0);
+                    return;
+                }
+                // Encode via recycled scratch buffer and copy into `_outputBuffer`, filling
+                // `_outputBuffer` completely before flushing so OutputStream.write() count matches base.
+                final byte[] scratch = _ioContext.allocBase64Buffer(encodedLen);
+                try {
+                    final int n = b64variant.encodeWithoutLinefeeds(input, 0, len, scratch, 0);
+                    final int avail = _outputEnd - _outputTail;
+                    if (n <= avail) {
+                        System.arraycopy(scratch, 0, _outputBuffer, _outputTail, n);
+                        _outputTail += n;
+                    } else {
+                        System.arraycopy(scratch, 0, _outputBuffer, _outputTail, avail);
+                        _outputTail = _outputEnd;
+                        _flushBuffer();
+                        final int rem = n - avail;
+                        System.arraycopy(scratch, avail, _outputBuffer, 0, rem);
+                        _outputTail = rem;
+                    }
+                } finally {
+                    _ioContext.releaseBase64Buffer(scratch);
+                }
+                return;
+            }
+            // Small (< 64B), slices, or > `_outputBuffer` inputs: write in full-triplet chunks,
+            // filling `_outputBuffer` before flushing (handles arrays > 1.61 GB without int overflow).
+            while (inputPtr < inputEnd) {
+                int availTriplets = (_outputEnd - _outputTail) >> 2;
+                if (availTriplets <= 0) {
+                    _flushBuffer();
+                    availTriplets = _outputEnd >> 2;
+                }
+                int remaining = inputEnd - inputPtr;
+                int maxInput = availTriplets * 3;
+                if (remaining <= maxInput) {
+                    _outputTail = b64variant.encodeWithoutLinefeeds(input, inputPtr, remaining,
+                            _outputBuffer, _outputTail);
+                    return;
+                }
+                _outputTail = b64variant.encodeWithoutLinefeeds(input, inputPtr, maxInput,
+                        _outputBuffer, _outputTail);
+                inputPtr += maxInput;
+            }
+            return;
+        }
         // Encoding is by chunks of 3 input, 4 output chars, so:
         int safeInputEnd = inputEnd - 3;
         // Let's also reserve room for possible (and quoted) lf char each round

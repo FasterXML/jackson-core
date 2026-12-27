@@ -4,7 +4,9 @@
  */
 package tools.jackson.core;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Objects;
 
 import tools.jackson.core.util.ByteArrayBuilder;
@@ -145,6 +147,23 @@ public final class Base64Variant
      */
     private final static String JSON_ESCAPED_LF = "\\n";
 
+    private final static byte[] EMPTY_BYTES = new byte[0];
+
+    private final static String STD_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    private final static String URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+    /**
+     * Cached JDK RFC 4648 decoder when this variant uses the standard or URL-safe
+     * alphabet and does not use a non-standard padding character; {@code null} otherwise.
+     */
+    private final transient Base64.Decoder _jdkDecoder;
+
+    /**
+     * Cached JDK RFC 4648 encoder when this variant uses the standard or URL-safe
+     * alphabet and standard '=' padding (or no padding); {@code null} otherwise.
+     */
+    private final transient Base64.Encoder _jdkEncoder;
+
     /*
     /**********************************************************
     /* Life-cycle
@@ -185,6 +204,8 @@ public final class Base64Variant
         _paddingReadBehaviour = writePadding
                 ? PaddingReadBehaviour.PADDING_REQUIRED
                 : PaddingReadBehaviour.PADDING_FORBIDDEN;
+        _jdkDecoder = _resolveJdkDecoder(_base64ToAsciiC, _paddingReadBehaviour, _paddingChar);
+        _jdkEncoder = _resolveJdkEncoder(_base64ToAsciiC, _writePadding, _paddingChar);
     }
 
     /**
@@ -236,6 +257,8 @@ public final class Base64Variant
         _paddingChar = paddingChar;
         _maxLineLength = maxLineLength;
         _paddingReadBehaviour = paddingReadBehaviour;
+        _jdkDecoder = _resolveJdkDecoder(_base64ToAsciiC, _paddingReadBehaviour, _paddingChar);
+        _jdkEncoder = _resolveJdkEncoder(_base64ToAsciiC, _writePadding, _paddingChar);
     }
 
     private Base64Variant(Base64Variant base, PaddingReadBehaviour paddingReadBehaviour) {
@@ -486,6 +509,187 @@ public final class Base64Variant
     {
         // As with above, assuming it is 6-bit value
         return _base64ToAsciiB[value];
+    }
+
+    private static int _detectRfc4648Alphabet(char[] table)
+    {
+        boolean isStd = true;
+        boolean isUrl = true;
+        for (int i = 0; i < 64; i++) {
+            char c = table[i];
+            if (c != STD_ALPHABET.charAt(i)) {
+                isStd = false;
+            }
+            if (c != URL_ALPHABET.charAt(i)) {
+                isUrl = false;
+            }
+        }
+        if (isStd) {
+            return 1;
+        }
+        return isUrl ? 2 : 0;
+    }
+
+    private static Base64.Decoder _resolveJdkDecoder(char[] table,
+            PaddingReadBehaviour paddingReadBehaviour, char paddingChar)
+    {
+        int kind = _detectRfc4648Alphabet(table);
+        if (kind == 0) {
+            return null;
+        }
+        if ((paddingReadBehaviour != PaddingReadBehaviour.PADDING_FORBIDDEN)
+                && (paddingChar != '=') && (paddingChar != PADDING_CHAR_NONE)) {
+            return null;
+        }
+        return (kind == 1) ? Base64.getDecoder() : Base64.getUrlDecoder();
+    }
+
+    private static Base64.Encoder _resolveJdkEncoder(char[] table,
+            boolean writePadding, char paddingChar)
+    {
+        int kind = _detectRfc4648Alphabet(table);
+        if (kind == 0) {
+            return null;
+        }
+        if (writePadding && (paddingChar != '=')) {
+            return null;
+        }
+        Base64.Encoder enc = (kind == 1) ? Base64.getEncoder() : Base64.getUrlEncoder();
+        return writePadding ? enc : enc.withoutPadding();
+    }
+
+    /**
+     * Returns the exact number of ASCII bytes produced when encoding {@code inputLen}
+     * raw bytes using this variant without inserting linefeeds.
+     *
+     * @throws IllegalArgumentException if {@code inputLen < 0}
+     * @since 3.4
+     */
+    public long encodedLengthWithoutLinefeeds(int inputLen)
+    {
+        if (inputLen < 0) {
+            throw new IllegalArgumentException("Negative input length: " + inputLen);
+        }
+        return _writePadding
+                ? (((long) inputLen + 2L) / 3L) * 4L
+                : (((long) inputLen * 4L + 2L) / 3L);
+    }
+
+    /**
+     * Fast-path decoder for a contiguous slice of pure ASCII Base64 bytes (no whitespace,
+     * JSON escapes, or non-standard alphabet).
+     *<p>
+     * Returns {@code null} when the fast path cannot be used and the caller must fall back
+     * to full streaming decoding: namely when this variant uses a non-RFC4648 alphabet or
+     * custom padding character, when the input contains whitespace/escapes/invalid bytes or
+     * padding disallowed by this variant, or when the decoded length exceeds {@code maxDecodedLen}.
+     *
+     * @throws IndexOutOfBoundsException if {@code offset}/{@code len} are out of range for {@code input}
+     * @throws IllegalArgumentException if {@code maxDecodedLen < 0}
+     * @since 3.4
+     */
+    public byte[] tryDecodeAsciiBytes(byte[] input, int offset, int len, int maxDecodedLen)
+    {
+        Objects.checkFromIndexSize(offset, len, input.length);
+        if (maxDecodedLen < 0) {
+            throw new IllegalArgumentException("Negative maxDecodedLen: " + maxDecodedLen);
+        }
+        final Base64.Decoder dec = _jdkDecoder;
+        if (dec == null) {
+            return null;
+        }
+        if (len == 0) {
+            return EMPTY_BYTES;
+        }
+        final int rem = len & 3;
+        if (rem == 1) {
+            return null;
+        }
+        final int end = offset + len;
+        int pad = 0;
+        if (rem == 0) {
+            if (input[end - 1] == '=') {
+                // Must match streaming decoder: padding '=' is accepted only when padding
+                // is not forbidden, _paddingChar is '=', and _asciiToBase64['='] maps to padding.
+                if ((_paddingReadBehaviour == PaddingReadBehaviour.PADDING_FORBIDDEN)
+                        || (_paddingChar != '=')
+                        || (_asciiToBase64['='] != BASE64_VALUE_PADDING)) {
+                    return null;
+                }
+                pad = (input[end - 2] == '=') ? 2 : 1;
+            }
+        } else {
+            if ((_paddingReadBehaviour == PaddingReadBehaviour.PADDING_REQUIRED)
+                    || (input[end - 1] == '=')) {
+                return null;
+            }
+        }
+        final long decodedLen = ((long) (len >> 2)) * 3L + ((rem == 0) ? -pad : (rem - 1));
+        if (decodedLen > maxDecodedLen) {
+            return null;
+        }
+        try {
+            ByteBuffer out = dec.decode(ByteBuffer.wrap(input, offset, len));
+            byte[] arr = out.array();
+            if ((out.position() == 0) && (out.limit() == arr.length)) {
+                return arr;
+            }
+            return Arrays.copyOfRange(arr, out.position(), out.limit());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Encodes the complete range {@code input[inputOffset .. inputOffset + inputLen)}
+     * (including any trailing 1- or 2-byte partial block and padding if enabled) into
+     * {@code output[outputOffset .. outputOffset + encodedLengthWithoutLinefeeds(inputLen))},
+     * without inserting linefeeds and without modifying any bytes outside that output range.
+     *
+     * @return Updated {@code outputOffset} pointing immediately after the written bytes
+     * @throws IndexOutOfBoundsException if input or output ranges are out of bounds
+     * @since 3.4
+     */
+    public int encodeWithoutLinefeeds(byte[] input, int inputOffset, int inputLen,
+            byte[] output, int outputOffset)
+    {
+        Objects.checkFromIndexSize(inputOffset, inputLen, input.length);
+        final long encodedLenLong = encodedLengthWithoutLinefeeds(inputLen);
+        if ((outputOffset < 0) || (encodedLenLong > (long) output.length - outputOffset)) {
+            throw new IndexOutOfBoundsException(String.format(
+                    "Output range [%d, +%d) out of bounds for length %d",
+                    outputOffset, encodedLenLong, output.length));
+        }
+        if (inputLen == 0) {
+            return outputOffset;
+        }
+        final Base64.Encoder enc = _jdkEncoder;
+        if ((enc != null) && (outputOffset == 0) && (inputOffset == 0) && (inputLen == input.length)) {
+            return enc.encode(input, output);
+        }
+        final byte[] table = _base64ToAsciiB;
+        int inPtr = inputOffset;
+        final int inputEnd = inputOffset + inputLen;
+        final int safeEnd = inputEnd - 3;
+        int outPtr = outputOffset;
+        while (inPtr <= safeEnd) {
+            int b24 = ((input[inPtr++] & 0xFF) << 16)
+                    | ((input[inPtr++] & 0xFF) << 8)
+                    | (input[inPtr++] & 0xFF);
+            output[outPtr++] = table[(b24 >> 18) & 0x3F];
+            output[outPtr++] = table[(b24 >> 12) & 0x3F];
+            output[outPtr++] = table[(b24 >> 6) & 0x3F];
+            output[outPtr++] = table[b24 & 0x3F];
+        }
+        final int left = inputEnd - inPtr;
+        if (left > 0) {
+            int b24 = (input[inPtr++] & 0xFF) << 16;
+            if (left == 2) {
+                b24 |= (input[inPtr] & 0xFF) << 8;
+            }
+            outPtr = encodeBase64Partial(b24, left, output, outPtr);
+        }
+        return outPtr;
     }
 
     /**

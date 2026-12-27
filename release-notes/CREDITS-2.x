@@ -608,3 +608,7 @@ Ubeddulla Khan (@ubeddulla)
 @beckersascha1106
  * Reported #1932: Clarify the Boost attribution in the FastDoubleParser notices
   (2.21.11)
+
+@S1uMaker
+ * Reported #1951: Validate name, String value length before copying already scanned content
+  (2.21.11)

@@ -237,7 +237,8 @@ public class FilteringGeneratorDelegate extends JsonGeneratorDelegate
         } else if (_itemFilter != null && _inclusion == Inclusion.INCLUDE_NON_NULL) {
             _checkParentPath(false /* isMatch */);
             _filterContext = _filterContext.createChildArrayContext(_itemFilter, currValue, true);
-            delegate.writeStartArray(currValue, size);
+            // [core#1952]: content may get filtered, cannot pass declared size
+            delegate.writeStartArray(currValue);
         } else {
             _filterContext = _filterContext.createChildArrayContext(_itemFilter, currValue, false);
         }
@@ -361,7 +362,8 @@ public class FilteringGeneratorDelegate extends JsonGeneratorDelegate
         } else if (f != null && _inclusion == Inclusion.INCLUDE_NON_NULL) {
             _checkParentPath(false /* isMatch */);
             _filterContext = _filterContext.createChildObjectContext(f, currValue, true);
-            delegate.writeStartObject(currValue, size);
+            // [core#1952]: content may get filtered, cannot pass declared size
+            delegate.writeStartObject(currValue);
         } else { // filter out
             _itemFilter = f;
             _filterContext = _filterContext.createChildObjectContext(f, currValue, false);

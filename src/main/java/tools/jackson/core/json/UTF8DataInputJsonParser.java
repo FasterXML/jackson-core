@@ -478,6 +478,7 @@ public class UTF8DataInputJsonParser
         int outputPtr = 0;
         final int outputEnd = buffer.length - 3;
         int outputCount = 0;
+        boolean sawPadding = false;
 
         while (true) {
             // first, we'll skip preceding white space, if any
@@ -494,6 +495,10 @@ public class UTF8DataInputJsonParser
                 if (bits < 0) { // white space to skip
                     continue;
                 }
+            }
+            // RFC 4648, section 3.2: padding is only legal at the end of the content
+            if (sawPadding) {
+                _handleBase64ContentAfterPadding(b64variant);
             }
 
             // enough room? If not, flush
@@ -543,6 +548,7 @@ public class UTF8DataInputJsonParser
                     // Got 12 bits, only need 8, need to shift
                     decodedData >>= 4;
                     buffer[outputPtr++] = (byte) decodedData;
+                    sawPadding = true;
                     continue;
                 }
             }
@@ -575,6 +581,7 @@ public class UTF8DataInputJsonParser
                     decodedData >>= 2;
                     buffer[outputPtr++] = (byte) (decodedData >> 8);
                     buffer[outputPtr++] = (byte) decodedData;
+                    sawPadding = true;
                     continue;
                 }
             }
@@ -3154,6 +3161,7 @@ public class UTF8DataInputJsonParser
         // 04-Nov-2026: no input buffer boundaries to check `maxStringLength` on, so verify
         //   per quartet: cheap compared to reading input one byte at a time
         final int maxDecodedLen = _base64MaxDecodedLength();
+        boolean sawPadding = false;
 
         //main_loop:
         while (true) {
@@ -3174,6 +3182,10 @@ public class UTF8DataInputJsonParser
             }
             if (builder.size() > maxDecodedLen) {
                 _reportBase64LengthExceeded(builder);
+            }
+            // RFC 4648, section 3.2: padding is only legal at the end of the content
+            if (sawPadding) {
+                _handleBase64ContentAfterPadding(b64variant);
             }
             int decodedData = bits;
 
@@ -3213,6 +3225,7 @@ public class UTF8DataInputJsonParser
                     // Got 12 bits, only need 8, need to shift
                     decodedData >>= 4;
                     builder.append(decodedData);
+                    sawPadding = true;
                     continue;
                 }
             }
@@ -3243,6 +3256,7 @@ public class UTF8DataInputJsonParser
                      */
                     decodedData >>= 2;
                     builder.appendTwoBytes(decodedData);
+                    sawPadding = true;
                     continue;
                 }
             }

@@ -43,9 +43,9 @@ class Base64DecodeInitialBuffer1844Test
     {
         assertArrayEquals(new byte[] {1, 2, 3, 4, 5},
                 Base64Variants.getDefaultVariant().decode(" \t\r\nAQID \r\nBAU= \n"));
-        // Padding does not terminate the input in the existing decoder.
-        assertArrayEquals(new byte[] {1, 1},
-                Base64Variants.getDefaultVariant().decode("AQ== AQ=="));
+        // ... but padding ends the content, so a further unit is not accepted
+        assertThrows(IllegalArgumentException.class,
+                () -> Base64Variants.getDefaultVariant().decode("AQ== AQ=="));
     }
 
     @Test

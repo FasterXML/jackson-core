@@ -48,7 +48,7 @@ a pure JSON library.
  (fix by @cowtowncoder, w/ Claude code)
 #1946: Improve growth of long name area in `ByteQuadsCanonicalizer`
  (fix by @cowtowncoder, w/ Claude code)
-#1949: Limit size of symbol tables shared via root symbol table
+#1949: Limit size of symbol tables shared via root symbol table [CVE-2026-161181]
  (fix by @cowtowncoder, w/ Claude code)
 #1951: Validate name, String value length before copying already scanned content
   (`ReaderBasedJsonParser`, `TextBuffer`)
@@ -196,7 +196,7 @@ No changes since 2.21
  (fix by @cowtowncoder, w/ Claude code)
 #1946: Improve growth of long name area in `ByteQuadsCanonicalizer`
  (fix by @cowtowncoder, w/ Claude code)
-#1949: Limit size of symbol tables shared via root symbol table
+#1949: Limit size of symbol tables shared via root symbol table [CVE-2026-161181]
  (fix by @cowtowncoder, w/ Claude code)
 #1951: Validate name, String value length before copying already scanned content
   (`ReaderBasedJsonParser`, `TextBuffer`)

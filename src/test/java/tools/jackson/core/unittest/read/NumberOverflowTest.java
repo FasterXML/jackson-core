@@ -88,6 +88,16 @@ class NumberOverflowTest
             _verifyFPToLong(mode, "-9223372036854775808.0", Long.MIN_VALUE);
             // Biggest `double` below -2^63
             _verifyFPToLongOverflow(mode, "-9223372036854777856.0", p -> { });
+            // Out of range, but rounds up to -2^63 as `double`: exact value needed
+            for (String doc : new String[] { "-9223372036854775809.0", "-9.223372036854775809E18",
+                    "-9223372036854775808.5" }) {
+                _verifyFPToLongOverflow(mode, doc, p -> { });
+                _verifyFPToLongOverflow(mode, doc, JsonParser::getFloatValue);
+                _verifyFPToLongOverflow(mode, doc, JsonParser::getDoubleValue);
+                _verifyFPToLongOverflow(mode, doc, JsonParser::getDecimalValue);
+            }
+            _verifyFPToLong(mode, "-9.223372036854775808E18", Long.MIN_VALUE);
+            _verifyFPToLong(mode, "-9223372036854775807.5", -Long.MAX_VALUE);
         }
     }
 

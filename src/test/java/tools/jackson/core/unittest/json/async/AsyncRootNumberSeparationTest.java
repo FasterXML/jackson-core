@@ -91,14 +91,14 @@ class AsyncRootNumberSeparationTest extends AsyncTestBase
         _testFails(F, "[-0x]", EXP, JsonToken.START_ARRAY);
     }
 
-    // Inside Arrays/Objects, as with blocking parsers, unexpected character ends
-    // the number, then fails as missing comma (regardless of chunk boundaries)
+    // [core#1640]: Inside Arrays/Objects, unexpected character directly after number
+    // fails the number itself (regardless of chunk boundaries)
     @Test
     void unexpectedCharAfterNumberInArray() throws Exception
     {
-        _testFailsAfterNumber("[1.5f]", "1.5");
-        _testFailsAfterNumber("[1.5D]", "1.5");
-        _testFailsAfterNumber("[1e5f]", "1e5");
+        _testFails(F, "[1.5f]", "expected space", JsonToken.START_ARRAY);
+        _testFails(F, "[1.5D]", "expected space", JsonToken.START_ARRAY);
+        _testFails(F, "[1e5f]", "expected space", JsonToken.START_ARRAY);
     }
 
     // But decimal point must still be followed by a digit
@@ -182,21 +182,6 @@ class AsyncRootNumberSeparationTest extends AsyncTestBase
         } catch (StreamReadException e) {
             verifyException(e, expMsg);
         }
-    }
-
-    private void _testFailsAfterNumber(String json, String expText)
-    {
-        _forAllReads(F, json, p -> {
-            assertToken(JsonToken.START_ARRAY, p.nextToken());
-            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
-            assertEquals(expText, p.currentText());
-            try {
-                JsonToken t = p.nextToken();
-                fail("Should not pass; got token " + t);
-            } catch (StreamReadException e) {
-                verifyException(e, "was expecting comma to separate Array entries");
-            }
-        });
     }
 
     private void _forAllReads(JsonFactory f, String json, Consumer<AsyncReaderWrapper> check)

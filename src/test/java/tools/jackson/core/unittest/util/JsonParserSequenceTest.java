@@ -45,6 +45,39 @@ public class JsonParserSequenceTest extends JacksonCoreTestBase
     }
 
     @Test
+    void testCloseContinuesAfterDelegateFailures() {
+        JsonFactory factory = new JsonFactory();
+        RuntimeException first = new IllegalStateException("first close failure");
+        RuntimeException second = new IllegalStateException("second close failure");
+        JsonParser[] parsers = new JsonParser[4];
+        RuntimeException[] failures = { first, first, second, null };
+        for (int i = 0; i < failures.length; ++i) {
+            RuntimeException failure = failures[i];
+            JsonParser parser = new JsonParserDelegate(
+                    factory.createParser(ObjectReadContext.empty(), "[]")) {
+                @Override
+                public void close() {
+                    super.close();
+                    if (failure != null) {
+                        throw failure;
+                    }
+                }
+            };
+            parsers[i] = parser;
+        }
+
+        JsonParserSequence sequence = JsonParserSequence.createFlattened(false,
+                JsonParserSequence.createFlattened(false, parsers[0], parsers[1]),
+                JsonParserSequence.createFlattened(false, parsers[2], parsers[3]));
+        RuntimeException thrown = assertThrows(RuntimeException.class, sequence::close);
+        assertSame(first, thrown);
+        assertArrayEquals(new Throwable[] { second }, thrown.getSuppressed());
+        for (JsonParser parser : parsers) {
+            assertTrue(parser.isClosed());
+        }
+    }
+
+    @Test
     void testSkipChildren() throws IOException {
         JsonParser[] jsonParserArray = new JsonParser[3];
         IOContext ioContext = testIOContext();

@@ -711,6 +711,7 @@ public final class Base64Variant
     {
         int ptr = 0;
         int len = str.length();
+        boolean sawPadding = false;
 
     main_loop:
         while (true) {
@@ -725,6 +726,11 @@ public final class Base64Variant
             int bits = decodeBase64Char(ch);
             if (bits < 0) {
                 _reportInvalidBase64(ch, 0, null);
+            }
+            // 28-Dec-2026, ubeddulla: RFC 4648, section 3.2 only allows padding at
+            //   the end of the content, so a further unit must not follow it
+            if (sawPadding) {
+                _reportBase64ContentAfterPadding();
             }
             int decodedData = bits;
             // then second base64 char; can't get padding yet, nor ws
@@ -769,6 +775,7 @@ public final class Base64Variant
                 // Got 12 bits, only need 8, need to shift
                 decodedData >>= 4;
                 builder.append(decodedData);
+                sawPadding = true;
                 continue;
             }
             // Nope, 2 or 3 bytes
@@ -794,6 +801,7 @@ public final class Base64Variant
                 }
                 decodedData >>= 2;
                 builder.appendTwoBytes(decodedData);
+                sawPadding = true;
             } else {
                 // otherwise, our triple is now complete
                 decodedData = (decodedData << 6) | bits;
@@ -873,6 +881,13 @@ public final class Base64Variant
     }
 
     /**
+     * @since 3.4
+     */
+    protected void _reportBase64ContentAfterPadding() throws IllegalArgumentException {
+        throw new IllegalArgumentException(contentAfterPaddingMessage());
+    }
+
+    /**
      * Helper method that will construct a message to use in exceptions for cases where input ends
      * prematurely in place where padding is not expected.
      *
@@ -893,6 +908,19 @@ public final class Base64Variant
      */
     public String missingPaddingMessage() { // !!! TODO: why is this 'public'?
         return String.format("Unexpected end of base64-encoded String: base64 variant '%s' expects padding (one or more '%c' characters) at the end. This Base64Variant might have been incorrectly configured",
+                getName(), getPaddingChar());
+    }
+
+    /**
+     * Helper method that will construct a message to use in exceptions for cases
+     * where base64 content continues after padding.
+     *
+     * @return Exception message for indicating "content after padding" case
+     *
+     * @since 3.4
+     */
+    public String contentAfterPaddingMessage() {
+        return String.format("Unexpected base64 content after padding: base64 variant '%s' only allows padding ('%c') at the end of the content",
                 getName(), getPaddingChar());
     }
 }

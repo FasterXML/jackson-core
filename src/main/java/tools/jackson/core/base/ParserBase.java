@@ -1275,6 +1275,22 @@ public abstract class ParserBase extends ParserMinimalBase
         return _reportError(b64variant.missingPaddingMessage());
     }
 
+    /**
+     * @param b64variant Base64 variant used for decoding
+     * @param <T> Nominal return type
+     *
+     * @return Never returns normally
+     *
+     * @throws StreamReadException Always
+     *
+     * @since 3.4
+     */
+    protected <T> T _handleBase64ContentAfterPadding(Base64Variant b64variant)
+            throws StreamReadException
+    {
+        return _reportError(b64variant.contentAfterPaddingMessage());
+    }
+
     /*
     /**********************************************************************
     /* Internal/package methods: other

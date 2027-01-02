@@ -4303,11 +4303,31 @@ public class UTF8StreamJsonParser
     @SuppressWarnings("resource")
     protected final byte[] _decodeBase64(Base64Variant b64variant) throws JacksonException
     {
+        final int maxDecodedLen = _base64MaxDecodedLength();
+        // Fast path: when the entire Base64 string is contiguous pure ASCII in `_inputBuffer`
+        // (no whitespace, JSON escapes, or non-ASCII bytes), decode directly into an exact `byte[]`.
+        // Signed `b <= INT_QUOTE` catches non-ASCII (< 0), whitespace/control (<= 0x20), '!', and `"` in one check.
+        final byte[] buf = _inputBuffer;
+        final int start = _inputPtr;
+        final int end = _inputEnd;
+        for (int i = start; i < end; ++i) {
+            final byte b = buf[i];
+            if ((b <= INT_QUOTE) || (b == INT_BACKSLASH)) {
+                if (b == INT_QUOTE) {
+                    byte[] fast = b64variant.tryDecodeAsciiBytes(buf, start, i - start, maxDecodedLen);
+                    if (fast != null) {
+                        _inputPtr = i + 1;
+                        _tokenIncomplete = false;
+                        return fast;
+                    }
+                }
+                break;
+            }
+        }
         ByteArrayBuilder builder = _getByteArrayBuilder();
         // 04-Nov-2026: `maxStringLength` verified periodically and at end, not for every
         //   quartet: `checkEnd` takes the place of `_inputEnd` for the end-of-input check.
         //   Decoding of escapes may reload input, so must force a check after it
-        final int maxDecodedLen = _base64MaxDecodedLength();
         int checkEnd = _inputPtr;
 
         while (true) {

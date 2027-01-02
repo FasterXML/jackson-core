@@ -308,3 +308,8 @@ Nathan (@barthollomew)
  * Contributed #1929: Add opt-in `StreamReadConstraints.maxBigDecimalScale` to limit scale
    of decoded `BigDecimal`s
   (3.4.0)
+
+Jatin Bansal (@jatinbansal1998)
+ * Reported, contributed #1954: Use `java.util.Base64` fast path for contiguous UTF-8 Base64
+   read/write
+  (3.4.0)

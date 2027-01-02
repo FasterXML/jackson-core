@@ -21,6 +21,8 @@ JSON library.
   omitting the source-redaction note from locations
  (requested by @jamesagnew)
  (contributed by @wozhenbang2004)
+#1557: Parsing for non-root number values fails lazily
+ (fix by @seonwooj0810)
 #1761: `UTF8DataInputJsonParser` reports end-of-input as `JacksonIOException`
   instead of `UnexpectedEndOfInputException`
  (fix by @cowtowncoder, w/ Claude code)
